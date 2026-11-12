@@ -1,0 +1,32 @@
+# Model hyper-parameters. Values are initial defaults, to be tuned on the validation set only.
+
+baseline:
+  # Naive persistence forecast: predicted close(t + h) = close(t).
+  strategy: last_value
+
+xgboost:
+  n_estimators: 500
+  max_depth: 6
+  learning_rate: 0.05
+  subsample: 0.8
+  colsample_bytree: 0.8
+  objective: reg:squarederror
+  early_stopping_rounds: 50
+
+recurrent:
+  # Shared settings for LSTM and GRU.
+  sequence_length: 48          # number of past H1 bars fed to the network
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.2
+  learning_rate: 0.001
+  batch_size: 64
+  max_epochs: 100
+  early_stopping_patience: 10
+  device: auto                 # auto | cpu | cuda
+
+lstm:
+  cell_type: lstm
+
+gru:
+  cell_type: gru

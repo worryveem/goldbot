@@ -1,0 +1,59 @@
+# Base configuration for the Gold Price Prediction project.
+# All timestamps are handled in UTC. Relative paths are resolved from the project root.
+
+project:
+  name: gold-price-prediction
+  random_seed: 42
+
+data:
+  symbol: XAUUSD
+  timeframe: H1
+  timezone: UTC
+  start_date: "2020-01-01"     # inclusive, interpreted as UTC
+  end_date: null               # null => up to "now" (UTC); only closed candles are kept
+  # MT5 returns bar times in the broker's *server* time, not true UTC.
+  # Must be verified per broker before converting (step 2). Example: "Europe/Athens".
+  broker_timezone: null
+  columns:
+    - time
+    - open
+    - high
+    - low
+    - close
+    - tick_volume
+    - spread
+    - real_volume
+  closed_candles_only: true    # drop the still-forming last candle
+  raw_format: parquet          # parquet | csv
+
+quality:
+  # Gaps on weekends / daily maintenance breaks are expected and must NOT be filled.
+  expected_bar_frequency: 1h
+  max_unexpected_gap_hours: 3  # gaps longer than this outside weekends are reported
+  fill_missing_bars: false     # never forward-fill prices across market closures
+
+target:
+  price_column: close
+  horizons_hours: [1, 4]
+  # "clock": target = close at timestamp t + h hours; NaN if that bar does not exist
+  #          (e.g. across a weekend) and the row is dropped.
+  alignment: clock
+
+split:
+  method: chronological        # no shuffling, ever
+  train_ratio: 0.70
+  validation_ratio: 0.15
+  test_ratio: 0.15
+  # Gap between consecutive splits, >= max horizon, to prevent target leakage.
+  purge_gap_hours: 4
+
+paths:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed
+  models_dir: artifacts/models
+  metrics_dir: artifacts/metrics
+  figures_dir: artifacts/figures
+
+logging:
+  level: INFO

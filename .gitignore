@@ -1,0 +1,63 @@
+# --- Python ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# --- Virtual environments ------------------------------------------------
+.venv/
+venv/
+
+# --- Secrets -------------------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# --- Tool caches ---------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Jupyter -------------------------------------------------------------
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+
+# --- Generated data (keep folder skeleton via .gitkeep) ------------------
+data/raw/*
+data/interim/*
+data/processed/*
+!data/raw/.gitkeep
+!data/interim/.gitkeep
+!data/processed/.gitkeep
+*.csv
+*.parquet
+
+# --- Artifacts: models, metrics, figures ---------------------------------
+artifacts/models/*
+artifacts/metrics/*
+artifacts/figures/*
+!artifacts/models/.gitkeep
+!artifacts/metrics/.gitkeep
+!artifacts/figures/.gitkeep
+*.pt
+*.pth
+*.ckpt
+*.joblib
+*.pkl
+*.ubj
+
+# --- Logs ----------------------------------------------------------------
+logs/
+*.log
+
+# --- Editors / OS --------------------------------------------------------
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

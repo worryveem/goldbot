@@ -1,0 +1,145 @@
+"""Checks that the project skeleton, configuration and package imports are valid."""
+
+from __future__ import annotations
+
+import ast
+import importlib
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from gold_forecast import config as cfg
+
+ROOT = Path(__file__).resolve().parents[1]
+
+REQUIRED_DIRS = [
+    "configs",
+    "data/raw",
+    "data/interim",
+    "data/processed",
+    "notebooks",
+    "src/gold_forecast",
+    "scripts",
+    "tests",
+    "artifacts/models",
+    "artifacts/metrics",
+    "artifacts/figures",
+    "app",
+    "docs",
+]
+
+REQUIRED_FILES = [
+    "README.md",
+    ".gitignore",
+    ".env.example",
+    "pyproject.toml",
+    "configs/base.yaml",
+    "configs/models.yaml",
+    "docs/architecture.md",
+    "app/streamlit_app.py",
+]
+
+# Modules that must be importable with only the core dependencies installed.
+CORE_MODULES = [
+    "gold_forecast",
+    "gold_forecast.config",
+    "gold_forecast.data.mt5_client",
+    "gold_forecast.data.quality",
+    "gold_forecast.data.targets",
+    "gold_forecast.features.build_features",
+    "gold_forecast.models.baseline",
+    "gold_forecast.models.xgboost_model",
+    "gold_forecast.models.lstm_model",
+    "gold_forecast.evaluation.metrics",
+    "gold_forecast.utils.logger",
+]
+
+
+@pytest.mark.parametrize("rel_path", REQUIRED_DIRS)
+def test_required_directory_exists(rel_path: str) -> None:
+    assert (ROOT / rel_path).is_dir(), f"Missing directory: {rel_path}"
+
+
+@pytest.mark.parametrize("rel_path", REQUIRED_FILES)
+def test_required_file_exists(rel_path: str) -> None:
+    assert (ROOT / rel_path).is_file(), f"Missing file: {rel_path}"
+
+
+@pytest.mark.parametrize("module_name", CORE_MODULES)
+def test_core_module_imports(module_name: str) -> None:
+    importlib.import_module(module_name)
+
+
+def test_every_python_file_has_module_docstring() -> None:
+    py_files = [
+        *ROOT.joinpath("src").rglob("*.py"),
+        *ROOT.joinpath("scripts").glob("*.py"),
+        *ROOT.joinpath("app").glob("*.py"),
+    ]
+    assert py_files
+    missing = [
+        str(p.relative_to(ROOT))
+        for p in py_files
+        if not ast.get_docstring(ast.parse(p.read_text(encoding="utf-8")))
+    ]
+    assert not missing, f"Files without module docstring: {missing}"
+
+
+def test_project_root_detection() -> None:
+    assert cfg.PROJECT_ROOT == ROOT
+
+
+def test_base_config_values() -> None:
+    config = cfg.load_config()
+    assert config["data"]["symbol"] == "XAUUSD"
+    assert config["data"]["timeframe"] == "H1"
+    assert config["data"]["timezone"] == "UTC"
+    assert config["data"]["start_date"] == "2020-01-01"
+    assert config["target"]["horizons_hours"] == [1, 4]
+    assert config["project"]["random_seed"] == 42
+
+
+def test_split_config_is_consistent() -> None:
+    split = cfg.load_config()["split"]
+    total = split["train_ratio"] + split["validation_ratio"] + split["test_ratio"]
+    assert total == pytest.approx(1.0)
+    max_horizon = max(cfg.load_config()["target"]["horizons_hours"])
+    assert split["purge_gap_hours"] >= max_horizon
+
+
+def test_model_config_sections() -> None:
+    models = cfg.load_model_config()
+    assert {"baseline", "xgboost", "recurrent", "lstm", "gru"} <= models.keys()
+
+
+def test_paths_resolve_inside_project() -> None:
+    config = cfg.load_config()
+    for key in config["paths"]:
+        path = cfg.get_path(config, key)
+        assert path.is_absolute()
+        assert ROOT in path.parents
+
+
+def test_resolve_date_range_open_end_uses_now_utc() -> None:
+    config = cfg.load_config()
+    now = datetime(2024, 6, 1, 12, 0, tzinfo=UTC)
+    start, end = cfg.resolve_date_range(config, now=now)
+    assert start == datetime(2020, 1, 1, tzinfo=UTC)
+    assert end == now
+    assert start.tzinfo is not None and end.tzinfo is not None
+
+
+def test_resolve_date_range_rejects_inverted_range() -> None:
+    config = {"data": {"start_date": "2024-01-01", "end_date": "2023-01-01"}}
+    with pytest.raises(ValueError):
+        cfg.resolve_date_range(config)
+
+
+def test_env_example_contains_no_values_for_secrets() -> None:
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    secrets = {"MT5_LOGIN", "MT5_PASSWORD", "MT5_SERVER"}
+    for line in lines:
+        key, sep, value = line.partition("=")
+        if sep and key.strip() in secrets:
+            assert value.strip() == "", f"{key} must be empty in .env.example"
