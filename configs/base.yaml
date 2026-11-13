@@ -54,6 +54,34 @@ quality:
   weekly_close_hour: 17        # Friday 17:00 New York -> weekend starts
   weekly_open_hour: 18         # Sunday 18:00 New York -> market reopens
 
+# Step 02a (scripts/02_eda.py): data/raw -> data/interim/<stem>_cleaned.parquet + EDA report.
+# Gap rules come from `quality`. Prices are never repaired, filled or interpolated.
+cleaning:
+  # Same timestamp, different OHLC: "error" stops the export; "drop" removes every row of
+  # that timestamp (the gap is reported). A version is never picked silently.
+  duplicate_conflict_policy: error
+  # Rows with NaN/Inf/non-positive prices, broken OHLC, missing or negative volume/spread:
+  # "drop" removes them and reports them; "error" stops the export.
+  invalid_row_policy: drop
+  max_invalid_row_ratio: 0.001   # more invalid rows than this is systematic -> stop
+  # Outliers are only FLAGGED (research), never removed. Computed on valid 1h returns.
+  outliers:
+    iqr_k: 3.0                   # outside [Q1 - k*IQR, Q3 + k*IQR]
+    robust_z_threshold: 5.0      # |0.6745 * (r - median) / MAD|, whole sample
+    rolling_window: 168          # past valid returns used for the rolling median / MAD
+    rolling_min_periods: 48
+    rolling_z_threshold: 5.0     # same score, local (past-only) median / MAD
+    # "outlier candidate" = flagged by >= this many methods. 3 = extreme for the whole
+    # sample AND for its own recent regime (iqr and robust_z are both global, so 2 mostly
+    # just selects high-volatility periods).
+    min_methods: 3
+
+eda:
+  rolling_windows: [24, 168]     # rolling volatility, in valid 1h returns
+  acf_max_lag_hours: 48          # autocorrelation by clock lag (pairs exactly k hours apart)
+  candlestick_bars: 120          # most recent candles shown in the candlestick chart
+  figure_dpi: 130
+
 target:
   price_column: close
   horizons_hours: [1, 4]
@@ -76,6 +104,7 @@ paths:
   models_dir: artifacts/models
   metrics_dir: artifacts/metrics
   figures_dir: artifacts/figures
+  reports_dir: artifacts/reports
 
 logging:
   level: INFO

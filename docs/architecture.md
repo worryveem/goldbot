@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Gold Price Prediction
 
-Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc) đã được triển khai, xem chi tiết tại [data_collection.md](data_collection.md). Các bước sau vẫn là skeleton (placeholder).
+Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc, xem [data_collection.md](data_collection.md)) và bước 02a (làm sạch + EDA, xem [eda_report.md](eda_report.md)) đã được triển khai. Các bước sau vẫn là skeleton (placeholder).
 
 ## 1. Tổng quan luồng dữ liệu
 
@@ -9,15 +9,16 @@ Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bư
 │ MetaTrader 5     │ ─────────────────────► │ data/raw/    │  Nến H1 gốc (UTC), Parquet
 │ Desktop + API    │   data/mt5_client.py   └──────┬───────┘
 └──────────────────┘                               │
-                                                   │ 02_build_dataset.py
+                                                   │ 02_eda.py
                                                    ▼
                                    ┌──────────────────────────────┐
-                                   │ Data Processing              │  data/quality.py
-                                   │ - index UTC, sort, dedupe    │
-                                   │ - chỉ giữ nến đã đóng        │
-                                   │ - phát hiện & phân loại gap  │
-                                   └──────────────┬───────────────┘
-                                                  ▼  data/interim/
+                                   │ Cleaning + EDA               │  data/cleaning.py, data/quality.py
+                                   │ - duplicate/conflict, OHLC   │  analysis/{statistics,eda,
+                                   │ - phân loại gap, cờ outlier  │            visualization}.py
+                                   │ - thống kê, biểu đồ          │  → artifacts/reports/eda/,
+                                   └──────────────┬───────────────┘    artifacts/figures/eda/
+                                                  ▼  data/interim/<stem>_cleaned.parquet
+                                                  │ 02_build_dataset.py
                                    ┌──────────────────────────────┐
                                    │ Feature Engineering + Target │  features/build_features.py
                                    │ - feature chỉ dùng quá khứ   │  data/targets.py
@@ -53,7 +54,15 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
 - **Nến chưa đóng:** giữ nến khi `open_time + 1h <= now (UTC)`.
 - Kiểm tra chất lượng ngay ở bước này; lỗi nghiêm trọng thì không ghi file. Lưu Parquet + CSV + metadata JSON vào `data/raw/`, ghi atomic, cập nhật incremental có overlap, không gộp dữ liệu khác nguồn.
 
-### 2.2. Kiểm tra chất lượng (`data/quality.py`) – đã triển khai, dùng lại ở bước 02
+### 2.2. Làm sạch & EDA (`data/cleaning.py`, `analysis/`) – đã triển khai
+
+- Đọc raw **nguyên trạng** (`storage.read_parquet_table` / `read_csv_table`) để phát hiện timestamp trùng; kiểm tra metadata cùng nguồn.
+- Duplicate giống hệt → giữ 1 dòng; duplicate mâu thuẫn → dừng (mặc định). Dòng sai OHLC/volume → bỏ và báo cáo, không sửa giá; quá ngưỡng → dừng.
+- Gap được phân loại bằng `quality.detect_gaps`, không lấp. Outlier (IQR, robust z, rolling robust z) chỉ gắn cờ.
+- Lỗi nghiêm trọng → không ghi `data/interim/`. Kết quả: `data/interim/<stem>_cleaned.parquet`, báo cáo JSON/CSV, 14 biểu đồ.
+- Thống kê EDA dùng toàn mẫu, chỉ để mô tả. Chi tiết: [eda_report.md](eda_report.md).
+
+### 2.3. Kiểm tra chất lượng (`data/quality.py`) – đã triển khai, dùng ở bước 01 và 02a
 
 - Index là `DatetimeIndex` có timezone UTC, đã sắp xếp, không trùng lặp.
 - Kiểm tra schema: đủ cột, giá dương, `high >= max(open, close)`, `low <= min(open, close)`.
@@ -62,7 +71,7 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
   - **Bất thường:** thiếu nến trong giờ giao dịch → ghi vào báo cáo.
 - **Không** forward-fill giá qua các khoảng thị trường đóng cửa (sẽ tạo ra nến giả).
 
-### 2.3. Feature Engineering & Target (`features/`, `data/targets.py`)
+### 2.4. Feature Engineering & Target (`features/`, `data/targets.py`)
 
 - Feature tại thời điểm `t` chỉ dùng các nến có thời gian mở `<= t`. Rolling window căn phải.
 - Target căn theo **thời gian thực** (`alignment: clock`):
@@ -70,7 +79,7 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
   Nếu nến tại `t + h` không tồn tại (ví dụ qua cuối tuần) → target = NaN và bỏ dòng đó.
   Lý do: dùng `shift(-h)` theo số dòng sẽ khiến "1 giờ sau" của nến tối thứ Sáu thành nến tối Chủ nhật.
 
-### 2.4. Phân chia dữ liệu & kiểm soát data leakage
+### 2.5. Phân chia dữ liệu & kiểm soát data leakage
 
 ```text
 |------------ train (70%) ------------|gap|--- valid (15%) ---|gap|--- test (15%) ---|
@@ -82,7 +91,7 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
 - Scaler / normalizer chỉ được `fit` trên tập train.
 - Chọn hyper-parameter dựa trên validation; tập test chỉ dùng một lần để báo cáo cuối.
 
-### 2.5. Huấn luyện mô hình (`models/`)
+### 2.6. Huấn luyện mô hình (`models/`)
 
 | Mô hình | File | Ghi chú |
 |---|---|---|
@@ -92,13 +101,13 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
 
 Tất cả dùng `random_seed` từ `configs/base.yaml` để tái lập kết quả.
 
-### 2.6. Đánh giá (`evaluation/metrics.py`)
+### 2.7. Đánh giá (`evaluation/metrics.py`)
 
 - MAE, RMSE (đơn vị USD), MAPE.
 - Directional accuracy (đúng hướng tăng/giảm).
 - Skill score so với baseline: `1 - MAE_model / MAE_baseline`.
 
-### 2.7. Dashboard (`app/streamlit_app.py`)
+### 2.8. Dashboard (`app/streamlit_app.py`)
 
 Chỉ đọc file từ `data/` và `artifacts/` để hiển thị biểu đồ giá, dự đoán vs. thực tế và bảng metrics. Dashboard **không** tạo tín hiệu giao dịch.
 

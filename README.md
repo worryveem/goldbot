@@ -2,7 +2,7 @@
 
 Project nghiên cứu dự đoán giá vàng **XAUUSD** trên khung **H1** bằng Machine Learning và Deep Learning.
 
-> **Trạng thái:** Giai đoạn 2 – đã có pipeline thu thập dữ liệu XAUUSD H1 từ MetaTrader 5 (kiểm tra chất lượng, lưu CSV/Parquet, cập nhật incremental). Feature, target và mô hình vẫn là skeleton (`NotImplementedError`).
+> **Trạng thái:** Giai đoạn 3a – đã có pipeline thu thập dữ liệu XAUUSD H1 từ MetaTrader 5 và bước làm sạch dữ liệu + EDA (báo cáo chất lượng, thống kê, 14 biểu đồ, notebook). Feature, target và mô hình vẫn là skeleton (`NotImplementedError`).
 >
 > Project chỉ phục vụ nghiên cứu. **Không** tạo tín hiệu BUY/SELL và **không** tự động đặt lệnh.
 
@@ -33,7 +33,9 @@ Mọi timestamp được xử lý thống nhất theo **UTC**.
 | Lưu trữ | Parquet, CSV |
 | Machine Learning | Scikit-learn, XGBoost |
 | Deep Learning | PyTorch |
-| Trực quan hóa | Matplotlib, Plotly |
+| Phân tích thống kê | SciPy |
+| Trực quan hóa | Matplotlib, Seaborn, Plotly |
+| Notebook | Jupyter (JupyterLab, nbclient) |
 | Dashboard | Streamlit |
 | Cấu hình | YAML, python-dotenv |
 | Kiểm thử | Pytest |
@@ -74,10 +76,11 @@ Dependencies được khai báo trong `pyproject.toml` và chia thành các nhó
 
 | Nhóm | Nội dung | Lệnh |
 |---|---|---|
-| core | pandas, numpy, pyarrow, scikit-learn, xgboost, matplotlib, plotly, pyyaml, python-dotenv | `pip install -e .` |
+| core | pandas, numpy, pyarrow, scipy, scikit-learn, xgboost, matplotlib, seaborn, plotly, pyyaml, python-dotenv | `pip install -e .` |
 | `dev` | pytest, ruff | `pip install -e ".[dev]"` |
 | `mt5` | MetaTrader5 (chỉ Windows) | `pip install -e ".[mt5]"` |
 | `dashboard` | streamlit | `pip install -e ".[dashboard]"` |
+| `notebook` | jupyterlab, ipykernel, nbformat, nbclient | `pip install -e ".[notebook]"` |
 | `dl` | torch (bản CPU từ PyPI) | `pip install -e ".[dl]"` |
 | `all` | tất cả các nhóm trên | `pip install -e ".[all]"` |
 
@@ -164,7 +167,27 @@ Get-Content data\raw\xauusd_h1.meta.json
 | `Broker/terminal history starts at ...` | Tăng *Max. bars in chart*, tải thêm lịch sử (bước 4) |
 | `Existing raw data has a different source` | `--full-refresh` (có backup) hoặc đổi `paths.raw_dir` |
 
-## 8. Cấu trúc thư mục
+## 8. Làm sạch dữ liệu và EDA
+
+Hướng dẫn đầy đủ, phương pháp và kết quả thực tế: **[docs/eda_report.md](docs/eda_report.md)**.
+
+```powershell
+python scripts/02_eda.py --check-only   # chỉ in báo cáo chất lượng, không ghi file
+python scripts/02_eda.py                # làm sạch + EDA + biểu đồ
+python scripts/02_eda.py --skip-plots   # bỏ qua biểu đồ
+jupyter lab notebooks/01_xauusd_eda.ipynb
+```
+
+Kết quả:
+
+- `data/interim/xauusd_h1_cleaned.parquet` (+ `.meta.json`): nến đã làm sạch, cùng schema với raw.
+- `artifacts/reports/eda/data_quality.json`, `gaps.csv`, `outlier_candidates.csv`: báo cáo làm sạch.
+- `artifacts/reports/eda/statistics.json`, `tables/*.csv`: thống kê EDA.
+- `artifacts/figures/eda/*.png` (+ `02_candlestick_recent.html`): 14 biểu đồ.
+
+Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá, không tạo nến giả; duplicate mâu thuẫn hoặc quá nhiều dòng lỗi thì dừng và không xuất dataset; outlier chỉ gắn cờ, không xóa. Thống kê ở bước này dùng toàn bộ mẫu chỉ để mô tả; khi làm feature phải fit trên tập train.
+
+## 9. Cấu trúc thư mục
 
 ```text
 .
@@ -180,6 +203,7 @@ Get-Content data\raw\xauusd_h1.meta.json
 │   ├── interim/
 │   └── processed/
 ├── notebooks/
+│   └── 01_xauusd_eda.ipynb
 ├── src/
 │   └── gold_forecast/
 │       ├── __init__.py
@@ -189,7 +213,12 @@ Get-Content data\raw\xauusd_h1.meta.json
 │       │   ├── quality.py
 │       │   ├── storage.py
 │       │   ├── collect.py
+│       │   ├── cleaning.py
 │       │   └── targets.py
+│       ├── analysis/
+│       │   ├── statistics.py
+│       │   ├── eda.py
+│       │   └── visualization.py
 │       ├── features/
 │       │   └── build_features.py
 │       ├── models/
@@ -202,6 +231,7 @@ Get-Content data\raw\xauusd_h1.meta.json
 │           └── logger.py
 ├── scripts/
 │   ├── 01_collect_data.py
+│   ├── 02_eda.py
 │   ├── 02_build_dataset.py
 │   ├── 03_train.py
 │   └── 04_evaluate.py
@@ -213,21 +243,26 @@ Get-Content data\raw\xauusd_h1.meta.json
 │   ├── test_mt5_client.py
 │   ├── test_storage.py
 │   ├── test_collect.py
+│   ├── test_cleaning.py
+│   ├── test_eda.py
+│   ├── test_visualization.py
 │   ├── test_targets.py
 │   └── integration/
 │       └── test_mt5_live.py
 ├── artifacts/
 │   ├── models/
 │   ├── metrics/
-│   └── figures/
+│   ├── figures/
+│   └── reports/
 ├── app/
 │   └── streamlit_app.py
 └── docs/
     ├── architecture.md
-    └── data_collection.md
+    ├── data_collection.md
+    └── eda_report.md
 ```
 
-## 9. Chức năng từng folder và module
+## 10. Chức năng từng folder và module
 
 ### Folder
 
@@ -237,11 +272,11 @@ Get-Content data\raw\xauusd_h1.meta.json
 | `data/raw/` | Dữ liệu gốc tải từ MT5 (không commit) |
 | `data/interim/` | Dữ liệu đã làm sạch, chuẩn hóa UTC (không commit) |
 | `data/processed/` | Dataset có feature + target, đã chia train/validation/test (không commit) |
-| `notebooks/` | Notebook khám phá dữ liệu, thử nghiệm |
+| `notebooks/` | Notebook EDA (`01_xauusd_eda.ipynb`), thử nghiệm |
 | `src/gold_forecast/` | Package Python chính, cài bằng `pip install -e .` |
-| `scripts/` | Các bước pipeline, chạy theo thứ tự 01 → 04 |
+| `scripts/` | Các bước pipeline, chạy theo thứ tự 01 → 02_eda → 02_build_dataset → 03 → 04 |
 | `tests/` | Pytest |
-| `artifacts/` | Model đã train, metrics, biểu đồ (không commit) |
+| `artifacts/` | Model đã train, metrics, biểu đồ, báo cáo EDA (không commit) |
 | `app/` | Streamlit Dashboard |
 | `docs/` | Tài liệu kiến trúc, hướng dẫn thu thập dữ liệu |
 
@@ -255,6 +290,10 @@ Get-Content data\raw\xauusd_h1.meta.json
 | `data/quality.py` | Chuẩn hóa cột/index UTC, lọc nến chưa đóng, phát hiện & phân loại gap, báo cáo chất lượng | Đã triển khai |
 | `data/storage.py` | CSV/Parquet, metadata JSON, ghi atomic, gộp incremental, backup | Đã triển khai |
 | `data/collect.py` | Điều phối bước 01 (incremental, full refresh, check-only) | Đã triển khai |
+| `data/cleaning.py` | Làm sạch: schema, missing, duplicate/conflict, OHLC, gap, outlier, báo cáo, xuất `data/interim/` | Đã triển khai |
+| `analysis/statistics.py` | Return theo gap, robust z-score, ACF theo giờ đồng hồ, rolling volatility | Đã triển khai |
+| `analysis/eda.py` | Bảng EDA và `statistics.json` | Đã triển khai |
+| `analysis/visualization.py` | Biểu đồ Matplotlib/Seaborn/Plotly | Đã triển khai |
 | `data/targets.py` | Tạo target T+1H/T+4H theo thời gian, chia dữ liệu theo thời gian có purge gap | Placeholder (`target_column_name` đã có) |
 | `features/build_features.py` | Feature engineering chỉ dùng dữ liệu quá khứ | Placeholder |
 | `models/baseline.py` | Persistence baseline | Placeholder |
@@ -264,11 +303,12 @@ Get-Content data\raw\xauusd_h1.meta.json
 
 Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md).
 
-## 10. Roadmap
+## 11. Roadmap
 
 - [x] **Giai đoạn 1** – Khởi tạo cấu trúc project, cấu hình, tài liệu.
 - [x] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
-- [ ] **Giai đoạn 3** – EDA, Feature Engineering, tạo target, chia train/validation/test chống leakage.
+- [x] **Giai đoạn 3a** – Làm sạch dữ liệu, EDA, trực quan hóa ([docs/eda_report.md](docs/eda_report.md)).
+- [ ] **Giai đoạn 3b** – Feature Engineering, tạo target, chia train/validation/test chống leakage.
 - [ ] **Giai đoạn 4** – Baseline + XGBoost, module metrics.
 - [ ] **Giai đoạn 5** – LSTM và GRU bằng PyTorch.
 - [ ] **Giai đoạn 6** – Đánh giá, so sánh mô hình, Streamlit Dashboard.

@@ -22,7 +22,9 @@ dependencies = [
     "pyarrow>=15.0",
     "scikit-learn>=1.4",
     "xgboost>=2.0",
+    "scipy>=1.11",
     "matplotlib>=3.8",
+    "seaborn>=0.13",
     "plotly>=5.20",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
@@ -35,10 +37,12 @@ mt5 = ["MetaTrader5>=5.0.45; sys_platform == 'win32'"]
 dl = ["torch>=2.2"]
 # Streamlit dashboard.
 dashboard = ["streamlit>=1.35"]
+# Jupyter notebooks (notebooks/*.ipynb).
+notebook = ["jupyterlab>=4.0", "ipykernel>=6.29", "nbformat>=5.9", "nbclient>=0.10"]
 # Development tooling.
 dev = ["pytest>=8.0", "ruff>=0.5"]
 # Everything at once.
-all = ["gold-price-prediction[mt5,dl,dashboard,dev]"]
+all = ["gold-price-prediction[mt5,dl,dashboard,notebook,dev]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

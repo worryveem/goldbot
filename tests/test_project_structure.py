@@ -25,6 +25,7 @@ REQUIRED_DIRS = [
     "artifacts/models",
     "artifacts/metrics",
     "artifacts/figures",
+    "artifacts/reports",
     "app",
     "docs",
 ]
@@ -48,6 +49,10 @@ CORE_MODULES = [
     "gold_forecast.data.quality",
     "gold_forecast.data.storage",
     "gold_forecast.data.collect",
+    "gold_forecast.data.cleaning",
+    "gold_forecast.analysis.statistics",
+    "gold_forecast.analysis.eda",
+    "gold_forecast.analysis.visualization",
     "gold_forecast.data.targets",
     "gold_forecast.features.build_features",
     "gold_forecast.models.baseline",

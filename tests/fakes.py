@@ -71,6 +71,41 @@ def make_candles(utc_times: Sequence[str] | pd.DatetimeIndex, base: float = 2000
     )
 
 
+def make_random_walk_candles(
+    start: str = "2024-01-08 00:00",
+    days: int = 21,
+    seed: int = 7,
+    base: float = 2000.0,
+    hourly_sigma: float = 0.002,
+) -> pd.DataFrame:
+    """SYNTHETIC TEST DATA: canonical H1 candles from a seeded random walk.
+
+    Weekends (Saturday, Sunday UTC) and a daily 22:00 UTC break are left out so tests see
+    realistic gaps. Never used outside the test suite and never shown as market data.
+    """
+    rng = np.random.default_rng(seed)
+    hours = pd.date_range(start, periods=days * 24, freq="1h", tz="UTC")
+    hours = hours[(hours.day_of_week < 5) & (hours.hour != 22)]
+    index = pd.DatetimeIndex(hours, name="time", freq=None).as_unit("ns")
+    log_ret = rng.normal(0.0, hourly_sigma, len(index))
+    close = base * np.exp(np.cumsum(log_ret))
+    open_ = np.concatenate([[base], close[:-1]])
+    spread_hi = np.abs(rng.normal(0.0, hourly_sigma / 2, len(index))) * close
+    spread_lo = np.abs(rng.normal(0.0, hourly_sigma / 2, len(index))) * close
+    return pd.DataFrame(
+        {
+            "open": open_,
+            "high": np.maximum(open_, close) + spread_hi,
+            "low": np.minimum(open_, close) - spread_lo,
+            "close": close,
+            "tick_volume": rng.integers(500, 5000, len(index)).astype("int64"),
+            "spread": rng.integers(0, 30, len(index)).astype("int64"),
+            "real_volume": np.zeros(len(index), dtype="int64"),
+        },
+        index=index,
+    )
+
+
 class FakeMT5:
     """Minimal fake of the MetaTrader5 module. Records calls for assertions."""
 

@@ -35,13 +35,15 @@ data/processed/*
 *.csv
 *.parquet
 
-# --- Artifacts: models, metrics, figures ---------------------------------
+# --- Artifacts: models, metrics, figures, reports ------------------------
 artifacts/models/*
 artifacts/metrics/*
 artifacts/figures/*
+artifacts/reports/*
 !artifacts/models/.gitkeep
 !artifacts/metrics/.gitkeep
 !artifacts/figures/.gitkeep
+!artifacts/reports/.gitkeep
 *.pt
 *.pth
 *.ckpt

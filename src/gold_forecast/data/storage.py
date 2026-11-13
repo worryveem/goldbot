@@ -146,13 +146,39 @@ def _from_table(table: pd.DataFrame, source: Path) -> pd.DataFrame:
     return normalize_columns(ensure_utc_index(table))
 
 
+def read_parquet_table(path: Path) -> pd.DataFrame:
+    """Read a Parquet candle file as a flat table, **as stored** (no sort, no de-dup).
+
+    ``time`` is returned as a ``datetime64[ns, UTC]`` column. Use this when the raw rows
+    themselves must be inspected (e.g. to find duplicated timestamps); use
+    ``read_parquet`` for canonical candles.
+    """
+    table = pd.read_parquet(path, engine="pyarrow")
+    if TIME_COLUMN not in table.columns:
+        raise ValueError(f"{path} has no '{TIME_COLUMN}' column")
+    if not isinstance(table[TIME_COLUMN].dtype, pd.DatetimeTZDtype):
+        raise ValueError(f"{path}: 'time' column is timezone-naive or not a timestamp")
+    table[TIME_COLUMN] = table[TIME_COLUMN].dt.tz_convert("UTC").astype("datetime64[ns, UTC]")
+    return table
+
+
+def read_csv_table(path: Path) -> pd.DataFrame:
+    """Read a CSV candle file as a flat table, **as stored** (no sort, no de-dup).
+
+    Timestamps must be ISO 8601 UTC with the ``Z`` suffix. Numeric columns are parsed
+    leniently (float) so missing values can be reported instead of failing the read.
+    """
+    table = pd.read_csv(path, dtype={TIME_COLUMN: str}, **_CSV_FLOAT_KWARGS)
+    if TIME_COLUMN not in table.columns:
+        raise ValueError(f"{path} has no '{TIME_COLUMN}' column")
+    table[TIME_COLUMN] = pd.to_datetime(table[TIME_COLUMN], format=CSV_TIME_FORMAT, utc=True)
+    table[TIME_COLUMN] = table[TIME_COLUMN].astype("datetime64[ns, UTC]")
+    return table
+
+
 def read_parquet(path: Path) -> pd.DataFrame:
     """Read candles written by ``write_parquet``."""
-    table = pd.read_parquet(path, engine="pyarrow")
-    if table[TIME_COLUMN].dt.tz is None:
-        raise ValueError(f"{path}: 'time' column is timezone-naive")
-    table[TIME_COLUMN] = table[TIME_COLUMN].dt.tz_convert("UTC").astype("datetime64[ns, UTC]")
-    return _from_table(table, path)
+    return _from_table(read_parquet_table(path), path)
 
 
 def read_csv(path: Path) -> pd.DataFrame:
