@@ -1,0 +1,161 @@
+"""Test doubles for the MetaTrader5 API and small hand-built candle frames.
+
+``FakeMT5`` mimics the part of the MetaTrader5 module used by ``MT5Client``. Rates are
+stored with *server-clock* epoch seconds, exactly like the real terminal, so tests
+exercise the UTC <-> server time conversion. This is test-only data, never used by the
+production pipeline.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+from collections.abc import Sequence
+from datetime import datetime
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+MT5_RATE_DTYPE = np.dtype(
+    [
+        ("time", "<i8"),
+        ("open", "<f8"),
+        ("high", "<f8"),
+        ("low", "<f8"),
+        ("close", "<f8"),
+        ("tick_volume", "<u8"),
+        ("spread", "<i4"),
+        ("real_volume", "<u8"),
+    ]
+)
+
+
+def make_rates(server_times: Sequence[str] | pd.DatetimeIndex, base: float = 2000.0) -> np.ndarray:
+    """Structured array like ``copy_rates_range`` output, for naive server-clock times."""
+    times = pd.DatetimeIndex(server_times)
+    assert times.tz is None, "server times are naive wall-clock values"
+    rates = np.zeros(len(times), dtype=MT5_RATE_DTYPE)
+    epoch = (times - pd.Timestamp("1970-01-01")) // pd.Timedelta(seconds=1)
+    rates["time"] = np.asarray(epoch, dtype="int64")
+    steps = np.arange(len(times))
+    rates["open"] = base + steps * 0.37 + 0.123
+    rates["close"] = rates["open"] + 0.25
+    rates["high"] = np.maximum(rates["open"], rates["close"]) + 1.11
+    rates["low"] = np.minimum(rates["open"], rates["close"]) - 0.99
+    rates["tick_volume"] = 100 + steps
+    rates["spread"] = 12
+    rates["real_volume"] = 0
+    return rates
+
+
+def make_candles(utc_times: Sequence[str] | pd.DatetimeIndex, base: float = 2000.0) -> pd.DataFrame:
+    """Canonical candles (UTC index named ``time``) with valid, distinct OHLC values."""
+    # freq=None: stored/loaded data never carries a frequency, so fixtures must not either.
+    index = pd.DatetimeIndex(pd.to_datetime(utc_times, utc=True), name="time", freq=None)
+    index = index.as_unit("ns")
+    steps = np.arange(len(index))
+    open_ = base + steps * 0.37 + 0.123
+    close = open_ + 0.25
+    return pd.DataFrame(
+        {
+            "open": open_,
+            "high": np.maximum(open_, close) + 1.11,
+            "low": np.minimum(open_, close) - 0.99,
+            "close": close,
+            "tick_volume": (100 + steps).astype("int64"),
+            "spread": np.full(len(index), 12, dtype="int64"),
+            "real_volume": np.zeros(len(index), dtype="int64"),
+        },
+        index=index,
+    )
+
+
+class FakeMT5:
+    """Minimal fake of the MetaTrader5 module. Records calls for assertions."""
+
+    TIMEFRAME_M1 = 1
+    TIMEFRAME_M5 = 5
+    TIMEFRAME_M15 = 15
+    TIMEFRAME_M30 = 30
+    TIMEFRAME_H1 = 16385
+    TIMEFRAME_H4 = 16388
+    TIMEFRAME_D1 = 16408
+
+    def __init__(
+        self,
+        rates: np.ndarray | None = None,
+        *,
+        symbols: Sequence[str] = ("XAUUSD",),
+        visible: bool = True,
+        init_ok: bool = True,
+        error: tuple[int, str] = (1, "Success"),
+        server: str = "TestBroker-Demo",
+        tick_time: int | None = None,
+        ticks_missing_first: int = 0,
+        rates_return_none: bool = False,
+    ) -> None:
+        self.rates = rates if rates is not None else np.zeros(0, dtype=MT5_RATE_DTYPE)
+        self.symbols = list(symbols)
+        self.visible = visible
+        self.init_ok = init_ok
+        self.error = error
+        self.server = server
+        self.tick_time = tick_time
+        self.ticks_missing_first = ticks_missing_first
+        self.tick_calls = 0
+        self.rates_return_none = rates_return_none
+        self.init_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+        self.shutdown_calls = 0
+        self.selected: list[str] = []
+        self.range_calls: list[tuple[datetime, datetime]] = []
+
+    # connection
+    def initialize(self, *args: Any, **kwargs: Any) -> bool:
+        self.init_calls.append((args, kwargs))
+        return self.init_ok
+
+    def shutdown(self) -> None:
+        self.shutdown_calls += 1
+
+    def last_error(self) -> tuple[int, str]:
+        return self.error
+
+    def account_info(self) -> SimpleNamespace:
+        return SimpleNamespace(company="Test Broker Ltd", server=self.server, trade_mode=0)
+
+    def terminal_info(self) -> SimpleNamespace:
+        return SimpleNamespace(build=5000, connected=True, maxbars=100_000, company="Test Broker")
+
+    # symbols
+    def symbol_info(self, name: str) -> SimpleNamespace | None:
+        return SimpleNamespace(name=name, visible=self.visible) if name in self.symbols else None
+
+    def symbol_select(self, name: str, enable: bool) -> bool:
+        self.selected.append(name)
+        return True
+
+    def symbols_get(self, group: str = "*") -> tuple[SimpleNamespace, ...]:
+        return tuple(
+            SimpleNamespace(name=s)
+            for s in self.symbols
+            if fnmatch.fnmatch(s.upper(), group.upper())
+        )
+
+    def symbol_info_tick(self, name: str) -> SimpleNamespace | None:
+        self.tick_calls += 1
+        if self.tick_calls <= self.ticks_missing_first:  # symbol just selected: no tick yet
+            return None
+        return SimpleNamespace(time=self.tick_time) if self.tick_time else None
+
+    # rates
+    def copy_rates_range(
+        self, symbol: str, timeframe: int, date_from: datetime, date_to: datetime
+    ) -> np.ndarray | None:
+        assert date_from.tzinfo is not None and date_to.tzinfo is not None
+        self.range_calls.append((date_from, date_to))
+        if self.rates_return_none:
+            return None
+        lo, hi = int(date_from.timestamp()), int(date_to.timestamp())
+        mask = (self.rates["time"] >= lo) & (self.rates["time"] <= hi)
+        return self.rates[mask]

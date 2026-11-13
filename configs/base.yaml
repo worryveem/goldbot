@@ -11,9 +11,17 @@ data:
   timezone: UTC
   start_date: "2020-01-01"     # inclusive, interpreted as UTC
   end_date: null               # null => up to "now" (UTC); only closed candles are kept
-  # MT5 returns bar times in the broker's *server* time, not true UTC.
-  # Must be verified per broker before converting (step 2). Example: "Europe/Athens".
-  broker_timezone: null
+  # MT5 returns bar times in the broker's *server* clock, not true UTC.
+  # server clock = local time of `broker_timezone` + `broker_time_offset_hours`.
+  # Verify per broker with `python scripts/01_collect_data.py --check-only`. Common setups:
+  #   UTC+2 winter / UTC+3 summer ("New York close") -> America/New_York, offset 7
+  #   UTC+0 all year                                 -> UTC, offset 0
+  #   UTC+2 winter / UTC+3 summer, EU DST dates            -> Europe/Athens, offset 0
+  # null = not verified yet: collection refuses to run (server time is never assumed to be UTC).
+  # Verified 2026-11-13 for MetaQuotes-Demo: tick = UTC+2 in November, and the weekly open /
+  # daily break shift by 1 h only in the weeks where US and EU DST dates differ -> EU rules.
+  broker_timezone: Europe/Athens
+  broker_time_offset_hours: 0
   columns:
     - time
     - open
@@ -24,13 +32,27 @@ data:
     - spread
     - real_volume
   closed_candles_only: true    # drop the still-forming last candle
-  raw_format: parquet          # parquet | csv
+
+# Step 01 (MT5 download). Symbol, timeframe, dates and timezone come from `data`;
+# the output directory is `paths.raw_dir`.
+data_collection:
+  chunk_days: 30               # size of each copy_rates_range request
+  incremental: true            # append to existing raw files instead of re-downloading
+  overlap_hours: 24            # re-download this much before the last stored bar to cross-check
+  output_format: [parquet, csv]
 
 quality:
   # Gaps on weekends / daily maintenance breaks are expected and must NOT be filled.
   expected_bar_frequency: 1h
-  max_unexpected_gap_hours: 3  # gaps longer than this outside weekends are reported
+  max_unexpected_gap_hours: 3  # unclassified gaps longer than this get a dedicated warning
   fill_missing_bars: false     # never forward-fill prices across market closures
+  # Known closures used to classify gaps, in the reference time zone of the gold market.
+  # Missing bars that fall entirely inside these windows are "expected"; anything else is
+  # reported as an unclassified gap (warning, not error - e.g. holidays, missing history).
+  market_timezone: America/New_York
+  daily_break_hours: [17]      # 17:00-18:00 New York: daily maintenance break
+  weekly_close_hour: 17        # Friday 17:00 New York -> weekend starts
+  weekly_open_hour: 18         # Sunday 18:00 New York -> market reopens
 
 target:
   price_column: close

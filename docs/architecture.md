@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Gold Price Prediction
 
-Tài liệu mô tả luồng dữ liệu **dự kiến** từ MetaTrader 5 đến Dashboard. Ở giai đoạn hiện tại các bước xử lý mới là skeleton (placeholder), chưa có logic.
+Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc) đã được triển khai, xem chi tiết tại [data_collection.md](data_collection.md). Các bước sau vẫn là skeleton (placeholder).
 
 ## 1. Tổng quan luồng dữ liệu
 
@@ -44,15 +44,16 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
 
 ## 2. Chi tiết từng tầng
 
-### 2.1. Thu thập dữ liệu (`data/mt5_client.py`)
+### 2.1. Thu thập dữ liệu (`data/mt5_client.py`, `data/collect.py`, `data/storage.py`) – đã triển khai
 
-- Kết nối MT5 bằng thông tin trong `.env` (không bao giờ commit).
-- Tải nến H1 của `XAUUSD` từ `start_date` đến `end_date` (`null` = thời điểm hiện tại, UTC).
+- Kết nối MT5, mặc định dùng tài khoản đang đăng nhập trong terminal; `.env` là tùy chọn và không bao giờ commit.
+- Tải nến H1 của `XAUUSD` từ `start_date` đến `end_date` (`null` = thời điểm hiện tại, UTC) bằng `copy_rates_range` theo từng chunk.
 - Các cột: `time, open, high, low, close, tick_volume, spread, real_volume`.
-- **Múi giờ:** MT5 trả về thời gian theo *giờ server của broker* (thường UTC+2/UTC+3 tùy DST), không phải UTC thật. Cần xác minh `broker_timezone` cho broker đang dùng rồi mới chuyển sang UTC.
-- **Nến chưa đóng:** nến H1 cuối cùng có thể đang hình thành → phải loại bỏ.
+- **Múi giờ:** MT5 trả về thời gian theo *giờ server của broker* (thường UTC+2/UTC+3 tùy DST), không phải UTC thật. `data.broker_timezone` + `data.broker_time_offset_hours` phải được xác minh (`--check-only`); script đối chiếu với tick mới nhất và dừng nếu lệch.
+- **Nến chưa đóng:** giữ nến khi `open_time + 1h <= now (UTC)`.
+- Kiểm tra chất lượng ngay ở bước này; lỗi nghiêm trọng thì không ghi file. Lưu Parquet + CSV + metadata JSON vào `data/raw/`, ghi atomic, cập nhật incremental có overlap, không gộp dữ liệu khác nguồn.
 
-### 2.2. Kiểm tra chất lượng (`data/quality.py`)
+### 2.2. Kiểm tra chất lượng (`data/quality.py`) – đã triển khai, dùng lại ở bước 02
 
 - Index là `DatetimeIndex` có timezone UTC, đã sắp xếp, không trùng lặp.
 - Kiểm tra schema: đủ cột, giá dương, `high >= max(open, close)`, `low <= min(open, close)`.

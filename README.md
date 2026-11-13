@@ -2,7 +2,7 @@
 
 Project nghiên cứu dự đoán giá vàng **XAUUSD** trên khung **H1** bằng Machine Learning và Deep Learning.
 
-> **Trạng thái:** Giai đoạn 1 – mới khởi tạo cấu trúc project. Các module xử lý dữ liệu, feature và mô hình hiện là skeleton (`NotImplementedError`).
+> **Trạng thái:** Giai đoạn 2 – đã có pipeline thu thập dữ liệu XAUUSD H1 từ MetaTrader 5 (kiểm tra chất lượng, lưu CSV/Parquet, cập nhật incremental). Feature, target và mô hình vẫn là skeleton (`NotImplementedError`).
 >
 > Project chỉ phục vụ nghiên cứu. **Không** tạo tín hiệu BUY/SELL và **không** tự động đặt lệnh.
 
@@ -89,11 +89,11 @@ pip install -e ".[dev,mt5]"
 
 PyTorch có GPU: cài bản CUDA theo hướng dẫn tại <https://pytorch.org/get-started/locally/> **trước**, sau đó mới cài `.[dl]`.
 
-Cấu hình MT5:
+Cấu hình MT5 (tùy chọn – mặc định dùng tài khoản đang đăng nhập trong terminal):
 
 ```powershell
 Copy-Item .env.example .env
-# Mở .env và điền MT5_LOGIN, MT5_PASSWORD, MT5_SERVER (không commit file này)
+# Chỉ điền nếu cần: MT5_TERMINAL_PATH, MT5_LOGIN, MT5_PASSWORD, MT5_SERVER (không commit file này)
 ```
 
 Kiểm tra:
@@ -103,7 +103,68 @@ pytest
 ruff check .
 ```
 
-## 7. Cấu trúc thư mục
+## 7. Thu thập dữ liệu từ MetaTrader 5
+
+Hướng dẫn đầy đủ (kèm giải thích thiết kế và bảng lỗi): **[docs/data_collection.md](docs/data_collection.md)**.
+
+### 7.1. Chuẩn bị MT5 (làm một lần)
+
+1. **Cài MT5 Desktop** từ trang của broker (hoặc metatrader5.com). Python và MT5 đều phải là bản 64-bit.
+2. **Mở tài khoản demo:** *File → Open an Account* → chọn broker → server *Demo* → điền thông tin. Tick *Save password*. Góc dưới phải terminal phải hiện tốc độ kết nối, không phải `No connection`.
+3. **Tìm symbol vàng:** `Ctrl+U` (*Symbols*) → gõ `XAU` hoặc `GOLD`. Tên có thể là `XAUUSD`, `XAUUSDm`, `XAUUSD.a`, `GOLD`... Script không tự chọn tên gần giống; dùng `--symbol` hoặc sửa `data.symbol`.
+4. **Tăng lịch sử:** *Tools → Options → Charts → Max. bars in chart* → `Unlimited` → khởi động lại MT5. Mở chart XAUUSD H1 và nhấn `Home` vài lần để tải lịch sử cũ. Chia chunk **không** vượt qua được giới hạn này.
+5. **Xác minh múi giờ server** (bắt buộc, vì MT5 trả giờ server chứ không phải UTC): khi thị trường đang mở, chạy `--check-only`, xem dòng `Server clock`, rồi điền `data.broker_timezone` / `data.broker_time_offset_hours` trong `configs/base.yaml`:
+
+| Server broker | `broker_timezone` | `broker_time_offset_hours` |
+|---|---|---|
+| UTC+2 đông / UTC+3 hè, đổi giờ theo Mỹ (phổ biến nhất) | `America/New_York` | `7` |
+| UTC+2 / UTC+3, đổi giờ theo châu Âu | `Europe/Athens` | `0` |
+| Luôn UTC+0 | `UTC` | `0` |
+
+### 7.2. Chạy
+
+```powershell
+python scripts/01_collect_data.py --check-only    # chỉ kiểm tra kết nối/symbol/cấu hình, không ghi gì
+python scripts/01_collect_data.py                 # lần đầu: tải từ 2020-01-01; sau đó: incremental
+python scripts/01_collect_data.py --symbol XAUUSDm --start 2023-01-01 --end 2024-01-01
+python scripts/01_collect_data.py --full-refresh  # tải lại toàn bộ, file cũ được backup trước
+```
+
+Kết quả trong `data/raw/`:
+
+- `xauusd_h1.parquet`
+- `xauusd_h1.csv`: timestamp ISO 8601 UTC, ví dụ `2024-01-02T03:00:00Z`, là thời điểm **mở** nến
+- `xauusd_h1.meta.json`: broker/server, khoảng dữ liệu, thời điểm thu thập, số nến, schema version
+
+Kiểm tra nhanh:
+
+```powershell
+python -c "import pandas as pd; df = pd.read_parquet('data/raw/xauusd_h1.parquet'); df.info(); print(df.tail())"
+Get-Content data\raw\xauusd_h1.meta.json
+```
+
+### 7.3. Nguyên tắc dữ liệu
+
+- Mọi timestamp là **UTC**. Giờ server được quy đổi theo cấu hình đã xác minh; nếu cấu hình lệch với terminal thì script dừng.
+- Chỉ giữ **nến đã đóng** (`open_time + 1h <= thời điểm chạy`), không đơn giản xóa dòng cuối.
+- Không tạo nến cuối tuần, không forward-fill, không tạo dữ liệu giả. Gap được phát hiện và phân loại (`weekend`, `daily_break`, `unclassified`) trong báo cáo.
+- Lỗi nghiêm trọng (trùng timestamp, OHLC sai, NaN, giá ≤ 0...) thì dừng và **không ghi file**. Gap chưa phân loại chỉ là cảnh báo.
+- Không gộp dữ liệu từ broker/symbol khác: metadata không khớp thì dừng.
+
+### 7.4. Lỗi thường gặp
+
+| Lỗi | Cách xử lý |
+|---|---|
+| `MetaTrader5 package is not installed` | `pip install -e ".[mt5]"` (Windows, Python 64-bit) |
+| `(-10003, 'IPC initialize failed, MetaTrader 5 x64 not found')` | Cài/mở MT5; đặt `MT5_TERMINAL_PATH` trong `.env` |
+| `(-10005, 'IPC timeout')` | Mở sẵn MT5, tăng `MT5_TIMEOUT_MS` |
+| `(-6, 'Terminal: Authorization failed')` | Sai thông tin `.env`, hoặc để trống và đăng nhập trong terminal |
+| `Symbol 'XAUUSD' not found. Similar symbols: ...` | Chạy lại với `--symbol <tên đúng>` |
+| `data.broker_timezone is not set` / `Configured broker clock ...` | Xem bước 5 ở mục 7.1 |
+| `Broker/terminal history starts at ...` | Tăng *Max. bars in chart*, tải thêm lịch sử (bước 4) |
+| `Existing raw data has a different source` | `--full-refresh` (có backup) hoặc đổi `paths.raw_dir` |
+
+## 8. Cấu trúc thư mục
 
 ```text
 .
@@ -126,6 +187,8 @@ ruff check .
 │       ├── data/
 │       │   ├── mt5_client.py
 │       │   ├── quality.py
+│       │   ├── storage.py
+│       │   ├── collect.py
 │       │   └── targets.py
 │       ├── features/
 │       │   └── build_features.py
@@ -143,8 +206,16 @@ ruff check .
 │   ├── 03_train.py
 │   └── 04_evaluate.py
 ├── tests/
+│   ├── conftest.py
+│   ├── fakes.py
 │   ├── test_project_structure.py
-│   └── test_targets.py
+│   ├── test_quality.py
+│   ├── test_mt5_client.py
+│   ├── test_storage.py
+│   ├── test_collect.py
+│   ├── test_targets.py
+│   └── integration/
+│       └── test_mt5_live.py
 ├── artifacts/
 │   ├── models/
 │   ├── metrics/
@@ -152,10 +223,11 @@ ruff check .
 ├── app/
 │   └── streamlit_app.py
 └── docs/
-    └── architecture.md
+    ├── architecture.md
+    └── data_collection.md
 ```
 
-## 8. Chức năng từng folder và module
+## 9. Chức năng từng folder và module
 
 ### Folder
 
@@ -171,16 +243,18 @@ ruff check .
 | `tests/` | Pytest |
 | `artifacts/` | Model đã train, metrics, biểu đồ (không commit) |
 | `app/` | Streamlit Dashboard |
-| `docs/` | Tài liệu kiến trúc |
+| `docs/` | Tài liệu kiến trúc, hướng dẫn thu thập dữ liệu |
 
 ### Module
 
 | Module | Chức năng | Trạng thái |
 |---|---|---|
 | `config.py` | Đọc YAML, xác định thư mục gốc, resolve đường dẫn, khoảng thời gian UTC, nạp `.env` | Đã triển khai |
-| `utils/logger.py` | Logger thống nhất, timestamp UTC | Đã triển khai |
-| `data/mt5_client.py` | Kết nối MT5, tải nến H1, chuyển giờ server → UTC | Placeholder (`MT5Credentials.from_env` đã có) |
-| `data/quality.py` | Kiểm tra schema, index UTC, nến chưa đóng, phát hiện gap | Placeholder |
+| `utils/logger.py` | Logger thống nhất, timestamp UTC, đo thời gian thực thi | Đã triển khai |
+| `data/mt5_client.py` | Kết nối MT5, kiểm tra symbol, chuyển giờ server ↔ UTC, tải nến theo chunk | Đã triển khai |
+| `data/quality.py` | Chuẩn hóa cột/index UTC, lọc nến chưa đóng, phát hiện & phân loại gap, báo cáo chất lượng | Đã triển khai |
+| `data/storage.py` | CSV/Parquet, metadata JSON, ghi atomic, gộp incremental, backup | Đã triển khai |
+| `data/collect.py` | Điều phối bước 01 (incremental, full refresh, check-only) | Đã triển khai |
 | `data/targets.py` | Tạo target T+1H/T+4H theo thời gian, chia dữ liệu theo thời gian có purge gap | Placeholder (`target_column_name` đã có) |
 | `features/build_features.py` | Feature engineering chỉ dùng dữ liệu quá khứ | Placeholder |
 | `models/baseline.py` | Persistence baseline | Placeholder |
@@ -190,10 +264,10 @@ ruff check .
 
 Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md).
 
-## 9. Roadmap
+## 10. Roadmap
 
 - [x] **Giai đoạn 1** – Khởi tạo cấu trúc project, cấu hình, tài liệu.
-- [ ] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
+- [x] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
 - [ ] **Giai đoạn 3** – EDA, Feature Engineering, tạo target, chia train/validation/test chống leakage.
 - [ ] **Giai đoạn 4** – Baseline + XGBoost, module metrics.
 - [ ] **Giai đoạn 5** – LSTM và GRU bằng PyTorch.

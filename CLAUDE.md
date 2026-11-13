@@ -12,7 +12,7 @@ Language convention: the user communicates in Vietnamese and wants explanations,
 
 ## Status
 
-Stage 1 (skeleton) is done. Only infrastructure is implemented: `config.py`, `utils/logger.py`, `MT5Credentials.from_env()`, `targets.target_column_name()`. Everything else raises `NotImplementedError` naming the roadmap step that will implement it; the four `scripts/` load config, log, then raise. Next step: MT5 data collection + `data/quality.py`.
+Stages 1-2 are done: infrastructure (`config.py`, `utils/logger.py`, `targets.target_column_name()`) and step 01 data collection (`data/mt5_client.py`, `data/quality.py`, `data/storage.py`, `data/collect.py`, `scripts/01_collect_data.py`; user guide in `docs/data_collection.md`). Everything else raises `NotImplementedError` naming the roadmap step that will implement it; scripts 02-04 load config, log, then raise. Next step: data cleaning / EDA, then features + targets + split.
 
 When implementing placeholders: do not generate fake data, fake CSVs, or tests that only exist to pass. Spec tests for unimplemented functions use `xfail(raises=NotImplementedError, strict=True)` (and `xfail_strict = true` is set globally) — once the function works the test XPASSes and fails, so remove the marker as part of the implementation.
 
@@ -43,13 +43,15 @@ Configuration:
 - `configs/base.yaml` (data, quality, target, split, paths, logging) and `configs/models.yaml` (hyper-parameters) are loaded as plain dicts via `gold_forecast.config.load_config()` / `load_model_config()`.
 - Always resolve paths through `config.get_path(config, "raw_dir")` / `resolve_path()`; `PROJECT_ROOT` is derived from the src layout (`parents[2]` of `config.py`) and can be overridden with `GOLD_FORECAST_ROOT`.
 - `data.end_date: null` means "now"; use `resolve_date_range()` which returns tz-aware UTC datetimes.
-- MT5 credentials come from `.env` (template `.env.example`) via `load_env()`.
+- MT5 credentials come from `.env` (template `.env.example`) via `load_env()`; all optional (default: attach to the logged-in terminal).
+- Raw candles in memory: UTC `DatetimeIndex` named `time` (ns), columns `quality.REQUIRED_COLUMNS` (prices float64, volumes int64). On disk: `data/raw/<symbol>_<tf>.{parquet,csv,meta.json}`; read them with `storage.load_candles()` / `read_parquet()` / `read_csv()`. Metadata identity mismatch (broker server, symbol, broker clock, schema) blocks incremental merges.
+- Server -> UTC conversion goes through `mt5_client.BrokerClock` (`data.broker_timezone` + `data.broker_time_offset_hours`); `null` refuses to collect. Unit tests mock MT5 with `tests/fakes.py::FakeMT5`; real-terminal tests are marked `mt5_live` and run only with `pytest --run-mt5`.
 
 Optional heavy deps (`MetaTrader5`, `torch`, `streamlit`) must be imported lazily inside functions so core modules import with only base dependencies — `test_project_structure.py` imports every core module to enforce this. LSTM and GRU share one module (`models/lstm_model.py`) selected by `cell_type`.
 
 ## Time-series invariants (must hold in all future code)
 
-- Every timestamp is tz-aware UTC. MT5 returns bar times in broker *server* time (often UTC+2/+3 with DST), not UTC; `data.broker_timezone` must be verified before converting.
+- Every timestamp is tz-aware UTC. MT5 returns bar times in broker *server* time (often UTC+2/+3 with DST), not UTC; `data.broker_timezone` / `broker_time_offset_hours` must be verified (`--check-only`) before converting.
 - Drop the still-forming last candle (`closed_candles_only`).
 - Never forward-fill prices across weekends/market breaks (`fill_missing_bars: false`); gaps are detected and reported instead.
 - Targets are aligned by clock time (`target.alignment: clock`): `target_close_{h}h(t) = close at t + h hours`, NaN (row dropped) if that bar doesn't exist. Do not use row-based `shift(-h)`. Column names come from `target_column_name()`.

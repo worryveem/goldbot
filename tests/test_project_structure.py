@@ -46,6 +46,8 @@ CORE_MODULES = [
     "gold_forecast.config",
     "gold_forecast.data.mt5_client",
     "gold_forecast.data.quality",
+    "gold_forecast.data.storage",
+    "gold_forecast.data.collect",
     "gold_forecast.data.targets",
     "gold_forecast.features.build_features",
     "gold_forecast.models.baseline",

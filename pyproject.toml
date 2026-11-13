@@ -50,6 +50,9 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = "-ra"
 xfail_strict = true
+markers = [
+    "mt5_live: needs a running, logged-in MetaTrader 5 terminal (opt-in: pytest --run-mt5)",
+]
 
 [tool.ruff]
 line-length = 100
