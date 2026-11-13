@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Gold Price Prediction
 
-Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc, xem [data_collection.md](data_collection.md)) bước 02a (làm sạch + EDA, xem [eda_report.md](eda_report.md)) và bước 02b (feature + target + split, xem [feature_engineering.md](feature_engineering.md)) đã được triển khai. Các bước train/evaluate vẫn là skeleton (placeholder).
+Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc, xem [data_collection.md](data_collection.md)) bước 02a (làm sạch + EDA, xem [eda_report.md](eda_report.md)) bước 02b (feature + target + split, xem [feature_engineering.md](feature_engineering.md)), bước 03–04 (Naive + XGBoost, xem [xgboost_training.md](xgboost_training.md)) và bước 05–06 (LSTM/GRU, xem [deep_learning.md](deep_learning.md)) đã được triển khai. Dashboard là bước tiếp theo.
 
 ## 1. Tổng quan luồng dữ liệu
 
@@ -98,9 +98,9 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
 |---|---|---|
 | Persistence baseline | `baseline.py` | `close(t+h) = close(t)` – mốc tối thiểu phải vượt qua |
 | XGBoost | `xgboost_model.py` | Feature dạng bảng, một model cho mỗi horizon |
-| LSTM / GRU | `lstm_model.py` | Cửa sổ `sequence_length` nến quá khứ, PyTorch (optional) |
+| LSTM / GRU | `deep_learning/` (`lstm.py`, `gru.py`, `trainer.py`, ...) | Cửa sổ L nến quá khứ (24/48/72), dự đoán return, PyTorch (optional, `scripts/05_train_dl.py`, `06_evaluate_dl.py`) |
 
-Tất cả dùng `random_seed` từ `configs/base.yaml` để tái lập kết quả.
+Tất cả dùng `random_seed` từ `configs/base.yaml` để tái lập kết quả. LSTM/GRU được so sánh với Naive và XGBoost trên giao các sample của mọi model (`evaluation/compare_dl.py`).
 
 ### 2.7. Đánh giá (`evaluation/metrics.py`)
 
@@ -117,7 +117,8 @@ Chỉ đọc file từ `data/` và `artifacts/` để hiển thị biểu đồ 
 | File | Nội dung |
 |---|---|
 | `configs/base.yaml` | Symbol, timeframe, khoảng thời gian, horizon, split, đường dẫn, seed |
-| `configs/models.yaml` | Hyper-parameter của từng mô hình |
+| `configs/models.yaml` | Hyper-parameter Naive / XGBoost, tùy chọn đánh giá dùng chung |
+| `configs/deep_learning.yaml` | LSTM / GRU: sequence, scaling, training, kiến trúc, tuning |
 | `.env` | Thông tin đăng nhập MT5 (bí mật, không commit) |
 
 Mọi đường dẫn tương đối trong config được resolve từ thư mục gốc project bằng `pathlib` (`gold_forecast.config.get_path`).

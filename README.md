@@ -2,7 +2,7 @@
 
 Project nghiên cứu dự đoán giá vàng **XAUUSD** trên khung **H1** bằng Machine Learning và Deep Learning.
 
-> **Trạng thái:** Giai đoạn 3b – đã có thu thập dữ liệu MT5, làm sạch + EDA, và feature engineering + target T+1H/T+4H + chia train/validation/test chống leakage. Mô hình và đánh giá vẫn là skeleton (`NotImplementedError`).
+> **Trạng thái:** Giai đoạn 5 – đã có thu thập dữ liệu MT5, làm sạch + EDA, feature engineering + target T+1H/T+4H + chia dữ liệu chống leakage, Naive Baseline + XGBoost ([docs/xgboost_training.md](docs/xgboost_training.md)) và LSTM/GRU bằng PyTorch ([docs/deep_learning.md](docs/deep_learning.md)). Streamlit Dashboard là bước tiếp theo.
 >
 > Project chỉ phục vụ nghiên cứu. **Không** tạo tín hiệu BUY/SELL và **không** tự động đặt lệnh.
 
@@ -81,7 +81,7 @@ Dependencies được khai báo trong `pyproject.toml` và chia thành các nhó
 | `mt5` | MetaTrader5 (chỉ Windows) | `pip install -e ".[mt5]"` |
 | `dashboard` | streamlit | `pip install -e ".[dashboard]"` |
 | `notebook` | jupyterlab, ipykernel, nbformat, nbclient | `pip install -e ".[notebook]"` |
-| `dl` | torch (bản CPU từ PyPI) | `pip install -e ".[dl]"` |
+| `dl` | torch, tqdm (bản torch mặc định trên PyPI cho Windows là CPU) | `pip install -e ".[dl]"` |
 | `all` | tất cả các nhóm trên | `pip install -e ".[all]"` |
 
 Khuyến nghị cho giai đoạn đầu:
@@ -90,7 +90,15 @@ Khuyến nghị cho giai đoạn đầu:
 pip install -e ".[dev,mt5]"
 ```
 
-PyTorch có GPU: cài bản CUDA theo hướng dẫn tại <https://pytorch.org/get-started/locally/> **trước**, sau đó mới cài `.[dl]`.
+PyTorch có GPU NVIDIA: cài bản CUDA **trước**, sau đó mới cài `.[dl]` (xem <https://pytorch.org/get-started/locally/>). Ví dụ đã dùng trong project (RTX 3060, driver hỗ trợ CUDA 12.8):
+
+```powershell
+pip install torch --index-url https://download.pytorch.org/whl/cu128   # ~2,7 GB
+pip install -e ".[dl]"
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+Không có GPU thì chỉ cần `pip install -e ".[dl]"` (bản CPU); pipeline tự chọn CPU (`device: auto`), chậm hơn khoảng 5–6 lần.
 
 Cấu hình MT5 (tùy chọn – mặc định dùng tài khoản đang đăng nhập trong terminal):
 
@@ -223,7 +231,28 @@ jupyter lab notebooks/03_xgboost_training.ipynb
 - Output: `artifacts/models/xgboost/*.json` + `model_registry.json`, `artifacts/predictions/{baseline,xgboost}/`, `artifacts/metrics/xgboost/`, `artifacts/figures/xgboost/{validation,test}/`.
 - Không sinh tín hiệu BUY/SELL; MAE thấp không đồng nghĩa với khả năng sinh lợi nhuận.
 
-## 11. Cấu trúc thư mục
+## 11. Deep Learning: LSTM và GRU
+
+Hướng dẫn đầy đủ (sequence dataset, chính sách gap, kiến trúc, tuning, so sánh công bằng, kết quả thực tế, Research Findings): **[docs/deep_learning.md](docs/deep_learning.md)**. Cần PyTorch (mục 6).
+
+```powershell
+python scripts/05_train_dl.py --check-only            # dữ liệu, số cửa sổ hợp lệ, GPU; không train, không đọc test
+python scripts/05_train_dl.py                         # LSTM + GRU, 1H + 4H, cấu hình mặc định (4 lần train)
+python scripts/05_train_dl.py --tune                  # tuning theo giai đoạn (tối đa 8 lần/model/horizon, ~1 giờ trên RTX 3060)
+python scripts/05_train_dl.py --model gru --horizon 4 --sequence-length 72 --epochs 50 --batch-size 32
+python scripts/06_evaluate_dl.py                      # báo cáo Validation + 12 biểu đồ (load lại checkpoint)
+python scripts/06_evaluate_dl.py --test               # FINAL TEST - một lần, sau khi đã chọn model
+python scripts/06_evaluate_dl.py --latest             # dự báo từ cửa sổ mới nhất (JSON)
+jupyter lab notebooks/04_deep_learning.ipynb
+```
+
+- Input: cửa sổ L nến (24/48/72) × 100 cột (80 feature `scale_free` + 20 cột chỉ báo missing), chuẩn hóa bằng thống kê **Train**; target = return sau 1H/4H, quy đổi về Close (USD) để đánh giá.
+- XAUUSD H1 nghỉ giữa phiên mỗi ngày (đoạn liên tục dài nhất 23 nến): cửa sổ được đi qua lần nghỉ **đã biết** (giữa phiên, cuối tuần), bị loại nếu đi qua gap chưa phân loại; không tạo nến, không forward-fill.
+- Early stopping + ReduceLROnPlateau theo validation loss, gradient clipping, AdamW, seed 42; GPU CUDA nếu có, CPU nếu không.
+- So sánh với Naive và XGBoost **trên giao các sample** của mọi model; chọn model theo MAE Validation. Tập Test đã được dùng để báo cáo XGBoost nên không còn là holdout hoàn toàn mới (được ghi rõ trong báo cáo).
+- Output: `artifacts/models/{lstm,gru}/*_best.pt` (+ `.meta.json`), `artifacts/models/deep_learning_registry.json`, `artifacts/predictions/deep_learning/`, `artifacts/metrics/deep_learning/`, `artifacts/figures/deep_learning/{validation,test}/`.
+
+## 12. Cấu trúc thư mục
 
 ```text
 .
@@ -234,7 +263,8 @@ jupyter lab notebooks/03_xgboost_training.ipynb
 ├── configs/
 │   ├── base.yaml
 │   ├── features.yaml
-│   └── models.yaml
+│   ├── models.yaml
+│   └── deep_learning.yaml
 ├── data/
 │   ├── raw/
 │   ├── interim/
@@ -242,7 +272,8 @@ jupyter lab notebooks/03_xgboost_training.ipynb
 ├── notebooks/
 │   ├── 01_xauusd_eda.ipynb
 │   ├── 02_feature_engineering.ipynb
-│   └── 03_xgboost_training.ipynb
+│   ├── 03_xgboost_training.ipynb
+│   └── 04_deep_learning.ipynb
 ├── src/
 │   └── gold_forecast/
 │       ├── __init__.py
@@ -277,11 +308,22 @@ jupyter lab notebooks/03_xgboost_training.ipynb
 │       │   ├── training.py
 │       │   ├── registry.py
 │       │   ├── inference.py
-│       │   └── lstm_model.py
+│       │   └── deep_learning/
+│       │       ├── settings.py
+│       │       ├── dataset.py
+│       │       ├── base.py
+│       │       ├── lstm.py
+│       │       ├── gru.py
+│       │       ├── trainer.py
+│       │       ├── tuning.py
+│       │       ├── checkpoints.py
+│       │       ├── pipeline.py
+│       │       └── inference.py
 │       ├── evaluation/
 │       │   ├── metrics.py
 │       │   ├── compare.py
 │       │   ├── evaluate.py
+│       │   ├── compare_dl.py
 │       │   └── visualization.py
 │       └── utils/
 │           └── logger.py
@@ -290,7 +332,9 @@ jupyter lab notebooks/03_xgboost_training.ipynb
 │   ├── 02_eda.py
 │   ├── 02_build_dataset.py
 │   ├── 03_train.py
-│   └── 04_evaluate.py
+│   ├── 04_evaluate.py
+│   ├── 05_train_dl.py
+│   └── 06_evaluate_dl.py
 ├── tests/
 │   ├── conftest.py
 │   ├── fakes.py
@@ -311,6 +355,12 @@ jupyter lab notebooks/03_xgboost_training.ipynb
 │   ├── test_training.py
 │   ├── test_evaluation.py
 │   ├── test_inference.py
+│   ├── test_sequence_dataset.py
+│   ├── test_lstm.py
+│   ├── test_gru.py
+│   ├── test_dl_training.py
+│   ├── test_dl_inference.py
+│   ├── test_dl_leakage.py
 │   └── integration/
 │       └── test_mt5_live.py
 ├── artifacts/
@@ -326,22 +376,23 @@ jupyter lab notebooks/03_xgboost_training.ipynb
     ├── data_collection.md
     ├── eda_report.md
     ├── feature_engineering.md
-    └── xgboost_training.md
+    ├── xgboost_training.md
+    └── deep_learning.md
 ```
 
-## 12. Chức năng từng folder và module
+## 13. Chức năng từng folder và module
 
 ### Folder
 
 | Folder | Chức năng |
 |---|---|
-| `configs/` | Cấu hình YAML: dữ liệu, target, split, đường dẫn (`base.yaml`); tham số feature (`features.yaml`); hyper-parameter (`models.yaml`) |
+| `configs/` | Cấu hình YAML: dữ liệu, target, split, đường dẫn (`base.yaml`); tham số feature (`features.yaml`); hyper-parameter XGBoost (`models.yaml`); LSTM/GRU (`deep_learning.yaml`) |
 | `data/raw/` | Dữ liệu gốc tải từ MT5 (không commit) |
 | `data/interim/` | Dữ liệu đã làm sạch, chuẩn hóa UTC (không commit) |
 | `data/processed/` | Feature, supervised, inference-ready, splits train/validation/test, schema (không commit) |
-| `notebooks/` | Notebook EDA (`01_xauusd_eda.ipynb`), thử nghiệm |
+| `notebooks/` | EDA (`01`), feature engineering (`02`), XGBoost (`03`), LSTM/GRU (`04`) |
 | `src/gold_forecast/` | Package Python chính, cài bằng `pip install -e .` |
-| `scripts/` | Các bước pipeline, chạy theo thứ tự 01 → 02_eda → 02_build_dataset → 03 → 04 |
+| `scripts/` | Các bước pipeline, chạy theo thứ tự 01 → 02_eda → 02_build_dataset → 03 → 04 → 05 → 06 |
 | `tests/` | Pytest |
 | `artifacts/` | Model đã train, metrics, biểu đồ, báo cáo EDA (không commit) |
 | `app/` | Streamlit Dashboard |
@@ -373,21 +424,29 @@ jupyter lab notebooks/03_xgboost_training.ipynb
 | `models/training.py` | Pipeline bước 03: baseline, XGBoost, chọn model theo MAE Validation, refit Train+Validation | Đã triển khai |
 | `models/registry.py` | Đường dẫn artifact, `model_registry.json`, ghi/đọc dự đoán, bản ghi đánh giá Test | Đã triển khai |
 | `models/inference.py` | Dự báo T+1H/T+4H từ nến mới nhất, kiểm tra lịch đóng cửa thị trường | Đã triển khai |
-| `models/lstm_model.py` | LSTM và GRU (PyTorch) | Placeholder |
+| `models/deep_learning/settings.py` | Cấu hình LSTM/GRU (`deep_learning.yaml`), layout artifact | Đã triển khai |
+| `models/deep_learning/dataset.py` | Cửa sổ chuỗi (chính sách gap), scaler chỉ fit trên Train, `GoldSequenceDataset` | Đã triển khai |
+| `models/deep_learning/{base,lstm,gru}.py` | `GoldLSTM`, `GoldGRU` (`batch_first`, hidden state cuối → Linear) | Đã triển khai |
+| `models/deep_learning/trainer.py` | AdamW, MSE/Huber, early stopping, ReduceLROnPlateau, gradient clipping, chọn device, seed | Đã triển khai |
+| `models/deep_learning/tuning.py` | Tìm kiếm theo giai đoạn có ngân sách (sequence length → kiến trúc → regularization) | Đã triển khai |
+| `models/deep_learning/checkpoints.py` | Lưu/load `state_dict` + metadata JSON, kiểm tra tương thích | Đã triển khai |
+| `models/deep_learning/pipeline.py` | Bước 05/06: train, chọn model, đánh giá Validation/Test, biểu đồ | Đã triển khai |
+| `models/deep_learning/inference.py` | Dự báo từ cửa sổ mới nhất, kiểm tra tính hợp lệ cửa sổ và lịch thị trường | Đã triển khai |
+| `evaluation/compare_dl.py` | So sánh Naive / XGBoost / LSTM / GRU trên giao các sample | Đã triển khai |
 | `evaluation/metrics.py` | MAE, RMSE, MAPE, directional accuracy (xử lý rõ change = 0), improvement vs baseline | Đã triển khai |
 | `evaluation/compare.py` | Bảng so sánh, chọn model, train vs validation, sai số theo volatility regime | Đã triển khai |
 | `evaluation/evaluate.py` | Bước 04: báo cáo Validation, Final Test một lần, bản ghi chống tuning lại | Đã triển khai |
-| `evaluation/visualization.py` | 10 biểu đồ đánh giá (Matplotlib) + HTML Plotly | Đã triển khai |
+| `evaluation/visualization.py` | Biểu đồ đánh giá (Matplotlib) + HTML Plotly, learning curves, thời gian train, sequence length | Đã triển khai |
 
 Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md).
 
-## 13. Roadmap
+## 14. Roadmap
 
 - [x] **Giai đoạn 1** – Khởi tạo cấu trúc project, cấu hình, tài liệu.
 - [x] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
 - [x] **Giai đoạn 3a** – Làm sạch dữ liệu, EDA, trực quan hóa ([docs/eda_report.md](docs/eda_report.md)).
 - [x] **Giai đoạn 3b** – Feature Engineering, tạo target, chia train/validation/test chống leakage ([docs/feature_engineering.md](docs/feature_engineering.md)).
 - [x] **Giai đoạn 4** – Naive Baseline + XGBoost (direct/return), tuning chống leakage, đánh giá Validation/Test ([docs/xgboost_training.md](docs/xgboost_training.md)).
-- [ ] **Giai đoạn 5** – LSTM và GRU bằng PyTorch.
-- [ ] **Giai đoạn 6** – Đánh giá, so sánh mô hình, Streamlit Dashboard.
+- [x] **Giai đoạn 5** – LSTM và GRU bằng PyTorch, so sánh công bằng với Naive và XGBoost ([docs/deep_learning.md](docs/deep_learning.md)).
+- [ ] **Giai đoạn 6** – Streamlit Dashboard.
 - [ ] **Tương lai** – Nghiên cứu phân tích Dow Theory / Trendline (chưa bao gồm giao dịch tự động).

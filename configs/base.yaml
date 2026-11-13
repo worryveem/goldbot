@@ -50,8 +50,13 @@ quality:
   # Missing bars that fall entirely inside these windows are "expected"; anything else is
   # reported as an unclassified gap (warning, not error - e.g. holidays, missing history).
   market_timezone: America/New_York
-  daily_break_hours: [17]      # 17:00-18:00 New York: daily maintenance break
-  weekly_close_hour: 17        # Friday 17:00 New York -> weekend starts
+  # The broker (MetaQuotes-Demo) changed its XAUUSD schedule in April 2026: until March
+  # 2026 the daily break was 17:00-18:00 New York and the week closed Friday 17:00; since
+  # April 2026 the break is 16:00-18:00 and the week closes Friday 16:00 (observed in the
+  # data: no 16:00 bar Mon-Thu, last Friday bar 15:00). Both schedules are covered; an
+  # hour listed here only classifies bars that are actually missing.
+  daily_break_hours: [16, 17]  # 16:00-18:00 New York (17:00-18:00 before April 2026)
+  weekly_close_hour: 16        # Friday 16:00 New York -> weekend starts (17:00 before 2026-04)
   weekly_open_hour: 18         # Sunday 18:00 New York -> market reopens
 
 # Step 02a (scripts/02_eda.py): data/raw -> data/interim/<stem>_cleaned.parquet + EDA report.

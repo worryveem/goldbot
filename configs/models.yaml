@@ -90,20 +90,5 @@ evaluation:
   volatility_quantiles: [0.3333, 0.6667]
   plot_last_n: 400             # samples shown in the time-series charts (zoom)
 
-recurrent:
-  # Shared settings for LSTM and GRU.
-  sequence_length: 48          # number of past H1 bars fed to the network
-  hidden_size: 64
-  num_layers: 2
-  dropout: 0.2
-  learning_rate: 0.001
-  batch_size: 64
-  max_epochs: 100
-  early_stopping_patience: 10
-  device: auto                 # auto | cpu | cuda
-
-lstm:
-  cell_type: lstm
-
-gru:
-  cell_type: gru
+# LSTM / GRU settings live in configs/deep_learning.yaml (step 05). The `evaluation`
+# section above is shared with them.

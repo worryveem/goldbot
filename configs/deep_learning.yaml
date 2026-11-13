@@ -1,0 +1,103 @@
+# Deep learning (LSTM / GRU) configuration. Starting points, NOT confirmed optima.
+#
+# Single source of truth per value (not repeated here):
+#   - random seed            -> configs/base.yaml `project.random_seed`
+#   - forecast horizons      -> configs/base.yaml `target.horizons_hours`
+#   - split boundaries/purge -> data/processed/splits/*.parquet (step 02b, base.yaml `split`)
+#   - feature lists          -> data/processed/<stem>_feature_schema.json (named set below)
+#   - directional tolerance, volatility regimes, plot zoom -> configs/models.yaml `evaluation`
+
+deep_learning:
+  device: auto                 # auto (cuda > mps > cpu) | cuda | mps | cpu
+  models: [lstm, gru]
+  # Prediction target. future_return: the network predicts target_return_<h>h and the close
+  # is current_close * (1 + r). direct_close: it predicts target_close_<h>h (USD) directly;
+  # with the scale_free feature set it cannot know the price level - pair it with "all".
+  target_type: future_return
+  feature_set: scale_free      # named set of the saved feature schema
+
+  sequence:
+    default_length: 48         # bars (not hours) per input window
+    lengths: [24, 48, 72]      # compared by the tuning stage "sequence_length"
+    # XAUUSD H1 has a daily break (~1h) every trading day: the longest gap-free run in the
+    # data is 23 bars, so a window of >= 24 bars always crosses at least one closure.
+    # Windows may cross only these KNOWN, scheduled closures (quality.GapRules); a window
+    # crossing an unclassified gap (missing bars, holiday, data hole) is discarded and
+    # counted. elapsed_hours_lag_1 (in the feature set) tells the network the real spacing.
+    allowed_gap_categories: [daily_break, weekend]
+
+  scaling:
+    # Features: standardised with mean/std of TRAIN rows only (TrainOnlyScaler).
+    # Nullable features (NaN by design, e.g. a 1h return across a gap): after scaling, NaN is
+    # set to 0 (= the train mean) AND a 0/1 "<feature>__missing" indicator is added, so the
+    # network can tell "missing" from "average". Required features must never be NaN.
+    impute_nullable: train_mean_with_indicator
+    # Target: future returns are divided by their TRAIN standard deviation without centring
+    # (an output of 0 = "no change" = the naive forecast); direct close is centred + scaled.
+    target: train_std
+
+  training:
+    epochs: 100                # maximum; early stopping usually ends earlier
+    batch_size: 64             # 32 or 64 suggested; tuning stage "regularization" tries 32
+    learning_rate: 0.001
+    weight_decay: 0.0001
+    optimizer: adamw
+    loss: mse                  # mse | huber (loss on the scaled target)
+    huber_delta: 1.0
+    early_stopping:
+      enabled: true
+      patience: 12
+      min_delta: 0.0
+      # validation: stop / pick the best epoch on the validation loss (the validation split
+      #   is then used for epoch choice AND model selection -> its MAE is optimistic; the test
+      #   split is the independent estimate).
+      # train_tail: use the last `train_tail_fraction` of train (purged by the horizon) as
+      #   the early-stopping set and keep validation for selection only.
+      monitor: validation
+      train_tail_fraction: 0.15
+    gradient_clipping:
+      enabled: true
+      max_norm: 1.0
+    scheduler:
+      enabled: true
+      type: reduce_on_plateau  # driven by the same monitored loss as early stopping
+      factor: 0.5
+      patience: 4
+      min_lr: 0.00001
+    num_workers: 0             # in-memory windows; workers only add overhead on Windows
+    deterministic: true        # cudnn.deterministic, no benchmark (slower, reproducible)
+
+  lstm:
+    hidden_size: 64
+    num_layers: 2
+    dropout: 0.2
+    bidirectional: false
+  gru:
+    hidden_size: 64
+    num_layers: 2
+    dropout: 0.2
+    bidirectional: false
+
+  tuning:
+    enabled: false             # python scripts/05_train_dl.py --tune
+    # Trials per (model, horizon), default configuration included. Staged search, never a
+    # full Cartesian product: each stage keeps the best configuration so far (validation
+    # MAE of the predicted close, USD) and varies only its own parameters.
+    # 8 = default + 2 other sequence lengths + 5 architectures (~1 h for 4 models on an
+    # RTX 3060 laptop GPU, ~4 s/epoch); raise to 12 to also run the regularization stage.
+    max_trials: 8
+    stages:
+      sequence_length:
+        sequence_length: [24, 48, 72]
+      architecture:
+        hidden_size: [32, 64, 128]
+        num_layers: [1, 2]
+      regularization:          # one parameter at a time around the best configuration
+        dropout: [0.0, 0.3]
+        learning_rate: [0.0005]
+        batch_size: [32]
+
+  evaluation:
+    primary_metric: mae        # MAE of the predicted close (USD) on validation
+    compare_with_xgboost: true
+    compare_with_baseline: true

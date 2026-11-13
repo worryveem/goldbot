@@ -14,6 +14,7 @@ Rules enforced here:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -33,12 +34,42 @@ MODEL_LABELS: dict[str, str] = {
     "direct_close": "XGBoost Direct",
     "future_return": "XGBoost Return",
 }
+# Model family key = model name without the horizon suffix (``xgb_return_4h`` ->
+# ``xgb_return``). Families are identified by key, not by objective, because several
+# families can share an objective (XGBoost, LSTM and GRU all predict future returns).
+MODEL_KEYS: tuple[str, ...] = ("naive", "xgb_direct", "xgb_return", "lstm", "gru")
+MODEL_KEY_LABELS: dict[str, str] = {
+    "naive": "Naive (persistence)",
+    "xgb_direct": "XGBoost Direct",
+    "xgb_return": "XGBoost Return",
+    "lstm": "LSTM",
+    "gru": "GRU",
+}
 REGIMES: tuple[str, ...] = ("low", "medium", "high")
+_HORIZON_SUFFIX = re.compile(r"_\d+h$")
 
 
 def model_label(objective: str) -> str:
-    """Display name of a model family."""
+    """Display name of a model family from its objective (XGBoost-era helper)."""
     return MODEL_LABELS.get(objective, objective)
+
+
+def model_key(model_name: str) -> str:
+    """Family key of a model name: ``lstm_1h`` -> ``lstm``, ``naive_4h`` -> ``naive``."""
+    return _HORIZON_SUFFIX.sub("", str(model_name))
+
+
+def model_key_rank(key: str) -> int:
+    """Fixed display order of model families (unknown families last)."""
+    return MODEL_KEYS.index(key) if key in MODEL_KEYS else len(MODEL_KEYS)
+
+
+def label_for(model_name: str, objective: str | None = None) -> str:
+    """Display name of a model: by family key, falling back to the objective."""
+    key = model_key(model_name)
+    if key in MODEL_KEY_LABELS:
+        return MODEL_KEY_LABELS[key]
+    return model_label(objective) if objective else key
 
 
 def _single(frame: pd.DataFrame, column: str) -> Any:
@@ -87,7 +118,8 @@ def compare_models(
             rows.append(
                 {
                     "model_name": _single(f, "model_name"),
-                    "model": model_label(_single(f, "objective")),
+                    "model": label_for(_single(f, "model_name"), _single(f, "objective")),
+                    "model_key": model_key(_single(f, "model_name")),
                     "objective": _single(f, "objective"),
                     "horizon": h,
                     "split": _single(f, "split"),
@@ -148,18 +180,16 @@ def comparison_markdown(comparison: pd.DataFrame, title: str | None = None) -> s
         "DA coverage | Improvement vs Baseline |",
         "|---|---|---|---|---|---|---|---|",
     ]
-    for r in comparison.sort_values(["horizon", "objective"], key=_objective_order).itertuples():
+    ordered = comparison.assign(
+        _rank=comparison["model_name"].map(lambda n: model_key_rank(model_key(n)))
+    ).sort_values(["horizon", "_rank", "model_name"], kind="stable")
+    for r in ordered.itertuples():
         lines.append(
             f"| {r.model} | {r.horizon}H | {r.n:,} | {r.mae:.3f} | {r.rmse:.3f} | "
             f"{_fmt(r.directional_accuracy, '{:.2%}')} | {_fmt(r.da_coverage, '{:.1%}')} | "
             f"{_fmt(r.improvement_vs_baseline_pct, '{:+.2f}%')} |"
         )
     return "\n".join(lines) + "\n"
-
-
-def _objective_order(col: pd.Series) -> pd.Series:
-    order = {"persistence": 0, "direct_close": 1, "future_return": 2}
-    return col.map(order) if col.name == "objective" else col
 
 
 # ---------------------------------------------------------------------------
@@ -211,7 +241,8 @@ def error_by_regime(
             rows.append(
                 {
                     "model_name": _single(f, "model_name"),
-                    "model": model_label(_single(f, "objective")),
+                    "model": label_for(_single(f, "model_name"), _single(f, "objective")),
+                    "model_key": model_key(_single(f, "model_name")),
                     "objective": _single(f, "objective"),
                     "horizon": int(_single(f, "horizon")),
                     "split": _single(f, "split"),

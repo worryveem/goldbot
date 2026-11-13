@@ -39,6 +39,7 @@ REQUIRED_FILES = [
     "configs/base.yaml",
     "configs/models.yaml",
     "configs/features.yaml",
+    "configs/deep_learning.yaml",
     "docs/architecture.md",
     "app/streamlit_app.py",
 ]
@@ -68,16 +69,20 @@ CORE_MODULES = [
     "gold_forecast.features.build_features",
     "gold_forecast.models.baseline",
     "gold_forecast.models.xgboost_model",
-    "gold_forecast.models.lstm_model",
     "gold_forecast.models.inputs",
     "gold_forecast.models.registry",
     "gold_forecast.models.tuning",
     "gold_forecast.models.training",
     "gold_forecast.models.inference",
+    "gold_forecast.models.deep_learning",
+    "gold_forecast.models.deep_learning.settings",
+    "gold_forecast.models.deep_learning.dataset",
+    "gold_forecast.models.deep_learning.checkpoints",
     "gold_forecast.evaluation.metrics",
     "gold_forecast.evaluation.compare",
     "gold_forecast.evaluation.evaluate",
     "gold_forecast.evaluation.visualization",
+    "gold_forecast.evaluation.compare_dl",
     "gold_forecast.utils.logger",
 ]
 
@@ -136,7 +141,33 @@ def test_split_config_is_consistent() -> None:
 
 def test_model_config_sections() -> None:
     models = cfg.load_model_config()
-    assert {"baseline", "xgboost", "recurrent", "lstm", "gru"} <= models.keys()
+    assert {"training", "baseline", "xgboost", "evaluation"} <= models.keys()
+    assert not {"recurrent", "lstm", "gru"} & models.keys()  # single source: deep_learning.yaml
+
+
+def test_deep_learning_config_sections() -> None:
+    dl = cfg.load_dl_config()["deep_learning"]
+    assert {"sequence", "scaling", "training", "lstm", "gru", "tuning"} <= dl.keys()
+    assert "seed" not in dl and "horizons" not in dl  # come from base.yaml
+
+
+# Torch-free modules must import even when torch is missing (optional `dl` extra).
+TORCH_FREE_MODULES = [
+    "gold_forecast.models.deep_learning.settings",
+    "gold_forecast.models.deep_learning.dataset",
+    "gold_forecast.models.deep_learning.checkpoints",
+    "gold_forecast.evaluation.compare_dl",
+]
+
+
+def test_torch_free_modules_import_without_torch() -> None:
+    import subprocess
+    import sys
+
+    code = "; ".join(["import sys", "sys.modules['torch'] = None"])
+    code += "".join(f"; import {m}" for m in TORCH_FREE_MODULES)
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
 
 
 def test_paths_resolve_inside_project() -> None:

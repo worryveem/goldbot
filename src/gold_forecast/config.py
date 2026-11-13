@@ -35,6 +35,7 @@ CONFIG_DIR: Path = PROJECT_ROOT / "configs"
 BASE_CONFIG_PATH: Path = CONFIG_DIR / "base.yaml"
 MODELS_CONFIG_PATH: Path = CONFIG_DIR / "models.yaml"
 FEATURES_CONFIG_PATH: Path = CONFIG_DIR / "features.yaml"
+DL_CONFIG_PATH: Path = CONFIG_DIR / "deep_learning.yaml"
 
 
 def load_yaml(path: str | Path) -> dict[str, Any]:
@@ -62,6 +63,11 @@ def load_model_config(path: str | Path | None = None) -> dict[str, Any]:
 def load_feature_config(path: str | Path | None = None) -> dict[str, Any]:
     """Load the feature-engineering configuration (defaults to ``configs/features.yaml``)."""
     return load_yaml(path or FEATURES_CONFIG_PATH)
+
+
+def load_dl_config(path: str | Path | None = None) -> dict[str, Any]:
+    """Load the LSTM / GRU configuration (defaults to ``configs/deep_learning.yaml``)."""
+    return load_yaml(path or DL_CONFIG_PATH)
 
 
 def resolve_path(relative: str | Path) -> Path:

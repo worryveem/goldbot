@@ -64,3 +64,20 @@ def trained_project(synthetic_project, tmp_path_factory):
     settings = make_model_settings(root)
     result = run_training(settings, tune=True)
     return root, settings, result
+
+
+@pytest.fixture(scope="session")
+def dl_trained_project(trained_project, tmp_path_factory):
+    """Copy of the XGBoost-trained synthetic project with tiny LSTM / GRU trained (CPU)."""
+    pytest.importorskip("torch")
+    import shutil
+
+    from fakes import make_dl_settings
+    from gold_forecast.models.deep_learning.pipeline import run_dl_training
+
+    src, _, _ = trained_project
+    root = tmp_path_factory.mktemp("dl_trained")
+    shutil.copytree(src, root, dirs_exist_ok=True)
+    settings = make_dl_settings(root)
+    result = run_dl_training(settings, tune=False)
+    return root, settings, result

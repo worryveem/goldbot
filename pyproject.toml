@@ -33,8 +33,10 @@ dependencies = [
 [project.optional-dependencies]
 # MetaTrader 5 Python API only ships Windows wheels.
 mt5 = ["MetaTrader5>=5.0.45; sys_platform == 'win32'"]
-# Deep learning (LSTM / GRU). Install the CUDA build manually if a GPU is available.
-dl = ["torch>=2.2"]
+# Deep learning (LSTM / GRU). The default Windows wheel of torch is CPU-only; with an NVIDIA
+# GPU install the CUDA build first, e.g.
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+dl = ["torch>=2.2", "tqdm>=4.66"]
 # Streamlit dashboard.
 dashboard = ["streamlit>=1.35"]
 # Jupyter notebooks (notebooks/*.ipynb).

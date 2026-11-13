@@ -237,3 +237,40 @@ def make_model_settings(root, **overrides):
     )
     kwargs.update(overrides)
     return ModelSettings(**kwargs)
+
+
+def make_dl_settings(root, **overrides):
+    """SYNTHETIC TEST SETUP: ``DLSettings`` with tiny CPU networks for a temporary project.
+
+    The synthetic candles skip 22:00 UTC daily and whole weekends (UTC); the gap rules
+    below classify those as known closures in both EST and EDT so windows can cross them.
+    """
+    from gold_forecast.data.quality import GapRules
+    from gold_forecast.models.deep_learning.settings import (
+        ArchConfig,
+        DLSettings,
+        DLTuningConfig,
+        TrainConfig,
+    )
+
+    base = make_model_settings(
+        root, gap_rules=GapRules(daily_break_hours=(17, 18), weekly_open_hour=20)
+    )
+    kwargs = dict(
+        base=base,
+        device="cpu",
+        sequence_length=8,
+        sequence_lengths=(6, 8),
+        train=TrainConfig(epochs=3, batch_size=32, patience=2, scheduler_patience=1),
+        arch={
+            "lstm": ArchConfig(hidden_size=8, num_layers=1, dropout=0.0),
+            "gru": ArchConfig(hidden_size=8, num_layers=1, dropout=0.0),
+        },
+        tuning=DLTuningConfig(
+            enabled=False,
+            max_trials=2,
+            stages={"sequence_length": {"sequence_length": [6, 8]}},
+        ),
+    )
+    kwargs.update(overrides)
+    return DLSettings(**kwargs)

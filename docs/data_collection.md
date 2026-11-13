@@ -98,11 +98,13 @@ paths:
 
 quality:
   market_timezone: America/New_York
-  daily_break_hours: [17]
-  weekly_close_hour: 17
+  daily_break_hours: [16, 17]   # trước 04/2026 chỉ có 17; broker đổi lịch từ 04/2026
+  weekly_close_hour: 16         # trước 04/2026 là 17
   weekly_open_hour: 18
   max_unexpected_gap_hours: 3
 ```
+
+> Cập nhật (Prompt #6): từ tháng 4/2026 broker MetaQuotes-Demo đổi lịch XAUUSD, nghỉ giữa phiên 16:00–18:00 New York và đóng cửa thứ Sáu lúc 16:00 (trước đó 17:00–18:00 và 17:00). Cấu hình bao cả hai lịch; một giờ được liệt kê chỉ dùng để *phân loại* nến thực sự bị thiếu, không tạo hay xóa nến nào.
 
 Một số trường bạn yêu cầu cho nhóm `data_collection` đã có sẵn từ Prompt #1 nên được **tái sử dụng**, không tạo trùng:
 
