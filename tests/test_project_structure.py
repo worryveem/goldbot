@@ -26,6 +26,7 @@ REQUIRED_DIRS = [
     "artifacts/metrics",
     "artifacts/figures",
     "artifacts/reports",
+    "artifacts/predictions",
     "app",
     "docs",
 ]
@@ -68,7 +69,15 @@ CORE_MODULES = [
     "gold_forecast.models.baseline",
     "gold_forecast.models.xgboost_model",
     "gold_forecast.models.lstm_model",
+    "gold_forecast.models.inputs",
+    "gold_forecast.models.registry",
+    "gold_forecast.models.tuning",
+    "gold_forecast.models.training",
+    "gold_forecast.models.inference",
     "gold_forecast.evaluation.metrics",
+    "gold_forecast.evaluation.compare",
+    "gold_forecast.evaluation.evaluate",
+    "gold_forecast.evaluation.visualization",
     "gold_forecast.utils.logger",
 ]
 

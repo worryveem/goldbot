@@ -112,6 +112,7 @@ paths:
   metrics_dir: artifacts/metrics
   figures_dir: artifacts/figures
   reports_dir: artifacts/reports
+  predictions_dir: artifacts/predictions
 
 logging:
   level: INFO

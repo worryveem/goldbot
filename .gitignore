@@ -40,10 +40,12 @@ artifacts/models/*
 artifacts/metrics/*
 artifacts/figures/*
 artifacts/reports/*
+artifacts/predictions/*
 !artifacts/models/.gitkeep
 !artifacts/metrics/.gitkeep
 !artifacts/figures/.gitkeep
 !artifacts/reports/.gitkeep
+!artifacts/predictions/.gitkeep
 *.pt
 *.pth
 *.ckpt

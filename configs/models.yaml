@@ -1,17 +1,94 @@
-# Model hyper-parameters. Values are initial defaults, to be tuned on the validation set only.
+# Model configuration. Values are starting points, NOT hyper-parameters confirmed as optimal.
+#
+# Single source of truth per value (not repeated here):
+#   - random seed            -> configs/base.yaml `project.random_seed` (also used as
+#                               XGBoost `random_state`)
+#   - forecast horizons      -> configs/base.yaml `target.horizons_hours`
+#   - split ratios / purge   -> configs/base.yaml `split`
+#   - feature sets           -> data/processed/<stem>_feature_schema.json (step 02b)
+
+training:
+  device: cpu                  # cpu | cuda | auto (auto: cuda if XGBoost can use it, else cpu)
+  # Model selection criterion: MAE of the predicted close price (USD) on the validation
+  # split, per horizon. Other metrics are reported but never used for selection.
+  primary_metric: mae
+  # Model used for the final (test / inference) predictions after selection:
+  #   train             -> the model fitted on train only (the one scored on validation)
+  #   train_validation  -> refit with the SAME selected hyper-parameters (incl. the number
+  #                        of boosting rounds n_estimators) on train + validation, so the
+  #                        most recent regime is learned. No early stopping on test.
+  final_fit: train_validation
 
 baseline:
-  # Naive persistence forecast: predicted close(t + h) = close(t).
-  strategy: last_value
+  # Naive persistence forecast: predicted close(t + h) = close(t), predicted return = 0.
+  strategy: persistence
 
 xgboost:
-  n_estimators: 500
-  max_depth: 6
-  learning_rate: 0.05
-  subsample: 0.8
-  colsample_bytree: 0.8
-  objective: reg:squarederror
-  early_stopping_rounds: 50
+  enabled: true
+  objectives:
+    - direct_close             # target_close_<h>h  (USD)
+    - future_return            # target_return_<h>h, converted: close_t * (1 + r)
+  # Feature set (named set from the saved schema) per objective. "scale_free" drops the
+  # USD price-level features (close, EMAs, lags of close, ...): a return model must not
+  # depend on the absolute price level. A direct close model needs them (it predicts a
+  # price level), which is also why it cannot extrapolate above the train price range.
+  feature_sets:
+    direct_close: all
+    future_return: scale_free
+  # Return targets are multiplied by this factor inside the model (1e4 = basis points) so
+  # that reg_alpha / reg_lambda / min_child_weight act on a sensible scale; predictions are
+  # divided back before use. Saved in the model metadata.
+  return_target_scale: 10000.0
+
+  default_params:
+    n_estimators: 400
+    max_depth: 4
+    learning_rate: 0.05
+    subsample: 0.8
+    colsample_bytree: 0.8
+    min_child_weight: 1
+    reg_alpha: 0.1
+    reg_lambda: 1.0
+    objective: reg:squarederror
+    tree_method: hist
+    n_jobs: -1
+
+  tuning:
+    enabled: true
+    # Randomly sampled configurations (sklearn ParameterSampler, seeded). default_params is
+    # always evaluated as an extra candidate.
+    n_iter: 15
+    # Purged expanding-window CV inside TRAIN only. Fold k validates on a later block of
+    # train; fold-train rows whose target_time reaches into that block are purged.
+    cv_splits: 3
+    cv_min_train_fraction: 0.5   # first fold trains on at least this share of train rows
+    # The best `n_validation_candidates` configurations by CV MAE are fitted on all of
+    # train and scored once on validation; the best validation MAE wins. Validation is
+    # thus used a small, fixed number of times (recorded), never test.
+    n_validation_candidates: 3
+    param_distributions:
+      n_estimators: [200, 400, 600]
+      max_depth: [3, 4, 5, 6]
+      learning_rate: [0.01, 0.03, 0.05, 0.1]
+      subsample: [0.7, 0.8, 1.0]
+      colsample_bytree: [0.7, 0.8, 1.0]
+      min_child_weight: [1, 3, 5]
+      reg_alpha: [0.0, 0.1, 1.0]
+      reg_lambda: [1.0, 5.0, 10.0]
+
+evaluation:
+  metrics:
+    - mae
+    - rmse
+    - directional_accuracy
+  compare_with_baseline: true
+  # |predicted or actual change| <= tolerance (USD) counts as "no move". 0.0 = exactly zero.
+  directional_zero_tolerance: 0.0
+  # Volatility regimes for the error analysis: tercile thresholds of this feature computed
+  # on TRAIN only at training time (stored in the registry), then applied to any split.
+  volatility_feature: atr_14_pct
+  volatility_quantiles: [0.3333, 0.6667]
+  plot_last_n: 400             # samples shown in the time-series charts (zoom)
 
 recurrent:
   # Shared settings for LSTM and GRU.

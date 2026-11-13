@@ -194,3 +194,46 @@ class FakeMT5:
         lo, hi = int(date_from.timestamp()), int(date_to.timestamp())
         mask = (self.rates["time"] >= lo) & (self.rates["time"] <= hi)
         return self.rates[mask]
+
+
+def make_model_settings(root, **overrides):
+    """SYNTHETIC TEST SETUP: ``ModelSettings`` for a temporary project tree, tiny fast models."""
+    from gold_forecast.data.quality import GapRules
+    from gold_forecast.models.inputs import ModelSettings, TuningSettings
+
+    params = {
+        "n_estimators": 25,
+        "max_depth": 3,
+        "learning_rate": 0.1,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "min_child_weight": 1,
+        "reg_alpha": 0.0,
+        "reg_lambda": 1.0,
+        "objective": "reg:squarederror",
+        "tree_method": "hist",
+        "n_jobs": 1,
+    }
+    kwargs = dict(
+        symbol="XAUUSD",
+        timeframe="H1",
+        horizons=(1, 4),
+        random_seed=42,
+        processed_dir=root / "data" / "processed",
+        models_dir=root / "artifacts" / "models",
+        metrics_dir=root / "artifacts" / "metrics",
+        figures_dir=root / "artifacts" / "figures",
+        predictions_dir=root / "artifacts" / "predictions",
+        gap_rules=GapRules(),
+        default_params=params,
+        tuning=TuningSettings(
+            enabled=True,
+            n_iter=2,
+            cv_splits=2,
+            cv_min_train_fraction=0.5,
+            n_validation_candidates=2,
+            param_distributions={"max_depth": [2, 3], "n_estimators": [15, 30]},
+        ),
+    )
+    kwargs.update(overrides)
+    return ModelSettings(**kwargs)

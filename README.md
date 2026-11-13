@@ -202,7 +202,28 @@ jupyter lab notebooks/02_feature_engineering.ipynb
 - Output: `data/processed/xauusd_h1_{features,supervised,inference_ready}.parquet`, `data/processed/splits/{train,validation,test}.parquet`, schema JSON có version; báo cáo ở `artifacts/reports/features/`.
 - Chia theo thời gian, purge 4 giờ trước mỗi ranh giới; các kiểm tra leakage (căn chỉnh target, tính lại feature trên dữ liệu bị cắt, thứ tự split) chạy trong pipeline, thất bại thì không ghi file.
 
-## 10. Cấu trúc thư mục
+## 10. Baseline, XGBoost và đánh giá
+
+Hướng dẫn đầy đủ (phương pháp, chống leakage khi tuning, kết quả thực tế, Research Findings): **[docs/xgboost_training.md](docs/xgboost_training.md)**.
+
+```powershell
+python scripts/03_train.py --check-only   # kiểm tra train/validation + schema, không train, không đọc test
+python scripts/03_train.py                # baseline + 4 model XGBoost, tuning theo models.yaml
+python scripts/03_train.py --no-tune      # chỉ dùng default_params (nhanh)
+python scripts/03_train.py --horizon 1    # chỉ T+1H (lặp lại --horizon 4 để thêm)
+python scripts/04_evaluate.py             # báo cáo Validation + 10 biểu đồ (load lại model đã lưu)
+python scripts/04_evaluate.py --test      # FINAL TEST - chạy một lần, sau khi đã chọn model
+python scripts/04_evaluate.py --latest    # dự báo từ nến mới nhất trong data/processed (JSON)
+jupyter lab notebooks/03_xgboost_training.ipynb
+```
+
+- Mô hình: Naive persistence (`close(t+h) = close(t)`), `xgb_direct_{1,4}h` (dự đoán Close), `xgb_return_{1,4}h` (dự đoán return, đổi về giá bằng `close_t * (1 + r)`).
+- Tuning: purged walk-forward CV **chỉ trong Train** (bỏ các hàng có `target_time` chạm vào khối validation của fold), top-3 cấu hình được chấm **một lần** trên Validation; chọn model theo **MAE Validation (USD)** riêng cho từng horizon. Test không tham gia.
+- Sau khi chạy `--test`, file `artifacts/metrics/xgboost/test_evaluation_record.json` được ghi và `03_train.py` từ chối train lại (trừ khi truyền `--retrain-after-test`, có ghi lại lịch sử).
+- Output: `artifacts/models/xgboost/*.json` + `model_registry.json`, `artifacts/predictions/{baseline,xgboost}/`, `artifacts/metrics/xgboost/`, `artifacts/figures/xgboost/{validation,test}/`.
+- Không sinh tín hiệu BUY/SELL; MAE thấp không đồng nghĩa với khả năng sinh lợi nhuận.
+
+## 11. Cấu trúc thư mục
 
 ```text
 .
@@ -220,7 +241,8 @@ jupyter lab notebooks/02_feature_engineering.ipynb
 │   └── processed/
 ├── notebooks/
 │   ├── 01_xauusd_eda.ipynb
-│   └── 02_feature_engineering.ipynb
+│   ├── 02_feature_engineering.ipynb
+│   └── 03_xgboost_training.ipynb
 ├── src/
 │   └── gold_forecast/
 │       ├── __init__.py
@@ -249,10 +271,18 @@ jupyter lab notebooks/02_feature_engineering.ipynb
 │       │   └── time_features.py
 │       ├── models/
 │       │   ├── baseline.py
+│       │   ├── inputs.py
 │       │   ├── xgboost_model.py
+│       │   ├── tuning.py
+│       │   ├── training.py
+│       │   ├── registry.py
+│       │   ├── inference.py
 │       │   └── lstm_model.py
 │       ├── evaluation/
-│       │   └── metrics.py
+│       │   ├── metrics.py
+│       │   ├── compare.py
+│       │   ├── evaluate.py
+│       │   └── visualization.py
 │       └── utils/
 │           └── logger.py
 ├── scripts/
@@ -277,11 +307,16 @@ jupyter lab notebooks/02_feature_engineering.ipynb
 │   ├── test_targets.py
 │   ├── test_splits.py
 │   ├── test_dataset.py
+│   ├── test_baseline.py
+│   ├── test_training.py
+│   ├── test_evaluation.py
+│   ├── test_inference.py
 │   └── integration/
 │       └── test_mt5_live.py
 ├── artifacts/
 │   ├── models/
 │   ├── metrics/
+│   ├── predictions/
 │   ├── figures/
 │   └── reports/
 ├── app/
@@ -290,10 +325,11 @@ jupyter lab notebooks/02_feature_engineering.ipynb
     ├── architecture.md
     ├── data_collection.md
     ├── eda_report.md
-    └── feature_engineering.md
+    ├── feature_engineering.md
+    └── xgboost_training.md
 ```
 
-## 11. Chức năng từng folder và module
+## 12. Chức năng từng folder và module
 
 ### Folder
 
@@ -330,20 +366,28 @@ jupyter lab notebooks/02_feature_engineering.ipynb
 | `data/dataset.py` | Điều phối bước 02b, schema có version, kiểm tra, báo cáo, ghi output | Đã triển khai |
 | `data/preprocessing.py` | `TrainOnlyScaler`: scaler chỉ fit trên train (dùng ở bước model) | Đã triển khai |
 | `features/*.py` | Price action, chỉ báo (SMA/EMA/RSI/MACD/ATR/ROC), lag, rolling, thời gian; chỉ dùng quá khứ | Đã triển khai |
-| `models/baseline.py` | Persistence baseline | Placeholder |
-| `models/xgboost_model.py` | XGBoost regressor | Placeholder |
+| `models/baseline.py` | Persistence baseline (`close(t+h) = close(t)`, return = 0) | Đã triển khai |
+| `models/inputs.py` | Cấu hình model, load + kiểm tra schema/split, dữ liệu theo horizon (`use_<h>h`), chặn hàng Test | Đã triển khai |
+| `models/xgboost_model.py` | `XGBRegressor` cho từng (objective, horizon), thứ tự feature cố định, lưu `.json` | Đã triển khai |
+| `models/tuning.py` | Purged walk-forward CV trong Train, top-k chấm trên Validation | Đã triển khai |
+| `models/training.py` | Pipeline bước 03: baseline, XGBoost, chọn model theo MAE Validation, refit Train+Validation | Đã triển khai |
+| `models/registry.py` | Đường dẫn artifact, `model_registry.json`, ghi/đọc dự đoán, bản ghi đánh giá Test | Đã triển khai |
+| `models/inference.py` | Dự báo T+1H/T+4H từ nến mới nhất, kiểm tra lịch đóng cửa thị trường | Đã triển khai |
 | `models/lstm_model.py` | LSTM và GRU (PyTorch) | Placeholder |
-| `evaluation/metrics.py` | MAE, RMSE, MAPE, directional accuracy | Placeholder |
+| `evaluation/metrics.py` | MAE, RMSE, MAPE, directional accuracy (xử lý rõ change = 0), improvement vs baseline | Đã triển khai |
+| `evaluation/compare.py` | Bảng so sánh, chọn model, train vs validation, sai số theo volatility regime | Đã triển khai |
+| `evaluation/evaluate.py` | Bước 04: báo cáo Validation, Final Test một lần, bản ghi chống tuning lại | Đã triển khai |
+| `evaluation/visualization.py` | 10 biểu đồ đánh giá (Matplotlib) + HTML Plotly | Đã triển khai |
 
 Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md).
 
-## 12. Roadmap
+## 13. Roadmap
 
 - [x] **Giai đoạn 1** – Khởi tạo cấu trúc project, cấu hình, tài liệu.
 - [x] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
 - [x] **Giai đoạn 3a** – Làm sạch dữ liệu, EDA, trực quan hóa ([docs/eda_report.md](docs/eda_report.md)).
 - [x] **Giai đoạn 3b** – Feature Engineering, tạo target, chia train/validation/test chống leakage ([docs/feature_engineering.md](docs/feature_engineering.md)).
-- [ ] **Giai đoạn 4** – Baseline + XGBoost, module metrics.
+- [x] **Giai đoạn 4** – Naive Baseline + XGBoost (direct/return), tuning chống leakage, đánh giá Validation/Test ([docs/xgboost_training.md](docs/xgboost_training.md)).
 - [ ] **Giai đoạn 5** – LSTM và GRU bằng PyTorch.
 - [ ] **Giai đoạn 6** – Đánh giá, so sánh mô hình, Streamlit Dashboard.
 - [ ] **Tương lai** – Nghiên cứu phân tích Dow Theory / Trendline (chưa bao gồm giao dịch tự động).
