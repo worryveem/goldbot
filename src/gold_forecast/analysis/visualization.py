@@ -94,7 +94,7 @@ def _style_axes(ax: Axes, grid_axis: str = "y") -> None:
 
 
 def _titles(fig: Figure, ax: Axes, title: str, subtitle: str | None = None) -> None:
-    fig.suptitle(title, x=0.01, ha="left", fontsize=13, color=INK, fontweight="semibold")
+    fig.suptitle(title, x=0.01, ha="left", fontsize=13, color=INK, fontweight="bold")
     if subtitle:
         ax.set_title(subtitle, loc="left", fontsize=9, color=INK_SECONDARY, pad=8)
 
@@ -460,13 +460,20 @@ def plot_hour_weekday_heatmap(table: pd.DataFrame) -> Figure:
     return fig
 
 
-def plot_correlation_heatmap(corr: pd.DataFrame, method: str = "Pearson") -> Figure:
-    """Chart 09 - correlation matrix of contemporaneous candle variables."""
+def plot_correlation_heatmap(
+    corr: pd.DataFrame,
+    method: str = "Pearson",
+    title: str = "Correlation of candle variables",
+    subtitle: str = "Same-candle variables only (no future data); *_pct = fraction of open",
+) -> Figure:
+    """Chart 09 - correlation matrix (values annotated when the matrix is small)."""
     import seaborn as sns
     from matplotlib.colors import LinearSegmentedColormap
 
     cmap = LinearSegmentedColormap.from_list("div", [DIVERGING_NEG, NEUTRAL, DIVERGING_POS])
-    fig, ax = _figure(width=8.5, height=7)
+    n = len(corr)
+    size = max(7.0, min(16.0, 0.45 * n + 3))
+    fig, ax = _figure(width=size + 1.5, height=size)
     _style_axes(ax, grid_axis="")
     mask = np.triu(np.ones(corr.shape, dtype=bool), k=1)
     sns.heatmap(
@@ -477,22 +484,17 @@ def plot_correlation_heatmap(corr: pd.DataFrame, method: str = "Pearson") -> Fig
         vmin=-1,
         vmax=1,
         center=0,
-        annot=True,
+        annot=n <= 12,
         fmt=".2f",
         annot_kws={"fontsize": 8},
-        linewidths=1,
+        linewidths=1 if n <= 12 else 0.5,
         linecolor=SURFACE,
         square=True,
         cbar_kws={"label": f"{method} correlation", "shrink": 0.75},
     )
-    ax.tick_params(axis="x", rotation=45)
-    ax.tick_params(axis="y", rotation=0)
-    _titles(
-        fig,
-        ax,
-        "Correlation of candle variables",
-        "Same-candle variables only (no future data); *_pct = fraction of the open price",
-    )
+    ax.tick_params(axis="x", rotation=45 if n <= 12 else 90, labelsize=8 if n <= 12 else 7)
+    ax.tick_params(axis="y", rotation=0, labelsize=8 if n <= 12 else 7)
+    _titles(fig, ax, title, subtitle)
     return fig
 
 
@@ -705,6 +707,191 @@ def plot_yearly_range(yearly: pd.DataFrame, data_end: pd.Timestamp | None = None
         if (end.month, end.day) != (12, 31):
             subtitle += f"; {years[-1]} is partial (data ends {end:%Y-%m-%d})"
     _titles(fig, ax, "Yearly price range of XAUUSD", subtitle)
+    return fig
+
+
+# ---------------------------------------------------------------------------
+# Feature engineering charts (step 02b)
+# ---------------------------------------------------------------------------
+
+
+def _tail(frame: pd.DataFrame, last_bars: int | None) -> pd.DataFrame:
+    return frame.iloc[-last_bars:] if last_bars else frame
+
+
+def plot_price_with_emas(
+    features: pd.DataFrame, periods: tuple[int, ...] = (20, 50, 200), last_bars: int | None = 720
+) -> Figure:
+    """Close with EMA lines (one axis, same unit) for the most recent ``last_bars`` candles."""
+    data = _tail(features, last_bars)
+    t = _naive_utc(data.index)
+    fig, ax = _figure()
+    ax.plot(t, data["close"], color=INK_MUTED, linewidth=0.8, label="close")
+    for i, n in enumerate(periods):
+        col = f"ema_{n}"
+        if col in data:
+            ax.plot(t, data[col], color=SERIES[i % len(SERIES)], linewidth=1.4, label=f"EMA {n}")
+    ax.set_xlabel(TIME_LABEL)
+    ax.set_ylabel(PRICE_LABEL)
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    _titles(
+        fig,
+        ax,
+        "XAUUSD close and exponential moving averages",
+        f"Last {len(data):,} H1 candles, {_date_range_text(data.index)}; EMAs use past bars only",
+    )
+    return fig
+
+
+def plot_indicator(
+    features: pd.DataFrame,
+    column: str,
+    label: str,
+    last_bars: int | None = None,
+    levels: tuple[float, ...] = (),
+    percent: bool = False,
+) -> Figure:
+    """One indicator over time, with optional reference levels (e.g. RSI 30 / 70)."""
+    data = _tail(features, last_bars)[column].dropna()
+    fig, ax = _figure(height=4.0)
+    scale = PCT if percent else 1.0
+    ax.plot(_naive_utc(data.index), data.to_numpy() * scale, color=SERIES[0], linewidth=0.8)
+    for level in levels:
+        ax.axhline(level, color=INK_SECONDARY, linewidth=0.8)
+        ax.annotate(
+            f"{level:g}",
+            (1.0, level),
+            xycoords=("axes fraction", "data"),
+            xytext=(-2, 3),
+            textcoords="offset points",
+            ha="right",
+            fontsize=8,
+            color=INK_SECONDARY,
+        )
+    if percent:
+        _percent_axis(ax, "y", 2)
+    ax.set_xlabel(TIME_LABEL)
+    ax.set_ylabel(label + (" (%)" if percent else ""))
+    _titles(fig, ax, label, f"{len(data):,} candles, {_date_range_text(data.index)}")
+    return fig
+
+
+def plot_macd(features: pd.DataFrame, last_bars: int | None = 720) -> Figure:
+    """MACD line, signal and histogram (USD) for the most recent candles."""
+    data = _tail(features, last_bars).dropna(subset=["macd_line", "macd_signal"])
+    t = _naive_utc(data.index)
+    fig, ax = _figure(height=4.2)
+    hist = data["macd_hist"].to_numpy()
+    ax.bar(
+        t,
+        hist,
+        width=1 / 24 * 0.8,
+        color=np.where(hist >= 0, SERIES[0], SERIES[1]),
+        alpha=0.45,
+        linewidth=0,
+        label="histogram",
+    )
+    ax.plot(t, data["macd_line"], color=SERIES[0], linewidth=1.2, label="MACD line")
+    ax.plot(t, data["macd_signal"], color=SERIES[1], linewidth=1.2, label="signal")
+    ax.axhline(0, color=AXIS, linewidth=0.8)
+    ax.set_xlabel(TIME_LABEL)
+    ax.set_ylabel("MACD (USD)")
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    _titles(fig, ax, "MACD (12, 26, 9)", f"Last {len(data):,} candles")
+    return fig
+
+
+def plot_target_returns(supervised: pd.DataFrame, horizons: tuple[int, ...] = (1, 4)) -> Figure:
+    """Distribution of available target returns per horizon (percent)."""
+    fig, ax = _figure()
+    notes = []
+    for i, h in enumerate(horizons):
+        r = supervised[f"target_return_{h}h"].dropna() * PCT
+        lo, hi = r.quantile(0.001), r.quantile(0.999)
+        ax.hist(
+            r.clip(lo, hi),
+            bins=160,
+            density=True,
+            histtype="step",
+            linewidth=1.6,
+            color=SERIES[i % len(SERIES)],
+            label=f"{h}h (n={len(r):,}, std {r.std():.3f}%)",
+        )
+        notes.append(f"{h}h clipped to [{lo:.2f}%, {hi:.2f}%]")
+    _percent_axis(ax, "x", 1)
+    ax.set_xlabel("Target return (%)")
+    ax.set_ylabel("Density (1 / %)")
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
+    _titles(fig, ax, "Distribution of target returns", "; ".join(notes) + " for display only")
+    return fig
+
+
+def plot_split_timeline(candles: pd.DataFrame, split: Any) -> Figure:
+    """Close price coloured by split, with the boundaries marked."""
+    fig, ax = _figure()
+    t = _naive_utc(candles.index)
+    ax.plot(t, candles["close"], color=GRID, linewidth=0.8, label="not in a split")
+    for i, (name, frame) in enumerate(split.frames().items()):
+        ax.plot(
+            _naive_utc(frame.index),
+            frame["close"],
+            linewidth=0.9,
+            color=SERIES[i % len(SERIES)],
+            label=f"{name} ({len(frame):,})",
+        )
+    for boundary in (split.boundaries.validation_start, split.boundaries.test_start):
+        b = _naive_utc(pd.DatetimeIndex([boundary]))[0]
+        ax.axvline(b, color=INK_SECONDARY, linewidth=1)
+        ax.annotate(
+            f"{b:%Y-%m-%d %H:%M}",
+            (b, 1.0),
+            xycoords=("data", "axes fraction"),
+            xytext=(3, -12),
+            textcoords="offset points",
+            fontsize=8,
+            color=INK_SECONDARY,
+        )
+    ax.set_xlabel(TIME_LABEL)
+    ax.set_ylabel(PRICE_LABEL)
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    _titles(
+        fig,
+        ax,
+        "Chronological train / validation / test split",
+        "Boundaries on prediction_origin; samples whose horizon crosses a boundary are purged",
+    )
+    return fig
+
+
+def plot_missing_by_reason(feature_summary: dict[str, Any], top: int = 25) -> Figure:
+    """Horizontal stacked bars: NaN count per feature split by reason (top features)."""
+    rows = {
+        f["name"]: f["missing_by_reason"] for f in feature_summary["features"] if f["missing_total"]
+    }
+    table = pd.DataFrame(rows).T
+    table = table.loc[table.sum(axis=1).sort_values(ascending=False).index[:top]].iloc[::-1]
+    fig, ax = _figure(height=max(4.0, 0.28 * len(table) + 1.5))
+    _style_axes(ax, grid_axis="x")
+    left = np.zeros(len(table))
+    colors = {
+        "warmup": SEQUENTIAL[2],
+        "time_gap": SERIES[1],
+        "undefined_division": SERIES[2],
+        "unexplained": "#e34948",
+    }
+    for reason, color in colors.items():
+        if reason in table and table[reason].sum():
+            ax.barh(table.index, table[reason], left=left, color=color, label=reason, height=0.7)
+            left += table[reason].to_numpy()
+    ax.set_xlabel("Number of rows with NaN")
+    ax.tick_params(axis="y", labelsize=7.5)
+    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    _titles(
+        fig,
+        ax,
+        "Missing feature values by reason",
+        f"Top {len(table)} features by NaN count, all {feature_summary['rows_total']:,} candles",
+    )
     return fig
 
 

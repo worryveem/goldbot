@@ -2,7 +2,7 @@
 
 Project nghiên cứu dự đoán giá vàng **XAUUSD** trên khung **H1** bằng Machine Learning và Deep Learning.
 
-> **Trạng thái:** Giai đoạn 3a – đã có pipeline thu thập dữ liệu XAUUSD H1 từ MetaTrader 5 và bước làm sạch dữ liệu + EDA (báo cáo chất lượng, thống kê, 14 biểu đồ, notebook). Feature, target và mô hình vẫn là skeleton (`NotImplementedError`).
+> **Trạng thái:** Giai đoạn 3b – đã có thu thập dữ liệu MT5, làm sạch + EDA, và feature engineering + target T+1H/T+4H + chia train/validation/test chống leakage. Mô hình và đánh giá vẫn là skeleton (`NotImplementedError`).
 >
 > Project chỉ phục vụ nghiên cứu. **Không** tạo tín hiệu BUY/SELL và **không** tự động đặt lệnh.
 
@@ -187,7 +187,22 @@ Kết quả:
 
 Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá, không tạo nến giả; duplicate mâu thuẫn hoặc quá nhiều dòng lỗi thì dừng và không xuất dataset; outlier chỉ gắn cờ, không xóa. Thống kê ở bước này dùng toàn bộ mẫu chỉ để mô tả; khi làm feature phải fit trên tập train.
 
-## 9. Cấu trúc thư mục
+## 9. Feature engineering, target và chia dữ liệu
+
+Hướng dẫn đầy đủ (công thức, xử lý gap, chống leakage, kết quả thực tế): **[docs/feature_engineering.md](docs/feature_engineering.md)**.
+
+```powershell
+python scripts/02_build_dataset.py --check-only   # kiểm tra input + cấu hình, không ghi
+python scripts/02_build_dataset.py                # feature + target + split + báo cáo
+jupyter lab notebooks/02_feature_engineering.ipynb
+```
+
+- 130 feature (price action, EMA/SMA, RSI, MACD, ATR, lag, rolling, thời gian), tham số trong `configs/features.yaml`.
+- `prediction_origin = time + 1h` (lúc nến đóng); target `target_close_*`, `target_return_*` tại T+1H/T+4H theo timestamp UTC, 4H cần đủ 4 nến liên tục.
+- Output: `data/processed/xauusd_h1_{features,supervised,inference_ready}.parquet`, `data/processed/splits/{train,validation,test}.parquet`, schema JSON có version; báo cáo ở `artifacts/reports/features/`.
+- Chia theo thời gian, purge 4 giờ trước mỗi ranh giới; các kiểm tra leakage (căn chỉnh target, tính lại feature trên dữ liệu bị cắt, thứ tự split) chạy trong pipeline, thất bại thì không ghi file.
+
+## 10. Cấu trúc thư mục
 
 ```text
 .
@@ -197,13 +212,15 @@ Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá,
 ├── pyproject.toml
 ├── configs/
 │   ├── base.yaml
+│   ├── features.yaml
 │   └── models.yaml
 ├── data/
 │   ├── raw/
 │   ├── interim/
 │   └── processed/
 ├── notebooks/
-│   └── 01_xauusd_eda.ipynb
+│   ├── 01_xauusd_eda.ipynb
+│   └── 02_feature_engineering.ipynb
 ├── src/
 │   └── gold_forecast/
 │       ├── __init__.py
@@ -214,13 +231,22 @@ Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá,
 │       │   ├── storage.py
 │       │   ├── collect.py
 │       │   ├── cleaning.py
-│       │   └── targets.py
+│       │   ├── targets.py
+│       │   ├── splits.py
+│       │   ├── dataset.py
+│       │   └── preprocessing.py
 │       ├── analysis/
 │       │   ├── statistics.py
 │       │   ├── eda.py
 │       │   └── visualization.py
 │       ├── features/
-│       │   └── build_features.py
+│       │   ├── base.py
+│       │   ├── build_features.py
+│       │   ├── price_action.py
+│       │   ├── indicators.py
+│       │   ├── lag_features.py
+│       │   ├── rolling_features.py
+│       │   └── time_features.py
 │       ├── models/
 │       │   ├── baseline.py
 │       │   ├── xgboost_model.py
@@ -246,7 +272,11 @@ Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá,
 │   ├── test_cleaning.py
 │   ├── test_eda.py
 │   ├── test_visualization.py
+│   ├── test_features.py
+│   ├── test_indicators.py
 │   ├── test_targets.py
+│   ├── test_splits.py
+│   ├── test_dataset.py
 │   └── integration/
 │       └── test_mt5_live.py
 ├── artifacts/
@@ -259,19 +289,20 @@ Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá,
 └── docs/
     ├── architecture.md
     ├── data_collection.md
-    └── eda_report.md
+    ├── eda_report.md
+    └── feature_engineering.md
 ```
 
-## 10. Chức năng từng folder và module
+## 11. Chức năng từng folder và module
 
 ### Folder
 
 | Folder | Chức năng |
 |---|---|
-| `configs/` | Cấu hình YAML: dữ liệu, target, split, đường dẫn (`base.yaml`); hyper-parameter (`models.yaml`) |
+| `configs/` | Cấu hình YAML: dữ liệu, target, split, đường dẫn (`base.yaml`); tham số feature (`features.yaml`); hyper-parameter (`models.yaml`) |
 | `data/raw/` | Dữ liệu gốc tải từ MT5 (không commit) |
 | `data/interim/` | Dữ liệu đã làm sạch, chuẩn hóa UTC (không commit) |
-| `data/processed/` | Dataset có feature + target, đã chia train/validation/test (không commit) |
+| `data/processed/` | Feature, supervised, inference-ready, splits train/validation/test, schema (không commit) |
 | `notebooks/` | Notebook EDA (`01_xauusd_eda.ipynb`), thử nghiệm |
 | `src/gold_forecast/` | Package Python chính, cài bằng `pip install -e .` |
 | `scripts/` | Các bước pipeline, chạy theo thứ tự 01 → 02_eda → 02_build_dataset → 03 → 04 |
@@ -294,8 +325,11 @@ Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá,
 | `analysis/statistics.py` | Return theo gap, robust z-score, ACF theo giờ đồng hồ, rolling volatility | Đã triển khai |
 | `analysis/eda.py` | Bảng EDA và `statistics.json` | Đã triển khai |
 | `analysis/visualization.py` | Biểu đồ Matplotlib/Seaborn/Plotly | Đã triển khai |
-| `data/targets.py` | Tạo target T+1H/T+4H theo thời gian, chia dữ liệu theo thời gian có purge gap | Placeholder (`target_column_name` đã có) |
-| `features/build_features.py` | Feature engineering chỉ dùng dữ liệu quá khứ | Placeholder |
+| `data/targets.py` | Target T+1H/T+4H theo timestamp UTC, yêu cầu nến liên tục, lý do không có nhãn | Đã triển khai |
+| `data/splits.py` | Chia train/validation/test theo thời gian, purge, kiểm tra leakage | Đã triển khai |
+| `data/dataset.py` | Điều phối bước 02b, schema có version, kiểm tra, báo cáo, ghi output | Đã triển khai |
+| `data/preprocessing.py` | `TrainOnlyScaler`: scaler chỉ fit trên train (dùng ở bước model) | Đã triển khai |
+| `features/*.py` | Price action, chỉ báo (SMA/EMA/RSI/MACD/ATR/ROC), lag, rolling, thời gian; chỉ dùng quá khứ | Đã triển khai |
 | `models/baseline.py` | Persistence baseline | Placeholder |
 | `models/xgboost_model.py` | XGBoost regressor | Placeholder |
 | `models/lstm_model.py` | LSTM và GRU (PyTorch) | Placeholder |
@@ -303,12 +337,12 @@ Nguyên tắc: không sửa `data/raw/`; không forward-fill, không sửa giá,
 
 Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md).
 
-## 11. Roadmap
+## 12. Roadmap
 
 - [x] **Giai đoạn 1** – Khởi tạo cấu trúc project, cấu hình, tài liệu.
 - [x] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
 - [x] **Giai đoạn 3a** – Làm sạch dữ liệu, EDA, trực quan hóa ([docs/eda_report.md](docs/eda_report.md)).
-- [ ] **Giai đoạn 3b** – Feature Engineering, tạo target, chia train/validation/test chống leakage.
+- [x] **Giai đoạn 3b** – Feature Engineering, tạo target, chia train/validation/test chống leakage ([docs/feature_engineering.md](docs/feature_engineering.md)).
 - [ ] **Giai đoạn 4** – Baseline + XGBoost, module metrics.
 - [ ] **Giai đoạn 5** – LSTM và GRU bằng PyTorch.
 - [ ] **Giai đoạn 6** – Đánh giá, so sánh mô hình, Streamlit Dashboard.

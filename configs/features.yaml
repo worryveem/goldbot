@@ -1,0 +1,28 @@
+# Feature engineering for step 02 (scripts/02_build_dataset.py).
+#
+# Single source of truth per value:
+#   - horizons, target alignment, contiguity      -> configs/base.yaml `target`
+#   - split ratios, purge gap                     -> configs/base.yaml `split`
+#   - paths, symbol, timeframe, random seed       -> configs/base.yaml
+# This file only holds feature parameters and the dataset schema version.
+#
+# Window / period / lag values count BARS (observed H1 candles), not clock hours:
+# 24 bars span more than 24 hours when they include a daily break or a weekend.
+# Gap-aware features (1h returns and their statistics) never treat a change across a
+# gap as a 1h move.
+
+feature_engineering:
+  schema_version: 1
+  price_action: true
+  indicators:
+    sma_periods: [20, 50]
+    ema_periods: [20, 50, 200]      # first two also give ema20_ema50_distance
+    rsi_period: 14                  # Wilder's RSI
+    macd_fast: 12
+    macd_slow: 26
+    macd_signal: 9
+    atr_period: 14                  # Wilder's ATR on gap-aware True Range
+    roc_periods: [1, 4, 12, 24]     # bars
+  lags: [1, 2, 3, 4, 6, 12, 24]     # bars; elapsed_hours_lag_n gives the real distance
+  rolling_windows: [6, 12, 24, 48]  # bars, right-aligned (past only)
+  time_features: true               # computed at prediction_origin (candle close, UTC)

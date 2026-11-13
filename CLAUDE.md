@@ -12,7 +12,7 @@ Language convention: the user communicates in Vietnamese and wants explanations,
 
 ## Status
 
-Stages 1-3a are done: infrastructure (`config.py`, `utils/logger.py`, `targets.target_column_name()`), step 01 data collection (`data/mt5_client.py`, `data/quality.py`, `data/storage.py`, `data/collect.py`, `scripts/01_collect_data.py`; guide `docs/data_collection.md`) and step 02a cleaning + EDA (`data/cleaning.py`, `analysis/{statistics,eda,visualization}.py`, `scripts/02_eda.py`, `notebooks/01_xauusd_eda.ipynb`; methods and real findings in `docs/eda_report.md`). Everything else raises `NotImplementedError` naming the roadmap step that will implement it; scripts `02_build_dataset`, 03, 04 load config, log, then raise. Next step: features + targets + split (`02_build_dataset` reads `data/interim/<stem>_cleaned.parquet`).
+Stages 1-3b are done: infrastructure (`config.py`, `utils/logger.py`, `targets.target_column_name()`), step 01 data collection (`data/mt5_client.py`, `data/quality.py`, `data/storage.py`, `data/collect.py`, `scripts/01_collect_data.py`; guide `docs/data_collection.md`) step 02a cleaning + EDA (`data/cleaning.py`, `analysis/{statistics,eda,visualization}.py`, `scripts/02_eda.py`, `notebooks/01_xauusd_eda.ipynb`; `docs/eda_report.md`) and step 02b features + targets + split (`features/*.py`, `data/{targets,splits,dataset,preprocessing}.py`, `scripts/02_build_dataset.py`, `notebooks/02_feature_engineering.ipynb`, `configs/features.yaml`; `docs/feature_engineering.md`). Models and evaluation still raise `NotImplementedError`; scripts 03 and 04 load config, log, then raise. Next step: baseline + XGBoost training (Prompt #5) on `data/processed/splits/*.parquet` using the saved feature schema.
 
 When implementing placeholders: do not generate fake data, fake CSVs, or tests that only exist to pass. Spec tests for unimplemented functions use `xfail(raises=NotImplementedError, strict=True)` (and `xfail_strict = true` is set globally) — once the function works the test XPASSes and fails, so remove the marker as part of the implementation.
 
@@ -27,6 +27,7 @@ ruff check .                        # lint
 ruff format .                       # format (CI-style check: ruff format --check .)
 python scripts/01_collect_data.py [--config path]   # pipeline steps 01 -> 04
 python scripts/02_eda.py [--check-only] [--skip-plots]   # cleaning + EDA -> data/interim, artifacts/{reports,figures}/eda
+python scripts/02_build_dataset.py [--check-only] [--skip-plots]   # features + targets + split -> data/processed
 streamlit run app/streamlit_app.py
 ```
 
@@ -36,12 +37,12 @@ The package must be installed (`pip install -e .`) for tests and scripts to impo
 
 File-based pipeline; each step reads the previous step's output so steps can be re-run independently:
 
-`01_collect_data` (MT5 → `data/raw/`) → `02_eda` (cleaning → `data/interim/<stem>_cleaned.parquet`; EDA → `artifacts/reports/eda/`, `artifacts/figures/eda/`) → `02_build_dataset` (reads `data/interim/`; features + targets + split → `data/processed/`) → `03_train` (→ `artifacts/models/`) → `04_evaluate` (→ `artifacts/metrics/`, `artifacts/figures/`) → Streamlit reads `data/` and `artifacts/` only.
+`01_collect_data` (MT5 → `data/raw/`) → `02_eda` (cleaning → `data/interim/<stem>_cleaned.parquet`; EDA → `artifacts/reports/eda/`, `artifacts/figures/eda/`) → `02_build_dataset` (reads `data/interim/`; features + targets + split → `data/processed/`, schema `data/processed/<stem>_feature_schema.json`, reports `artifacts/reports/features/`) → `03_train` (→ `artifacts/models/`) → `04_evaluate` (→ `artifacts/metrics/`, `artifacts/figures/`) → Streamlit reads `data/` and `artifacts/` only.
 
 Logic lives in `src/gold_forecast/`; `scripts/` are thin entry points. `docs/architecture.md` has the full design.
 
 Configuration:
-- `configs/base.yaml` (data, quality, target, split, paths, logging) and `configs/models.yaml` (hyper-parameters) are loaded as plain dicts via `gold_forecast.config.load_config()` / `load_model_config()`.
+- `configs/base.yaml` (data, quality, cleaning, eda, target, split, paths, logging), `configs/features.yaml` (feature parameters only - horizons/split stay in base.yaml) and `configs/models.yaml` (hyper-parameters) are loaded as plain dicts via `load_config()` / `load_feature_config()` / `load_model_config()`.
 - Always resolve paths through `config.get_path(config, "raw_dir")` / `resolve_path()`; `PROJECT_ROOT` is derived from the src layout (`parents[2]` of `config.py`) and can be overridden with `GOLD_FORECAST_ROOT`.
 - `data.end_date: null` means "now"; use `resolve_date_range()` which returns tz-aware UTC datetimes.
 - MT5 credentials come from `.env` (template `.env.example`) via `load_env()`; all optional (default: attach to the logged-in terminal).
@@ -56,8 +57,9 @@ Optional heavy deps (`MetaTrader5`, `torch`, `streamlit`) must be imported lazil
 - Every timestamp is tz-aware UTC. MT5 returns bar times in broker *server* time (often UTC+2/+3 with DST), not UTC; `data.broker_timezone` / `broker_time_offset_hours` must be verified (`--check-only`) before converting.
 - Drop the still-forming last candle (`closed_candles_only`).
 - Never forward-fill prices across weekends/market breaks (`fill_missing_bars: false`); gaps are detected and reported instead.
-- Targets are aligned by clock time (`target.alignment: clock`): `target_close_{h}h(t) = close at t + h hours`, NaN (row dropped) if that bar doesn't exist. Do not use row-based `shift(-h)`. Column names come from `target_column_name()`.
-- Splits are chronological, never shuffled, with `split.purge_gap_hours >= max(horizons)` between train/validation/test. Features use only bars with open time <= t (right-aligned windows); scalers fit on train only; test set is used once for final reporting.
+- `time` = candle open time; `prediction_origin = time + 1h`. Targets are aligned by clock time (`target.alignment: clock`): `target_close_{h}h(t)` = close of the candle opening at t + h hours, unavailable (NaN, `target_available_{h}h = False`) unless every candle t+1h..t+h exists. Do not use row-based `shift(-h)`. Column names come from the helpers in `data/targets.py`.
+- Models must select inputs via the saved schema (`feature_columns` / `feature_sets`), never "all numeric columns": target values, target times and availability flags live in the same files. Filter rows with `use_{h}h` per horizon. Feature windows/lags count bars, not hours (`elapsed_hours_lag_n` gives the real distance); 1h returns across gaps are NaN.
+- Splits are chronological on `prediction_origin`, never shuffled; samples within `split.purge_gap_hours >= max(horizons)` before each boundary are purged. Canonical processed data stays unscaled; scaling goes through `data/preprocessing.TrainOnlyScaler` (refuses non-train rows). Features use only bars with open time <= t (right-aligned windows); scalers fit on train only; test set is used once for final reporting.
 - Seed everything from `project.random_seed`.
 
 ## Conventions

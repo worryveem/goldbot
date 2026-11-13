@@ -85,16 +85,23 @@ eda:
 target:
   price_column: close
   horizons_hours: [1, 4]
-  # "clock": target = close at timestamp t + h hours; NaN if that bar does not exist
-  #          (e.g. across a weekend) and the row is dropped.
+  # "clock": target = close of the candle opening at t + h hours (t = candle open time,
+  #          i.e. the candle that closes h hours after prediction_origin = t + 1h).
+  #          Unavailable if that candle does not exist; never filled.
   alignment: clock
+  # true: the h-hour target also needs every intermediate candle t+1h ... t+h to exist
+  # (no weekend, break or missing bar inside the forecast horizon).
+  require_contiguous_hours: true
 
 split:
   method: chronological        # no shuffling, ever
   train_ratio: 0.70
   validation_ratio: 0.15
   test_ratio: 0.15
-  # Gap between consecutive splits, >= max horizon, to prevent target leakage.
+  # Ratios are targets over labelled samples ordered by prediction_origin; exact counts
+  # differ slightly after purging. Samples whose prediction_origin lies within
+  # purge_gap_hours before a boundary are dropped (their targets would reach into the
+  # next split). Must be >= max horizon.
   purge_gap_hours: 4
 
 paths:

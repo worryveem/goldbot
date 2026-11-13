@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Gold Price Prediction
 
-Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc, xem [data_collection.md](data_collection.md)) và bước 02a (làm sạch + EDA, xem [eda_report.md](eda_report.md)) đã được triển khai. Các bước sau vẫn là skeleton (placeholder).
+Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc, xem [data_collection.md](data_collection.md)) bước 02a (làm sạch + EDA, xem [eda_report.md](eda_report.md)) và bước 02b (feature + target + split, xem [feature_engineering.md](feature_engineering.md)) đã được triển khai. Các bước train/evaluate vẫn là skeleton (placeholder).
 
 ## 1. Tổng quan luồng dữ liệu
 
@@ -71,12 +71,12 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
   - **Bất thường:** thiếu nến trong giờ giao dịch → ghi vào báo cáo.
 - **Không** forward-fill giá qua các khoảng thị trường đóng cửa (sẽ tạo ra nến giả).
 
-### 2.4. Feature Engineering & Target (`features/`, `data/targets.py`)
+### 2.4. Feature Engineering & Target – đã triển khai (chi tiết: [feature_engineering.md](feature_engineering.md)) (`features/`, `data/targets.py`)
 
 - Feature tại thời điểm `t` chỉ dùng các nến có thời gian mở `<= t`. Rolling window căn phải.
-- Target căn theo **thời gian thực** (`alignment: clock`):
-  `target_close_1h(t) = close(t + 1h)`, `target_close_4h(t) = close(t + 4h)`.
-  Nếu nến tại `t + h` không tồn tại (ví dụ qua cuối tuần) → target = NaN và bỏ dòng đó.
+- `prediction_origin = t + 1h` (nến đã đóng). Target căn theo **thời gian thực** (`alignment: clock`):
+  `target_close_1h(t) = close(t + 1h)`, `target_close_4h(t) = close(t + 4h)`, kèm `target_return_*`.
+  Target 4H cần đủ các nến `t+1h ... t+4h`; thiếu nến → `target_available = False`, giá trị NaN (không fill).
   Lý do: dùng `shift(-h)` theo số dòng sẽ khiến "1 giờ sau" của nến tối thứ Sáu thành nến tối Chủ nhật.
 
 ### 2.5. Phân chia dữ liệu & kiểm soát data leakage
@@ -87,7 +87,8 @@ Mỗi bước đọc đầu vào từ thư mục của bước trước và ghi 
 ```
 
 - Chia theo thứ tự thời gian, **không shuffle**.
-- Có `purge_gap_hours >= horizon lớn nhất` giữa các tập để target của tập train không rơi vào khoảng thời gian của validation/test.
+- Ranh giới đặt trên `prediction_origin`; mẫu trong `purge_gap_hours >= horizon lớn nhất` trước mỗi ranh giới bị loại để target của tập trước không rơi vào khoảng thời gian của tập sau. Cờ `use_1h` / `use_4h` cho từng horizon.
+- Pipeline chạy các kiểm tra leakage (căn chỉnh target, tính lại feature trên dữ liệu bị cắt tại ranh giới, thứ tự split); thất bại thì không ghi file.
 - Scaler / normalizer chỉ được `fit` trên tập train.
 - Chọn hyper-parameter dựa trên validation; tập test chỉ dùng một lần để báo cáo cuối.
 

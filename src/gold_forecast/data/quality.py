@@ -178,9 +178,12 @@ class GapRules:
             weekly_open_hour=quality_cfg.get("weekly_open_hour", default.weekly_open_hour),
         )
 
-    def classify(self, missing: pd.DatetimeIndex) -> str:
-        """Classify a gap from the open times of the bars that are missing in it."""
-        local = missing.tz_convert(self.market_timezone)
+    def categorize(self, times: pd.DatetimeIndex) -> np.ndarray:
+        """Per-timestamp category of bar open times that are missing from the data.
+
+        Returns an array of ``"weekend"``, ``"daily_break"`` or ``"unclassified"``.
+        """
+        local = pd.DatetimeIndex(times).tz_convert(self.market_timezone)
         dow, hour = local.day_of_week, local.hour
         in_weekend = (
             ((dow == 4) & (hour >= self.weekly_close_hour))
@@ -188,8 +191,15 @@ class GapRules:
             | ((dow == 6) & (hour < self.weekly_open_hour))
         )
         in_daily_break = np.isin(hour, self.daily_break_hours)
-        if len(missing) and bool(np.all(in_weekend | in_daily_break)):
-            return "weekend" if bool(np.any(in_weekend)) else "daily_break"
+        return np.where(
+            in_weekend, "weekend", np.where(in_daily_break, "daily_break", "unclassified")
+        )
+
+    def classify(self, missing: pd.DatetimeIndex) -> str:
+        """Classify a gap from the open times of the bars that are missing in it."""
+        categories = self.categorize(missing)
+        if len(missing) and bool(np.all(categories != "unclassified")):
+            return "weekend" if bool(np.any(categories == "weekend")) else "daily_break"
         return "unclassified"
 
 
