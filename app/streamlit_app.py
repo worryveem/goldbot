@@ -1,37 +1,49 @@
-"""Streamlit dashboard for exploring data, forecasts and model metrics.
+"""Streamlit dashboard: XAUUSD H1 data, model forecasts (T+1H / T+4H) and model evaluation.
 
-Planned pages:
-    - Historical XAUUSD H1 price chart (Plotly).
-    - Actual vs. predicted close for T+1H and T+4H per model.
-    - Metrics table (MAE, RMSE, ...) comparing models against the baseline.
+Entry point and navigation only. Pages live in ``app/views/``, presentation helpers in
+``app/components/``, and all business logic in ``gold_forecast.dashboard`` (data
+sources, model catalogue, forecasting, forecast log, comparison, data refresh).
 
-This dashboard is for research visualisation only - it does NOT produce trading signals.
+The dashboard reads ``data/`` and ``artifacts/``; it writes only the forecast log
+(``artifacts/predictions/live/``) and, on a manual refresh, ``data/raw`` (step 01,
+incremental) and ``data/live``. It never trains a model and never sends a trading order.
 
-STATUS: PLACEHOLDER - shows the active configuration and a "not implemented" notice.
-
-Run:
-    streamlit run app/streamlit_app.py
+Run from the project root (after ``python -m pip install -e ".[dashboard,dl]"``):
+    python -m streamlit run app/streamlit_app.py
 """
 
 from __future__ import annotations
 
+import logging
+
 import streamlit as st
 
-from gold_forecast.config import load_config
+from components import sidebar
+from components.widgets import inject_css
+from gold_forecast.utils.logger import get_logger
 
 
 def main() -> None:
-    st.set_page_config(page_title="Gold Price Prediction", layout="wide")
-    st.title("Gold Price Prediction - XAUUSD H1")
-
-    config = load_config()
-    st.subheader("Active configuration")
-    st.json({"data": config["data"], "target": config["target"], "split": config["split"]})
-
-    st.info(
-        "No data or model results yet. Charts and metrics will appear here once the "
-        "data collection, training and evaluation steps are implemented."
+    """Configure the page, draw the sidebar and run the selected page."""
+    st.set_page_config(
+        page_title="Gold Price Prediction",
+        page_icon=":material/insights:",
+        layout="wide",
+        initial_sidebar_state="expanded",
     )
+    get_logger("gold_forecast", logging.INFO)
+    inject_css()
+    icon = ":material/{}:".format
+    pages = [
+        st.Page("views/overview.py", title="Overview", icon=icon("dashboard"), default=True),
+        st.Page("views/prediction.py", title="Price Prediction", icon=icon("online_prediction")),
+        st.Page("views/comparison.py", title="Model Comparison", icon=icon("leaderboard")),
+        st.Page("views/historical.py", title="Historical Analysis", icon=icon("candlestick_chart")),
+        st.Page("views/history.py", title="Prediction History", icon=icon("history")),
+    ]
+    page = st.navigation(pages, position="sidebar")
+    sidebar.render()
+    page.run()
 
 
 main()

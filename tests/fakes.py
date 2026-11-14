@@ -274,3 +274,38 @@ def make_dl_settings(root, **overrides):
     )
     kwargs.update(overrides)
     return DLSettings(**kwargs)
+
+
+def make_dashboard_settings(root, dl_settings=None, **overrides):
+    """SYNTHETIC TEST SETUP: ``DashboardSettings`` for a temporary project tree.
+
+    Every path is absolute under ``root`` (live data in ``root/data/live``, forecast log in
+    ``root/artifacts/predictions/live``); models / gap rules come from ``make_dl_settings``.
+    """
+    from pathlib import Path
+
+    from gold_forecast.config import load_config, load_feature_config
+    from gold_forecast.dashboard.settings import DashboardSettings
+
+    root = Path(root)
+    dl = dl_settings or make_dl_settings(root)
+    config = load_config()
+    config["paths"] = {key: str(root / rel) for key, rel in config["paths"].items()}
+    rules = dl.base.gap_rules
+    config["quality"] = {
+        **config["quality"],
+        "market_timezone": rules.market_timezone,
+        "daily_break_hours": list(rules.daily_break_hours),
+        "weekly_close_hour": rules.weekly_close_hour,
+        "weekly_open_hour": rules.weekly_open_hour,
+    }
+    kwargs = dict(
+        config=config,
+        feature_config=load_feature_config(),
+        model=dl.base,
+        dl=dl,
+        live_data_dir=root / "data" / "live",
+        live_predictions_dir=root / "artifacts" / "predictions" / "live",
+    )
+    kwargs.update(overrides)
+    return DashboardSettings(**kwargs)

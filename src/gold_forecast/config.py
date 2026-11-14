@@ -36,6 +36,7 @@ BASE_CONFIG_PATH: Path = CONFIG_DIR / "base.yaml"
 MODELS_CONFIG_PATH: Path = CONFIG_DIR / "models.yaml"
 FEATURES_CONFIG_PATH: Path = CONFIG_DIR / "features.yaml"
 DL_CONFIG_PATH: Path = CONFIG_DIR / "deep_learning.yaml"
+DASHBOARD_CONFIG_PATH: Path = CONFIG_DIR / "dashboard.yaml"
 
 
 def load_yaml(path: str | Path) -> dict[str, Any]:
@@ -68,6 +69,11 @@ def load_feature_config(path: str | Path | None = None) -> dict[str, Any]:
 def load_dl_config(path: str | Path | None = None) -> dict[str, Any]:
     """Load the LSTM / GRU configuration (defaults to ``configs/deep_learning.yaml``)."""
     return load_yaml(path or DL_CONFIG_PATH)
+
+
+def load_dashboard_config(path: str | Path | None = None) -> dict[str, Any]:
+    """Load the Streamlit dashboard configuration (defaults to ``configs/dashboard.yaml``)."""
+    return load_yaml(path or DASHBOARD_CONFIG_PATH)
 
 
 def resolve_path(relative: str | Path) -> Path:

@@ -21,6 +21,7 @@ No target, no MT5 connection, no trading signal.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -55,8 +56,16 @@ def predict_latest_dl(
     *,
     now: datetime | None = None,
     inference_frame: pd.DataFrame | None = None,
+    models: Collection[str] | None = None,
+    checkpoint_loader: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    """Forecasts of every registered LSTM / GRU from the latest window (see module doc)."""
+    """Forecasts of the registered LSTM / GRU from the latest window (see module doc).
+
+    ``models`` restricts the output to these registry names (default: every model).
+    ``checkpoint_loader(path, *, schema_fingerprint, device)`` replaces
+    ``load_checkpoint`` (e.g. a cached loader in the dashboard); it must verify the
+    checkpoint exactly like ``load_checkpoint``.
+    """
     paths = settings.paths
     registry = read_dl_registry(paths)
     if registry is None or not registry.get("models"):
@@ -65,6 +74,10 @@ def predict_latest_dl(
         )
     if not dl_selection_complete(registry, settings.base.horizons):
         raise InputValidationError("Model selection is incomplete; train every model first")
+    unknown = sorted(set(models or ()) - set(registry["models"]))
+    if unknown:
+        raise KeyError(f"Models {unknown} are not in the registry; train them first")
+    load = checkpoint_loader or load_checkpoint
     schema = load_schema(settings.base)
     if registry["dataset"]["schema_fingerprint"] != schema.fingerprint:
         raise InputValidationError("Feature schema changed since training; retrain")
@@ -96,8 +109,10 @@ def predict_latest_dl(
     best = {h: s.get("best_model") for h, s in registry.get("selection", {}).items()}
     forecasts = []
     for name, meta in sorted(registry["models"].items()):
+        if models is not None and name not in models:
+            continue
         h = int(meta["horizon_hours"])
-        ck = load_checkpoint(
+        ck = load(
             paths.models_dir / meta["checkpoint"],
             schema_fingerprint=schema.fingerprint,
             device=device,

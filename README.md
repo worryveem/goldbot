@@ -2,7 +2,7 @@
 
 Project nghiên cứu dự đoán giá vàng **XAUUSD** trên khung **H1** bằng Machine Learning và Deep Learning.
 
-> **Trạng thái:** Giai đoạn 5 – đã có thu thập dữ liệu MT5, làm sạch + EDA, feature engineering + target T+1H/T+4H + chia dữ liệu chống leakage, Naive Baseline + XGBoost ([docs/xgboost_training.md](docs/xgboost_training.md)) và LSTM/GRU bằng PyTorch ([docs/deep_learning.md](docs/deep_learning.md)). Streamlit Dashboard là bước tiếp theo.
+> **Trạng thái:** Giai đoạn 6 – đã có thu thập dữ liệu MT5, làm sạch + EDA, feature engineering + target T+1H/T+4H + chia dữ liệu chống leakage, Naive Baseline + XGBoost ([docs/xgboost_training.md](docs/xgboost_training.md)), LSTM/GRU bằng PyTorch ([docs/deep_learning.md](docs/deep_learning.md)) và Streamlit Dashboard dùng các model đã train ([docs/dashboard.md](docs/dashboard.md)).
 >
 > Project chỉ phục vụ nghiên cứu. **Không** tạo tín hiệu BUY/SELL và **không** tự động đặt lệnh.
 
@@ -252,7 +252,23 @@ jupyter lab notebooks/04_deep_learning.ipynb
 - So sánh với Naive và XGBoost **trên giao các sample** của mọi model; chọn model theo MAE Validation. Tập Test đã được dùng để báo cáo XGBoost nên không còn là holdout hoàn toàn mới (được ghi rõ trong báo cáo).
 - Output: `artifacts/models/{lstm,gru}/*_best.pt` (+ `.meta.json`), `artifacts/models/deep_learning_registry.json`, `artifacts/predictions/deep_learning/`, `artifacts/metrics/deep_learning/`, `artifacts/figures/deep_learning/{validation,test}/`.
 
-## 12. Cấu trúc thư mục
+## 12. Streamlit Dashboard
+
+Hướng dẫn đầy đủ (kiến trúc, luồng inference, Refresh, Prediction History, xử lý lỗi, giới hạn): **[docs/dashboard.md](docs/dashboard.md)**.
+
+```powershell
+python -m pip install -e .                              # nếu chưa cài package
+python -m pip install -e ".[dashboard,dl]"              # streamlit + torch (LSTM/GRU)
+python -m streamlit run app/streamlit_app.py            # chạy từ thư mục gốc project
+```
+
+- 5 trang: Overview, Price Prediction, Model Comparison, Historical Analysis, Prediction History.
+- Dự báo T+1H/T+4H bằng chính các model đã lưu (Naive, XGBoost Direct/Return, LSTM, GRU, hoặc *Best Validation Model* = model được chọn trên Validation); không train lại, không dùng Test để chọn model.
+- Cảnh báo **Stale Data** theo lịch thị trường; dự báo từ dữ liệu cũ được ghi rõ là *historical* và không được log.
+- *Refresh XAUUSD Data* (cần MT5, Windows): incremental bước 01 → làm sạch → feature, ghi vào `data/live/`; không động tới `data/processed` / split / model. Không có MT5 thì dashboard chạy ở chế độ chỉ đọc.
+- Lịch sử dự báo forward: `artifacts/predictions/live/prediction_history.csv`, đối chiếu actual theo đúng timestamp và đúng broker.
+
+## 13. Cấu trúc thư mục
 
 ```text
 .
@@ -370,32 +386,37 @@ jupyter lab notebooks/04_deep_learning.ipynb
 │   ├── figures/
 │   └── reports/
 ├── app/
-│   └── streamlit_app.py
+│   ├── streamlit_app.py           # entry point + st.navigation
+│   ├── views/                     # 5 trang dashboard
+│   └── components/                # cache, biểu đồ Plotly, widget, sidebar
+├── .streamlit/config.toml         # theme tối (navy + gold)
 └── docs/
     ├── architecture.md
     ├── data_collection.md
     ├── eda_report.md
     ├── feature_engineering.md
     ├── xgboost_training.md
-    └── deep_learning.md
+    ├── deep_learning.md
+    └── dashboard.md
 ```
 
-## 13. Chức năng từng folder và module
+## 14. Chức năng từng folder và module
 
 ### Folder
 
 | Folder | Chức năng |
 |---|---|
-| `configs/` | Cấu hình YAML: dữ liệu, target, split, đường dẫn (`base.yaml`); tham số feature (`features.yaml`); hyper-parameter XGBoost (`models.yaml`); LSTM/GRU (`deep_learning.yaml`) |
+| `configs/` | Cấu hình YAML: dữ liệu, target, split, đường dẫn (`base.yaml`); tham số feature (`features.yaml`); hyper-parameter XGBoost (`models.yaml`); LSTM/GRU (`deep_learning.yaml`); dashboard (`dashboard.yaml`) |
 | `data/raw/` | Dữ liệu gốc tải từ MT5 (không commit) |
 | `data/interim/` | Dữ liệu đã làm sạch, chuẩn hóa UTC (không commit) |
 | `data/processed/` | Feature, supervised, inference-ready, splits train/validation/test, schema (không commit) |
+| `data/live/` | Dữ liệu do nút Refresh của dashboard tạo ra (cleaned, feature, inference-ready; không commit) |
 | `notebooks/` | EDA (`01`), feature engineering (`02`), XGBoost (`03`), LSTM/GRU (`04`) |
 | `src/gold_forecast/` | Package Python chính, cài bằng `pip install -e .` |
 | `scripts/` | Các bước pipeline, chạy theo thứ tự 01 → 02_eda → 02_build_dataset → 03 → 04 → 05 → 06 |
 | `tests/` | Pytest |
 | `artifacts/` | Model đã train, metrics, biểu đồ, báo cáo EDA (không commit) |
-| `app/` | Streamlit Dashboard |
+| `app/` | Streamlit Dashboard (chỉ phần giao diện; logic ở `gold_forecast.dashboard`) |
 | `docs/` | Tài liệu kiến trúc, hướng dẫn thu thập dữ liệu |
 
 ### Module
@@ -437,10 +458,17 @@ jupyter lab notebooks/04_deep_learning.ipynb
 | `evaluation/compare.py` | Bảng so sánh, chọn model, train vs validation, sai số theo volatility regime | Đã triển khai |
 | `evaluation/evaluate.py` | Bước 04: báo cáo Validation, Final Test một lần, bản ghi chống tuning lại | Đã triển khai |
 | `evaluation/visualization.py` | Biểu đồ đánh giá (Matplotlib) + HTML Plotly, learning curves, thời gian train, sequence length | Đã triển khai |
+| `dashboard/settings.py` | Cấu hình dashboard ghép từ base/models/deep_learning/dashboard YAML | Đã triển khai |
+| `dashboard/data_service.py` | Chọn nguồn dữ liệu (live/research), load nến/feature, độ mới theo lịch thị trường | Đã triển khai |
+| `dashboard/model_service.py` | Danh mục model, trạng thái (Available/Missing/Invalid Schema/…), version, model tốt nhất trên Validation | Đã triển khai |
+| `dashboard/prediction_service.py` | Điều phối inference, kiểm tra timestamp và giá trị, `ForecastResult` chung | Đã triển khai |
+| `dashboard/history_service.py` | Log dự báo forward (idempotent), đối chiếu actual, MAE/RMSE/DA | Đã triển khai |
+| `dashboard/comparison_service.py` | So sánh model trên common samples từ file dự đoán đã lưu | Đã triển khai |
+| `dashboard/refresh_service.py` | Refresh thủ công: MT5 → raw → cleaned → feature (`data/live/`) | Đã triển khai |
 
 Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md).
 
-## 14. Roadmap
+## 15. Roadmap
 
 - [x] **Giai đoạn 1** – Khởi tạo cấu trúc project, cấu hình, tài liệu.
 - [x] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
@@ -448,5 +476,5 @@ Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md)
 - [x] **Giai đoạn 3b** – Feature Engineering, tạo target, chia train/validation/test chống leakage ([docs/feature_engineering.md](docs/feature_engineering.md)).
 - [x] **Giai đoạn 4** – Naive Baseline + XGBoost (direct/return), tuning chống leakage, đánh giá Validation/Test ([docs/xgboost_training.md](docs/xgboost_training.md)).
 - [x] **Giai đoạn 5** – LSTM và GRU bằng PyTorch, so sánh công bằng với Naive và XGBoost ([docs/deep_learning.md](docs/deep_learning.md)).
-- [ ] **Giai đoạn 6** – Streamlit Dashboard.
+- [x] **Giai đoạn 6** – Streamlit Dashboard: dự báo bằng model thật, so sánh, lịch sử dự báo forward, refresh dữ liệu ([docs/dashboard.md](docs/dashboard.md)).
 - [ ] **Tương lai** – Nghiên cứu phân tích Dow Theory / Trendline (chưa bao gồm giao dịch tự động).

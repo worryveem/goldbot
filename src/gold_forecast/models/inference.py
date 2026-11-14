@@ -23,6 +23,7 @@ No future target is used or needed. No trading signal is produced.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -117,8 +118,15 @@ def forecast_row(
     horizons: tuple[int, ...],
     rules: GapRules,
     now: datetime,
+    *,
+    models: Collection[str] | None = None,
+    loader: Callable[[str], Any] | None = None,
 ) -> list[HorizonForecast]:
-    """Forecasts of every registered model for one feature row (``row.name`` = open time)."""
+    """Forecasts of the registered models for one feature row (``row.name`` = open time).
+
+    ``models`` restricts the output to these registry names (default: every model);
+    ``loader(name)`` replaces ``load_forecaster`` (e.g. a cached loader in the dashboard).
+    """
     origin = pd.Timestamp(row[PREDICTION_ORIGIN]).tz_convert("UTC")
     if origin != pd.Timestamp(row.name) + ONE_HOUR:
         raise InputValidationError("prediction_origin != candle open time + 1h")
@@ -137,11 +145,15 @@ def forecast_row(
             )
         best = registry["selection"].get(f"{h}h", {}).get("best_model")
         for name, meta in registry["models"].items():
-            if meta["horizon_hours"] != h:
+            if meta["horizon_hours"] != h or (models is not None and name not in models):
                 continue
             pred_close = pred_ret = None
             if status != "market_closed_in_horizon":
-                model = load_forecaster(paths, registry, name, which="final")
+                model = (
+                    loader(name)
+                    if loader is not None
+                    else load_forecaster(paths, registry, name, which="final")
+                )
                 x = row.to_frame().T
                 if isinstance(model, XGBoostForecaster):
                     x = x[model.feature_columns].astype("float64")
@@ -179,8 +191,13 @@ def predict_latest(
     *,
     now: datetime | None = None,
     inference_frame: pd.DataFrame | None = None,
+    models: Collection[str] | None = None,
+    loader: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
-    """Forecast from the latest inference-ready candle (see module docstring)."""
+    """Forecast from the latest inference-ready candle (see module docstring).
+
+    ``models`` / ``loader``: see ``forecast_row`` (unknown names raise ``KeyError``).
+    """
     paths = ArtifactPaths.from_settings(settings)
     registry = read_registry(paths)
     if registry is None or not registry.get("models"):
@@ -189,6 +206,9 @@ def predict_latest(
         )
     if not selection_complete(registry, settings.horizons):
         raise InputValidationError("Model selection is incomplete; retrain all horizons")
+    unknown = sorted(set(models or ()) - set(registry["models"]))
+    if unknown:
+        raise KeyError(f"Models {unknown} are not in the registry; train them first")
     schema = load_schema(settings)
     if registry["dataset"]["schema_fingerprint"] != schema.fingerprint:
         raise InputValidationError(
@@ -207,7 +227,16 @@ def predict_latest(
     now = now or datetime.now(UTC)
     origin = pd.Timestamp(row[PREDICTION_ORIGIN]).tz_convert("UTC")
     age_hours = (pd.Timestamp(now).tz_convert("UTC") - origin) / ONE_HOUR
-    forecasts = forecast_row(row, registry, paths, settings.horizons, settings.gap_rules, now)
+    forecasts = forecast_row(
+        row,
+        registry,
+        paths,
+        settings.horizons,
+        settings.gap_rules,
+        now,
+        models=models,
+        loader=loader,
+    )
     return {
         "generated_at_utc": utc_now_iso(),
         "symbol": settings.symbol,

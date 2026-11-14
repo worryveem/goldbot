@@ -40,7 +40,9 @@ REQUIRED_FILES = [
     "configs/models.yaml",
     "configs/features.yaml",
     "configs/deep_learning.yaml",
+    "configs/dashboard.yaml",
     "docs/architecture.md",
+    "docs/dashboard.md",
     "app/streamlit_app.py",
 ]
 
@@ -84,6 +86,14 @@ CORE_MODULES = [
     "gold_forecast.evaluation.visualization",
     "gold_forecast.evaluation.compare_dl",
     "gold_forecast.utils.logger",
+    "gold_forecast.dashboard",
+    "gold_forecast.dashboard.settings",
+    "gold_forecast.dashboard.data_service",
+    "gold_forecast.dashboard.model_service",
+    "gold_forecast.dashboard.prediction_service",
+    "gold_forecast.dashboard.history_service",
+    "gold_forecast.dashboard.comparison_service",
+    "gold_forecast.dashboard.refresh_service",
 ]
 
 
@@ -106,7 +116,7 @@ def test_every_python_file_has_module_docstring() -> None:
     py_files = [
         *ROOT.joinpath("src").rglob("*.py"),
         *ROOT.joinpath("scripts").glob("*.py"),
-        *ROOT.joinpath("app").glob("*.py"),
+        *ROOT.joinpath("app").rglob("*.py"),
     ]
     assert py_files
     missing = [
@@ -157,6 +167,14 @@ TORCH_FREE_MODULES = [
     "gold_forecast.models.deep_learning.dataset",
     "gold_forecast.models.deep_learning.checkpoints",
     "gold_forecast.evaluation.compare_dl",
+    # Dashboard services: the app must start (XGBoost / data pages) without torch or streamlit.
+    "gold_forecast.dashboard.settings",
+    "gold_forecast.dashboard.data_service",
+    "gold_forecast.dashboard.model_service",
+    "gold_forecast.dashboard.prediction_service",
+    "gold_forecast.dashboard.history_service",
+    "gold_forecast.dashboard.comparison_service",
+    "gold_forecast.dashboard.refresh_service",
 ]
 
 
@@ -164,7 +182,9 @@ def test_torch_free_modules_import_without_torch() -> None:
     import subprocess
     import sys
 
-    code = "; ".join(["import sys", "sys.modules['torch'] = None"])
+    code = "; ".join(
+        ["import sys", "sys.modules['torch'] = None", "sys.modules['streamlit'] = None"]
+    )
     code += "".join(f"; import {m}" for m in TORCH_FREE_MODULES)
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr

@@ -29,6 +29,7 @@ htmlcov/
 data/raw/*
 data/interim/*
 data/processed/*
+data/live/
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
@@ -52,6 +53,9 @@ artifacts/predictions/*
 *.joblib
 *.pkl
 *.ubj
+
+# --- Streamlit (theme config is committed, secrets never) -----------------
+.streamlit/secrets.toml
 
 # --- Logs ----------------------------------------------------------------
 logs/

@@ -1,6 +1,6 @@
 # Kiến trúc hệ thống – Gold Price Prediction
 
-Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc, xem [data_collection.md](data_collection.md)) bước 02a (làm sạch + EDA, xem [eda_report.md](eda_report.md)) bước 02b (feature + target + split, xem [feature_engineering.md](feature_engineering.md)), bước 03–04 (Naive + XGBoost, xem [xgboost_training.md](xgboost_training.md)) và bước 05–06 (LSTM/GRU, xem [deep_learning.md](deep_learning.md)) đã được triển khai. Dashboard là bước tiếp theo.
+Tài liệu mô tả luồng dữ liệu từ MetaTrader 5 đến Dashboard. Bước 01 (thu thập + kiểm tra chất lượng dữ liệu gốc, xem [data_collection.md](data_collection.md)) bước 02a (làm sạch + EDA, xem [eda_report.md](eda_report.md)) bước 02b (feature + target + split, xem [feature_engineering.md](feature_engineering.md)), bước 03–04 (Naive + XGBoost, xem [xgboost_training.md](xgboost_training.md)) bước 05–06 (LSTM/GRU, xem [deep_learning.md](deep_learning.md)) và Streamlit Dashboard (xem [dashboard.md](dashboard.md)) đã được triển khai.
 
 ## 1. Tổng quan luồng dữ liệu
 
@@ -110,7 +110,7 @@ Tất cả dùng `random_seed` từ `configs/base.yaml` để tái lập kết q
 
 ### 2.8. Dashboard (`app/streamlit_app.py`)
 
-Chỉ đọc file từ `data/` và `artifacts/` để hiển thị biểu đồ giá, dự đoán vs. thực tế và bảng metrics. Dashboard **không** tạo tín hiệu giao dịch.
+Giao diện ở `app/` (`st.navigation`, 5 trang), business logic ở `gold_forecast.dashboard` (không import Streamlit). Dashboard đọc `data/` và `artifacts/`, dự báo bằng `predict_latest` / `predict_latest_dl` cho đúng model được chọn, và chỉ ghi vào hai chỗ: log dự báo forward (`artifacts/predictions/live/`), và khi người dùng bấm Refresh thì ghi `data/raw` (incremental, bước 01) cùng `data/live` (cleaned + feature). Dashboard không bao giờ ghi `data/interim`, `data/processed` hay model; **không** train lại và **không** tạo tín hiệu giao dịch. Chi tiết: [dashboard.md](dashboard.md).
 
 ## 3. Cấu hình
 

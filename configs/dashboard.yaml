@@ -1,0 +1,46 @@
+# Streamlit dashboard (app/streamlit_app.py). Display and runtime options only:
+# symbol, timeframe, horizons, broker clock, market schedule and artifact paths come from
+# base.yaml / models.yaml / deep_learning.yaml (single source of truth).
+# Relative paths are resolved from the project root.
+
+dashboard:
+  title: Gold Price Prediction
+
+  # Model pre-selected on the prediction page:
+  # best_validation | xgb_return | xgb_direct | lstm | gru | naive
+  default_model: best_validation
+  # 1 | 4 | both
+  default_horizon: both
+
+  display:
+    # Extra display time zone. Stored timestamps are always UTC; this only changes labels.
+    timezone: Asia/Ho_Chi_Minh
+    show_local_time: true
+    price_decimals: 2
+
+  charts:
+    default_candles: 200          # candles in the prediction chart context
+    max_candles: 2000             # above this, candlestick charts show OHLC aggregates
+    max_line_points: 5000         # line / scatter charts are thinned above this
+
+  data:
+    allow_manual_refresh: true    # "Refresh XAUUSD Data" button (needs MetaTrader 5)
+    # Data is "Stale" when more than this many H1 candles that the configured market
+    # schedule (quality.* in base.yaml) expects to have closed are missing. Known closures
+    # (weekend, daily break) are not counted; holidays are unknown and may be counted.
+    stale_threshold_hours: 3
+    use_market_schedule: true
+
+  inference:
+    # LSTM / GRU forecast one window: CPU avoids CUDA start-up cost.
+    device: cpu
+
+  predictions:
+    save_history: true            # log live forecasts to paths.live_predictions_dir
+
+paths:
+  # Output of the dashboard's data refresh (cleaned candles, features, inference-ready
+  # rows). The research datasets in data/interim and data/processed are never modified.
+  live_data_dir: data/live
+  # Forward (live) forecasts logged by the dashboard - never mixed with backtests.
+  live_predictions_dir: artifacts/predictions/live

@@ -1,0 +1,20 @@
+# Streamlit settings for app/streamlit_app.py (read when started from the project root).
+
+[theme]
+base = "dark"
+primaryColor = "#D4AF37"            # gold accent
+backgroundColor = "#0B1220"         # dark navy
+secondaryBackgroundColor = "#151E2E"
+textColor = "#E6E9EF"
+font = "sans serif"
+
+[client]
+# End users see only the exception type; full tracebacks go to the server log.
+showErrorDetails = "type"
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+runOnSave = false
