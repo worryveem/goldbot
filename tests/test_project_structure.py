@@ -127,6 +127,14 @@ CORE_MODULES = [
     "gold_forecast.strategy.swing.equality",
     "gold_forecast.strategy.swing.snapshot",
     "gold_forecast.strategy.swing.engine",
+    "gold_forecast.strategy.dow",
+    "gold_forecast.strategy.dow.models",
+    "gold_forecast.strategy.dow.settings",
+    "gold_forecast.strategy.dow.classifier",
+    "gold_forecast.strategy.dow.reaction",
+    "gold_forecast.strategy.dow.fsm",
+    "gold_forecast.strategy.dow.snapshot",
+    "gold_forecast.strategy.dow.engine",
 ]
 
 

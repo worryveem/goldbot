@@ -1,5 +1,5 @@
 # Strategy configuration of the signal bot (TECHNICAL_SPEC §13). Only the sections of the
-# engines implemented so far are present; later contexts add dow / trendline / entry /
+# engines implemented so far are present (swing, dow); later contexts add trendline / entry /
 # risk / signal. Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
 # checked on load: a different value is refused, it is never "tuned" (ENG-14, TP-06).
 # The analysis anchor (analysis_start_utc) is NOT a config value: it is chosen once at
@@ -21,3 +21,18 @@ swing:
     atr_at: newer_pivot                      # ATR frozen at the newer pivot
   bootstrap: run_high_run_low                # SWING-021
   warmup_position: after_anchor_no_signals   # SWING-022
+
+dow:                                         # Dow Structure Engine V1.1 (Context 04)
+  algorithm: dow_fsm                         # DOW-21: UNDETERMINED / UP / DOWN / TRANSITION
+  pivot_level: STRUCTURAL                    # SWING-013 (LOCKED): only Structural pivots change Dow
+  close_break: strict                        # DOW-14 / DOW-15 / DOW-17 (LOCKED): equality is no break
+  break_buffer_atr: 0                        # DOW-17 / DOW-06 (LOCKED): no ATR break buffer
+  equal_classification: swing_equal_tolerance  # DOW-11 -> SWING-009 / SWING-019 (EH / EL)
+  reaction_reference: ["1/3", "1/2", "2/3"]  # DOW-04 / DOW-19: reference only, never a condition
+  # PROPOSED (D-014, Q-101) - no default in code (ENG-15). Order of a Structural pivot
+  # confirmation and the close check on the same bar:
+  #   updated_protection: pivot first, close checked against the protection after it
+  #                       (conservative; a level designated at T is usable at T)
+  #   prior_protection:   close checked against the protection in force when the bar
+  #                       opened, then the pivot (TECHNICAL_SPEC §6.2 first proposal)
+  same_bar_order: updated_protection
