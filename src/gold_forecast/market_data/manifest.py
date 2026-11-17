@@ -27,6 +27,7 @@ from gold_forecast.data.storage import atomic_write
 from gold_forecast.market_data.models import Timeframe, require_utc
 
 MANIFEST_SCHEMA_VERSION = 1
+DEFAULT_WARMUP_BARS = 250  # SWING-015 (configurable), SWING-022: first real bars after anchor
 _ISO = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -156,12 +157,16 @@ def new_manifest(
     broker_timezone: str,
     broker_time_offset_hours: int,
     analysis_start_utc: datetime,
-    warmup_bars: int,
     frame: pd.DataFrame,
     created_at: datetime,
+    warmup_bars: int = DEFAULT_WARMUP_BARS,
     algorithm_versions: dict[str, str] | None = None,
 ) -> AnalysisManifest:
-    """Build a manifest whose snapshot id is computed from ``frame`` (ATR parity UNVERIFIED)."""
+    """Build a manifest whose snapshot id is computed from ``frame`` (ATR parity UNVERIFIED).
+
+    ``warmup_bars`` defaults to 250 real bars (SWING-015); it is stored so that a restart
+    replays with the same warm-up policy (DOW-20).
+    """
     return AnalysisManifest(
         symbol=symbol,
         timeframe=Timeframe.parse(timeframe),

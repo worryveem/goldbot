@@ -12,7 +12,23 @@ from gold_forecast.market_data.adapters import (
     ReplayMarketDataSource,
     SymbolSpecificationError,
 )
-from gold_forecast.market_data.atr import AtrCalculationError, AtrResult, calculate_atr, true_range
+from gold_forecast.market_data.atr import (
+    AtrCalculationError,
+    AtrResult,
+    calculate_atr,
+    is_usable_atr,
+    true_range,
+)
+from gold_forecast.market_data.manifest import (
+    DEFAULT_WARMUP_BARS,
+    AnalysisManifest,
+    AtrParityStatus,
+    ManifestExistsError,
+    data_snapshot_id,
+    load_manifest,
+    new_manifest,
+    save_manifest,
+)
 from gold_forecast.market_data.models import (
     Candle,
     CandleSeries,
@@ -31,6 +47,7 @@ from gold_forecast.market_data.service import (
     MarketDataQualityError,
     MarketDataService,
     MarketDataUnavailableError,
+    SymbolSpecificationMismatchError,
 )
 from gold_forecast.market_data.settings import MarketDataConfigError, MarketDataSettings
 from gold_forecast.market_data.timeframes import (
@@ -43,13 +60,17 @@ from gold_forecast.market_data.timeframes import (
 from gold_forecast.market_data.validation import evaluate_quote, validate_candles
 
 __all__ = [
+    "DEFAULT_WARMUP_BARS",
+    "AnalysisManifest",
     "AtrCalculationError",
+    "AtrParityStatus",
     "AtrResult",
     "Candle",
     "CandleSeries",
     "CandleValidationResult",
     "DataStatus",
     "MT5MarketDataSource",
+    "ManifestExistsError",
     "MarketDataConfigError",
     "MarketDataError",
     "MarketDataQualityError",
@@ -66,11 +87,17 @@ __all__ = [
     "ReplayMarketDataSource",
     "SymbolSpecification",
     "SymbolSpecificationError",
+    "SymbolSpecificationMismatchError",
     "Timeframe",
     "calculate_atr",
     "closed_as_of",
+    "data_snapshot_id",
     "evaluate_quote",
+    "is_usable_atr",
     "latest_closed_h4_for_h1",
+    "load_manifest",
+    "new_manifest",
+    "save_manifest",
     "split_closed",
     "synchronize",
     "true_range",

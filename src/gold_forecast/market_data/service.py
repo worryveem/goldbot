@@ -344,6 +344,8 @@ class MarketDataService:
 
         Reuses ``data.collect.collect`` (overlap re-download, merge that never drops stored
         bars, de-duplication, quality validation with the server-time grid, atomic writes).
+        A lost connection is retried within ``connection.max_attempts`` (reconnect between
+        attempts); after that ``MarketDataUnavailableError`` is raised and nothing is written.
         The symbol specification is stored next to the data; a different specification
         than the stored one is refused (data from different price grids is not mixed).
         """
@@ -375,6 +377,14 @@ class MarketDataService:
                 f"{spec_path.name} was collected with {stored}; the broker now reports "
                 f"{spec.to_dict()}. Use a separate data directory or a full refresh."
             )
-        result = collect(self.source.client, settings, now_ts.to_pydatetime())
+        # ``collect`` writes only after the whole download validated (atomic writes) and
+        # re-reads the stored files on every call, so a bounded retry after a lost
+        # connection cannot duplicate or drop stored bars. The spec sidecar is written only
+        # after a successful sync.
+        source = self.source
+        result = self._with_retries(
+            f"sync {tf.value} history",
+            lambda: collect(source.client, settings, now_ts.to_pydatetime()),
+        )
         write_metadata(spec.to_dict(), spec_path)
         return result

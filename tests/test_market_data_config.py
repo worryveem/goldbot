@@ -9,6 +9,7 @@ import pytest
 
 from gold_forecast.config import load_config, load_market_data_config
 from gold_forecast.market_data.manifest import (
+    DEFAULT_WARMUP_BARS,
     AnalysisManifest,
     AtrParityStatus,
     ManifestExistsError,
@@ -127,3 +128,35 @@ def test_snapshot_id_tracks_data() -> None:
     changed = frame.copy()
     changed.iloc[5, changed.columns.get_loc("close")] += 0.01
     assert data_snapshot_id(changed) != data_snapshot_id(frame)
+
+
+def test_manifest_default_warmup_is_250_real_bars(tmp_path) -> None:
+    frame = candles_from_server(h1_server_times())
+    m = new_manifest(
+        symbol="XAUUSD",
+        timeframe="H4",
+        broker_server="TestBroker-Demo",
+        broker_timezone="Europe/Athens",
+        broker_time_offset_hours=0,
+        analysis_start_utc=frame.index[0],
+        frame=frame,
+        created_at=utc("2026-01-20 00:00"),
+    )
+    assert m.warmup_bars == DEFAULT_WARMUP_BARS == 250  # SWING-015 / DATA_CONTRACTS §1.3
+    assert m.atr_parity_status is AtrParityStatus.UNVERIFIED and not m.live_alerts_allowed
+    path = tmp_path / "m.json"
+    save_manifest(m, path)
+    assert load_manifest(path).warmup_bars == 250
+    save_manifest(m, path, overwrite=True)  # explicit, documented re-provisioning only
+    with pytest.raises(ValueError, match="warmup_bars"):
+        new_manifest(
+            symbol="XAUUSD",
+            timeframe="H4",
+            broker_server=None,
+            broker_timezone="Europe/Athens",
+            broker_time_offset_hours=0,
+            analysis_start_utc=frame.index[0],
+            frame=frame,
+            created_at=utc("2026-01-20 00:00"),
+            warmup_bars=-1,
+        )

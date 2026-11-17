@@ -332,6 +332,21 @@ class CandleSeries:
         missing = [c for c in REQUIRED_COLUMNS if c not in self.frame.columns]
         if missing:
             raise ValueError(f"Candle frame is missing columns {missing}")
+        idx = self.frame.index
+        if not isinstance(idx, pd.DatetimeIndex) or idx.tz is None or str(idx.tz) != "UTC":
+            raise ValueError("Candle frame index must be a UTC DatetimeIndex (ENG-20)")
+        if not (idx.is_monotonic_increasing and idx.is_unique):
+            raise ValueError("Candle open times must be strictly increasing (ENG-24)")
+        if self.quality.timeframe is not self.timeframe or self.quality.symbol != self.symbol:
+            raise ValueError(
+                f"Quality result of {self.quality.symbol} {self.quality.timeframe.value} does "
+                f"not describe {self.symbol} {self.timeframe.value}"
+            )
+        if not self.quality.is_usable:
+            raise ValueError(
+                f"Candles with quality {self.quality.status.value} must not be served "
+                "(fail closed, SWING-020)"
+            )
         if len(self.frame):
             last_close = self.frame.index[-1] + self.timeframe.duration
             if last_close > self.as_of:

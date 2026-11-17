@@ -23,7 +23,7 @@ phân tích (không Swing/Dow/Trendline/Signal).
 | `adapters.py` | Interface `MarketDataSource`; `MT5MarketDataSource` (read-only); `ReplayMarketDataSource` (phát lại dữ liệu lịch sử) |
 | `service.py` | `MarketDataService` – interface duy nhất cho các engine sau |
 | `settings.py` | `MarketDataSettings` (đọc và kiểm tra config) |
-| `manifest.py` | `AnalysisManifest` – mốc khởi tạo cố định (DOW-20, SWING-015), chỉ mô hình + lưu/đọc |
+| `manifest.py` | `AnalysisManifest` – mốc khởi tạo cố định (DOW-20, SWING-015), chỉ mô hình + lưu/đọc; `new_manifest` mặc định warm-up `DEFAULT_WARMUP_BARS = 250` |
 
 Tái sử dụng (ENG-02): `data/mt5_client.py` (`MT5Client`, `BrokerClock`), `data/quality.py`
 (`GapRules`, `bar_duration`), `data/collect.py` + `data/storage.py` (cập nhật incremental, merge
@@ -37,7 +37,8 @@ không mất nến, ghi atomic). Không thêm dependency mới, không thêm dat
 3. Giờ server của broker (bắt buộc, ENG-20): `data.broker_timezone` /
    `data.broker_time_offset_hours` trong `configs/base.yaml`. Giá trị `null` → từ chối chạy.
    Xác minh bằng `python scripts/01_collect_data.py --check-only`. Hiện tại: `Europe/Athens`, offset 0
-   (MetaQuotes-Demo, xác minh 2026-11-13).
+   (MetaQuotes-Demo, xác minh 2026-11-13; xác minh lại trên terminal thật 2026-11-17: UTC+2 trong
+   tháng 11, H1 gom theo khối 4h giờ server trùng 100% với H4 của broker).
 4. Symbol: `configs/market_data.yaml` → `symbol` (`null` = dùng `data.symbol` của `base.yaml`), hoặc
    tham số `--symbol`. Broker có thể dùng `XAUUSDm`, `XAUUSD.a`, `GOLD`…: nếu tên không tồn tại,
    hệ thống liệt kê tên gần giống nhưng **không bao giờ tự chọn**. Symbol ẩn được tự thêm vào Market Watch.
@@ -81,7 +82,9 @@ with MarketDataService(source, settings) as md:
 - Dữ liệu không đạt kiểm tra → `MarketDataQualityError` (mang `result` với danh sách mã lỗi).
   Dữ liệu lỗi **không bao giờ** được trả về như dữ liệu hợp lệ.
 - `CandleSeries.frame` là `DataFrame` chuẩn của dự án (index `time` UTC = giờ mở nến; cột
-  `open, high, low, close, tick_volume, spread, real_volume`). `Candle` là một dòng, có
+  `open, high, low, close, tick_volume, spread, real_volume`). Hợp đồng được kiểm tra ngay khi tạo
+  (Prompt #04): index UTC, tăng dần, không trùng, nến cuối đã đóng tại `as_of`, `quality` dùng được
+  (`OK`/`WARNING`) và đúng symbol/timeframe – vi phạm → `ValueError`, kể cả khi engine sau tự dựng series. `Candle` là một dòng, có
   `open_time` (= `timestamp_utc`), `close_time`, `spread_points`, `is_closed`, khóa `(symbol, timeframe, open_time)`.
 - Thời điểm đánh giá `now` có thể truyền vào mọi hàm (mặc định: đồng hồ UTC). Replay lịch sử dùng
   `ReplayMarketDataSource(symbol, frames, now=T)` với cùng service → cùng `T` cho cùng dữ liệu.
@@ -90,6 +93,10 @@ with MarketDataService(source, settings) as md:
 `data/raw/<symbol>_<tf>.{parquet,csv,meta.json}` theo kiểu incremental qua `data/collect.py`
 (tải lại một đoạn chồng lấn, merge không làm mất nến đã có, ghi atomic) và lưu spec symbol vào
 `data/raw/<symbol>_<tf>.symbol.json`. Spec khác spec đã lưu → từ chối (không trộn dữ liệu khác lưới giá).
+Mất kết nối giữa chừng → thử lại trong giới hạn `connection.max_attempts` (kết nối lại giữa các lần);
+mỗi lần thử đọc lại file đã lưu và chỉ ghi khi toàn bộ phần tải mới đã qua kiểm tra, nên không mất,
+không trùng nến; hết số lần thử → `MarketDataUnavailableError`, file dữ liệu, metadata, spec và manifest
+giữ nguyên. Lỗi dữ liệu (OHLC sai, metadata khác broker) **không** được thử lại.
 
 ## 4. Quy tắc nến đã đóng và timestamp
 
@@ -100,7 +107,10 @@ with MarketDataService(source, settings) as md:
 - Lưới nến kiểm tra theo **giờ server**: H4 mở lúc 00/04/08/12/16/20 giờ server = 22:00Z/02:00Z…
   (mùa đông, UTC+2) hoặc 21:00Z/01:00Z… (mùa hè, UTC+3). Nến H4 chỉ đóng tại ranh giới của chính nó;
   một nến H1 mới **không** chứng minh nến H4 đã đóng.
-- Nến thứ Sáu kết thúc giao dịch sớm vẫn dùng giờ đóng danh nghĩa → chỉ trễ, không bao giờ nhìn trước.
+- Nến thứ Sáu kết thúc giao dịch sớm vẫn dùng giờ đóng danh nghĩa → chỉ trễ, không bao giờ nhìn trước
+  (ví dụ thật 2026-07-03: nến H1 cuối 20:00 giờ server chỉ dùng được từ 18:00Z; nến H4 20:00 giờ server
+  từ 21:00Z). Tuần DST Mỹ/EU lệch nhau: giờ server của nến H1 dịch 1 giờ (00..22 thay vì 01..22), H4 vẫn
+  ở 00/04/…/20 giờ server – có test riêng (`tests/test_market_data_boundaries.py`).
 - Đồng bộ H1/H4: tại thời điểm đánh giá `T` (thường là giờ đóng của một nến H1), chỉ nến H4 có
   `close_time <= T` được thấy (`synchronize`, `latest_closed_h4_for_h1`). Test cắt dữ liệu xác nhận:
   dữ liệu thấy tại `T` giống hệt nhau dù có hay không có nến sau `T` (ENG-31).
@@ -131,7 +141,12 @@ with MarketDataService(source, settings) as md:
 - **Dữ liệu cũ** (chỉ với yêu cầu "latest"): số giờ thị trường mở theo lịch broker mà các nến *đáng lẽ
   đã đóng* bị thiếu (từ giờ đóng của nến cuối tới giờ mở nến đang hình thành) lớn hơn
   `quality.max_unexpected_gap_hours` (3 h) → `STALE`, fail closed. Diễn giải này là PROPOSED (D-012).
-  Ngày lễ không có trong lịch broker nên cũng cho `STALE` (an toàn).
+  Ngày lễ không có trong lịch broker nên cũng cho `STALE` (an toàn; ví dụ Good Friday 2026-04-03).
+  Thứ Sáu đóng sớm ≤ 3 giờ mở trước giờ đóng thường (các trường hợp thật 2025–2026) không gây `STALE`;
+  sớm hơn → `STALE` tới khi thị trường mở lại.
+- **Lịch sử chưa đồng bộ khi terminal vừa khởi động** (quan sát thật 2026-11-17, Q-097): lần đọc đầu có thể
+  trả H1 cũ (bị `STALE` chặn) hoặc H4 thủng giữa chuỗi (chỉ `WARNING`, ATR sai). Trước khi có quyết định
+  Q-097, engine sau nên coi `series.quality.has("long_unclassified_gap")` trong dữ liệu live là cần đọc lại.
 
 ## 6. ATR
 
@@ -159,7 +174,20 @@ with MarketDataService(source, settings) as md:
 - `SymbolSpecification`: `digits`, `point`, `trade_tick_size` (> 0, `point` có thể khác `tick_size`),
   `price_source` từ `chart_mode` (bid/last – DOW-18), `spec_hash`.
 
-## 8. Chạy thử
+## 8. Interface cho Context 03 (Swing)
+
+Tất cả export từ `gold_forecast.market_data`:
+
+| Cần | Dùng |
+|---|---|
+| Nến đã đóng, UTC, đã kiểm tra | `MarketDataService.get_latest_closed_candles` / `get_historical_candles` / `get_multi_timeframe_view` → `CandleSeries` |
+| Replay không look-ahead | `ReplayMarketDataSource(symbol, frames, now=T)` + `set_now(T)`; `latest_closed_h4_for_h1` cho H4 tại mỗi giờ đóng H1 |
+| ATR SWING-016 | `calculate_atr(series, 14)` → `AtrResult` (`values`, `value_at`, `first_valid_time`, `parity_status`) |
+| ATR dùng được (SWING-020) | `is_usable_atr(value)` – NaN, ≤ 0 → không |
+| `tick_size` (SWING-009/019) | `get_symbol_info().trade_tick_size` (MT5 thật: 0.01), `point`, `digits`, `price_source` |
+| Mốc khởi tạo (DOW-20, SWING-015/022) | `new_manifest(...)` (warm-up mặc định 250), `save_manifest` (không ghi đè), `load_manifest`, `data_snapshot_id`, `AnalysisManifest.live_alerts_allowed` |
+
+## 9. Chạy thử
 
 ```powershell
 python scripts/10_market_data.py                  # spec, nến đóng mới nhất H1/H4, ATR, quote (không ghi file)
@@ -172,7 +200,7 @@ pytest --run-mt5 tests/integration                # opt-in: cần terminal MT5 �
 Unit test dùng `tests/fakes.py::FakeMT5` (giờ server, tick, `copy_rates_from_pos`, mất kết nối IPC) và
 `ReplayMarketDataSource`; không cần tài khoản broker hay Internet.
 
-## 9. Giới hạn của dữ liệu MT5
+## 10. Giới hạn của dữ liệu MT5
 
 - Lịch sử bị giới hạn bởi broker và "Max. bars in chart" của terminal; chia nhỏ yêu cầu không vượt qua giới hạn này.
 - Bar và tick time là giờ server; phải cấu hình đúng `broker_timezone` (sai → `off_grid` / lệch giờ).
@@ -181,4 +209,6 @@ Unit test dùng `tests/fakes.py::FakeMT5` (giờ server, tick, `copy_rates_from_
 - Không có lịch ngày lễ của broker: gap ngày lễ là `unclassified` (cảnh báo trong lịch sử, `STALE` khi live).
 - Nến thứ Sáu đóng sớm hơn giờ danh nghĩa (chỉ gây trễ).
 - Các lệnh đọc của gói MetaTrader5 là đồng bộ; không có timeout theo lệnh.
-- Chưa chạy với terminal thật trong Context 02 (test `mt5_live` chưa chạy → UNVERIFIED).
+- Đã chạy với terminal thật (MetaQuotes-Demo, 2026-11-17): `pytest --run-mt5` 6/6, `--sync` H1 + H4 PASS.
+  Chỉ một broker được kiểm tra; parity ATR với `iATR` vẫn UNVERIFIED (SWING-017).
+- Ngay sau khi terminal khởi động, lịch sử có thể chưa đồng bộ (Q-097).

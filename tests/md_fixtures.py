@@ -2,7 +2,7 @@
 
 Broker model used throughout (same as the real MetaQuotes-Demo configuration in
 ``configs/base.yaml``): server clock ``Europe/Athens`` (UTC+2 in winter, UTC+3 in
-summer); schedule since April 2026: daily break 16:00-18:00 New York (= server 23:00 and
+summer); schedule since 2026-03-30: daily break 16:00-18:00 New York (= server 23:00 and
 00:00 hours), week closes Friday 16:00 New York (server 23:00), reopens Sunday 18:00 New
 York (server Monday 01:00). So a trading weekday has H1 bars at server hours 01..22 and
 H4 bars at server 00/04/08/12/16/20. The schedule is written by hand here, not derived

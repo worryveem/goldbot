@@ -151,3 +151,31 @@ def test_series_rejects_unclosed_bars() -> None:
                 max_unexpected_gap_hours=3,
             ),
         )
+
+
+def test_series_contract_for_context_03() -> None:
+    """A CandleSeries is always UTC, strictly increasing and backed by a usable result."""
+    frame = candles_from_server(h1_server_times(days=1))
+    as_of = frame.index[-1] + pd.Timedelta(hours=1)
+    good = series(frame, Timeframe.H1, as_of)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        CandleSeries("XAUUSD", Timeframe.H1, frame.iloc[::-1], as_of, good.quality)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        CandleSeries("XAUUSD", Timeframe.H1, pd.concat([frame, frame.tail(1)]), as_of, good.quality)
+    with pytest.raises(ValueError, match="UTC"):
+        CandleSeries("XAUUSD", Timeframe.H1, frame.tz_convert("Europe/Athens"), as_of, good.quality)
+    with pytest.raises(ValueError, match="does not describe"):
+        CandleSeries("XAUUSD", Timeframe.H4, frame.iloc[:0], as_of, good.quality)
+    with pytest.raises(ValueError, match="does not describe"):
+        CandleSeries("XAUUSDm", Timeframe.H1, frame, as_of, good.quality)
+    invalid = validate_candles(
+        frame.iloc[:0].tz_localize(None),
+        symbol="XAUUSD",
+        timeframe="H1",
+        clock=CLOCK,
+        rules=RULES,
+        max_unexpected_gap_hours=3,
+    )
+    assert invalid.status is DataStatus.INVALID
+    with pytest.raises(ValueError, match="must not be served"):
+        CandleSeries("XAUUSD", Timeframe.H1, frame, as_of, invalid)
