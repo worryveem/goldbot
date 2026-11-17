@@ -1,6 +1,6 @@
 # RULE TRACEABILITY – Gold Trading Signal Bot
 
-- Cập nhật: **2026-11-17** (Prompt #01; Swing hiện thực ở Prompt #05 – mục 1.2b, 4.3). Bộ luật: [STRATEGY_RULES.md](STRATEGY_RULES.md) V1.
+- Cập nhật: **2026-11-17** (Prompt #01; Swing hiện thực ở Prompt #05 – mục 1.2b, 4.3; Dow hiện thực ở Prompt #07, review ở Prompt #08 – mục 1.3, 1.9, 4.6, 4.7). Bộ luật: [STRATEGY_RULES.md](STRATEGY_RULES.md) V1.
 - Mục đích: liên kết mỗi quy tắc với nguồn quyết định, module chịu trách nhiệm, file triển khai, test và trạng thái tuân thủ. Agent cập nhật file này **mỗi khi** hiện thực hoặc kiểm thử một rule (ENG-16, ENG-61).
 - File này **không** định nghĩa luật. Nội dung rule ở đây là tóm tắt; văn bản chính thức nằm trong STRATEGY_RULES / ENGINEERING_RULES.
 
@@ -130,7 +130,7 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 | SWING-010 | Nến cập nhật cực trị không xác nhận; BOOTSTRAP hai phía → hoãn | Z `test_swing_021_swing_010_both_sides_on_one_bar_are_deferred`, Z `test_swing_018_no_confirmation_on_the_bar_that_moves_the_extreme`, R invariants (≥ 2 nến giữa hai xác nhận) | VERIFIED (diễn giải SEEK: D-013 #2) |
 | SWING-011 | Chỉ nến thực, không nến giả | Q `test_q097_h4_hole_is_warning_data_that_live_mode_refuses` (`bars_processed`), Q weekend/DST | VERIFIED |
 | SWING-012 | `pivot_time`, `confirmed_time` (= đóng nến xác nhận), `confirmed_pivots(as_of)` | E `test_swing_012_pivots_available_only_from_confirmed_time`, R invariants | VERIFIED (tầng Swing; Dow/Entry dùng đúng: Context 04/06) |
-| SWING-013 | Trường `level` trên mọi pivot | – (thực thi ở Dow) | PARTIAL EVIDENCE – Context 04 |
+| SWING-013 | Trường `level` trên mọi pivot; Dow chỉ đọc `structural.confirmed(as_of)`, từ chối pivot không STRUCTURAL | Dow C `test_swing_013_minor_pivots_are_never_labeled_or_used`, F `test_swing_013_breaking_a_minor_low_is_not_a_protected_break`, E `test_pivots_breaking_the_swing_contract_block` | VERIFIED (Prompt #07; Entry dùng MINOR – Context 06) |
 | SWING-014 | Cùng code cho batch / replay / live | R batch = từng nến = từng khối có restart JSON; kiểm chứng 3 000 nến thật H1/H4 | VERIFIED |
 | SWING-015 | `provision_swing_manifest` (≥ warm-up nến, không ghi đè), warm-up mặc định 250 cấu hình được, snapshot restore | E `test_swing_015_default_warmup_is_250_and_counts_real_bars_after_anchor`, E `test_provisioning_needs_warmup_bars_and_a_real_bar_anchor`, R `test_swing_015_chunked_replay_with_json_restarts_equals_batch` | VERIFIED (tầng Swing; điều phối restart – runtime Context 08) |
 | SWING-016 | `calculate_atr` trên nến từ mốc; engine không tự tính ATR | E `test_hand_case_atr_matches_swing_016_by_hand`, E `test_swing_016_atr_at_pivot_is_market_data_atr_of_the_pivot_bar` | VERIFIED (công thức) |
@@ -141,19 +141,21 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 | SWING-021 | `_bootstrap` (run_high/run_low, không mặc định phía) | Z `test_swing_021_*` (4 test), E hand case | VERIFIED |
 | SWING-022 | Xử lý đầy đủ từ mốc, `in_warmup`, `WARMING_UP` | E `test_swing_022_warmup_pivots_kept_but_not_signal_eligible`, E `test_swing_015_default_warmup_*` | PARTIAL EVIDENCE – điều kiện H1 + H4 cùng qua warm-up thuộc Signal (Context 08) |
 | SWING-023 | Không reset/không nến giả; prevClose nến thực; lịch sử chấp nhận + `gaps`; cờ `crosses_long_unclassified_gap`; `LIVE` chặn gap mới chưa xác minh | Q `test_swing_023_*` (2), Q `test_q097_*`, Q `test_holiday_*`, Q `test_friday_early_close_*`, Q `test_live_accepts_gaps_already_verified_in_the_snapshot` | PARTIAL EVIDENCE – hủy ứng viên `data_gap` (Context 06), mở lại live (Context 08, Q-097); diễn giải D-013 #7 |
-| DOW-20 | Manifest swing: mốc cố định, snapshot khối warm-up, không ghi đè, thiếu → BLOCKED | E `test_dow_20_missing_manifest_blocks`, E `test_changed_warmup_block_does_not_match_manifest_snapshot`, E `test_anchor_absent_from_data_blocks` | PARTIAL EVIDENCE – phần Dow (UNDETERMINED) thuộc Context 04 |
+| DOW-20 | Manifest swing: mốc cố định, snapshot khối warm-up, không ghi đè, thiếu → BLOCKED | E `test_dow_20_missing_manifest_blocks`, E `test_changed_warmup_block_does_not_match_manifest_snapshot`, E `test_anchor_absent_from_data_blocks` | PARTIAL EVIDENCE – phần Dow (UNDETERMINED) đã có ở Prompt #07 (mục 1.9); runtime Context 08 |
 | ENG-12/13, ARCH-001/004, ENG-55 | Swing không import MT5/service/adapters/Telegram/mạng/tầng sau; không ghi file khi chạy | S (4 test) | VERIFIED (tầng Swing) |
 
 ### 1.3. DOW – Dow Theory V1
 
+*Prompt #07 (2026-11-17):* code `src/gold_forecast/strategy/dow/`; test: C = `tests/test_dow_classifier.py`, F = `test_dow_fsm.py`, Rx = `test_dow_reaction.py`, T = `test_dow_temporal.py`, M = `test_dow_mtf.py`, E = `test_dow_engine.py`; *Prompt #08:* V = `test_dow_review.py`, P = `test_dow_pipeline.py`. Kết quả chạy: [TEST_REPORT.md](TEST_REPORT.md) mục Prompt #07. Diễn giải PROPOSED: D-014 / Q-101.
+
 | ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
-| DOW-01 | Dùng HH/HL/LH/LL | LOCKED | Prompt #00 | Dow | – | – | NOT IMPLEMENTED (cơ sở: DOW-11, SWING-013) |
-| DOW-02 | Protected HL; chỉ đóng cửa dưới mới vi phạm; râu không tính | LOCKED | Prompt #00 | Dow | – | – | NOT IMPLEMENTED (cơ sở: DOW-12, DOW-17) |
-| DOW-03 | Protected LH (đỉnh xác nhận dẫn tới LL mới); đóng cửa trên *có thể* xác nhận UP; râu không đủ | LOCKED | Prompt #00 | Dow | – | – | NOT IMPLEMENTED (cơ sở: DOW-13, DOW-14) |
-| DOW-04 | Secondary reaction 1/3–2/3 tham khảo, không bắt buộc tối thiểu; không đóng cửa phá Protected HL | LOCKED | Prompt #00 | Dow, Entry | – | – | NOT IMPLEMENTED (cơ sở: DOW-19, ENTRY-001) |
-| DOW-05 | Vi phạm Protected HL ≠ DOWN | LOCKED | Prompt #00 | Dow | – | – | NOT IMPLEMENTED (cơ sở: DOW-15, DOW-21 – trạng thái TRANSITION) |
-| DOW-06 | Không tự thêm ATR / số nến xác nhận / điều kiện đảo chiều | LOCKED | Prompt #00 | Dow | – | – | NOT IMPLEMENTED (cần review code + test config không có khóa lạ) |
+| DOW-01 | Dùng HH/HL/LH/LL | LOCKED | Prompt #00 | Dow | `strategy/dow/classifier.py` `label_pivot`; `fsm.decide_on_pivot` | C `test_dow_11_engine_labels_the_base_scenario_by_hand`, F `test_dow_21_pivot_decision_table` | VERIFIED |
+| DOW-02 | Protected HL; chỉ đóng cửa dưới mới vi phạm; râu không tính | LOCKED | Prompt #00 | Dow | `strategy/dow/classifier.py` `protection_violated`, `fsm.decide_on_close` | F `test_dow_02_wick_below_protected_hl_with_close_above_is_not_a_break`, F `test_dow_15_strict_close_below_protected_hl_enters_transition`, C `test_dow_02_wick_pierce_is_detected_but_is_not_a_violation`, V `test_scenario_02_wick_below_protected_hl_close_above`, V `test_scenario_03_close_below_protected_hl_is_transition_never_down` | VERIFIED |
+| DOW-03 | Protected LH (đỉnh xác nhận dẫn tới LL mới); đóng cửa trên *có thể* xác nhận UP; râu không đủ | LOCKED | Prompt #00 | Dow | `strategy/dow/fsm.py` (DOW-13, DOW-14) | F `test_dow_16_down_confirmed_on_the_mirrored_case`, F `test_dow_14_mirror_wick_equal_and_break_of_protected_lh`, F `test_dow_21_mirrored_transition_exits_are_symmetric` | VERIFIED ("có thể" = DOW-14: phá → TRANSITION, UP cần cặp mới) |
+| DOW-04 | Secondary reaction 1/3–2/3 tham khảo, không bắt buộc tối thiểu; không đóng cửa phá Protected HL | LOCKED | Prompt #00 | Dow, Entry | `strategy/dow/reaction.py` (`evaluate_reaction`, `classify_reaction`) | Rx `test_dow_04_19_bands_up`, Rx `test_dow_19_deep_reaction_without_close_break_keeps_up`, Rx `test_dow_04_close_break_enters_transition_whatever_the_reaction_label` | PARTIAL EVIDENCE – mô tả + quy tắc Close đã có; nhận diện secondary reaction ngoài mô tả còn mở (Q-028), vùng Entry – Context 06; diễn giải D-014 #9 (Q-101 d) |
+| DOW-05 | Vi phạm Protected HL ≠ DOWN | LOCKED | Prompt #00 | Dow | `strategy/dow/fsm.py` `_on_close` → TRANSITION | F `test_dow_05_a_confirmed_trend_never_flips_to_the_opposite_on_a_pivot`, F `test_dow_15_21_transition_to_down_needs_post_break_lh_then_ll` | VERIFIED |
+| DOW-06 | Không tự thêm ATR / số nến xác nhận / điều kiện đảo chiều | LOCKED | Prompt #00 | Dow | `strategy/dow/settings.py` (giá trị LOCKED kiểm tra khi load, `break_buffer_atr = 0`); quyết định chỉ trong `decide_on_pivot` / `decide_on_close` | E `test_dow_06_locked_values_are_verified_not_tuned`, Rx `test_dow_19_reaction_depth_never_changes_the_state`, C `test_dow_17_no_atr_buffer_a_sub_tick_difference_still_counts` | VERIFIED |
 | DOW-07 | Chọn/cập nhật Protected HL; "LH không nhỏ" | SUPERSEDED by DOW-12, DOW-13 | Q-020, Q-021, DEC-PACK | Dow | – | – | N/A |
 | DOW-08 | Xác nhận DOWN; trạng thái sau vi phạm | SUPERSEDED by DOW-15, DOW-21 | Q-022, DEC-PACK | Dow | – | – | N/A |
 | DOW-09 | Trạng thái khởi đầu; đóng cửa bằng mốc; đủ một mình? | SUPERSEDED by DOW-14, DOW-16, DOW-17 | Q-023…Q-025, DEC-PACK | Dow | – | – | N/A |
@@ -220,28 +222,28 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 
 ### 1.9. V1.1 – DOW-11…22 (DEC-PACK)
 
-Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
+*Prompt #07 (2026-11-17):* code `src/gold_forecast/strategy/dow/` – xem chú thích viết tắt test ở mục 1.3. Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
 
-| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test dự kiến | Tuân thủ |
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
-| DOW-11 | So nhãn với pivot Structural cùng loại liền trước; equal → EH/EL | LOCKED | DEC-PACK | Dow | – | `test_dow_11_labels_vs_previous_same_type_structural` | NOT IMPLEMENTED |
-| DOW-12 | Protected HL = HL Structural ngay trước HH xác nhận gần nhất; cập nhật sau HH | LOCKED | DEC-PACK | Dow | – | `test_dow_12_protected_hl_promoted_after_hh_confirmation` | NOT IMPLEMENTED |
-| DOW-13 | Protected LH = LH Structural ngay trước LL xác nhận gần nhất; cập nhật sau LL | LOCKED | DEC-PACK | Dow | – | `test_dow_13_protected_lh_promoted_after_ll_confirmation` | NOT IMPLEMENTED |
-| DOW-14 | Close > PLH (strict) → TRANSITION; UP sau HH+HL mới; râu không đủ | LOCKED | DEC-PACK | Dow | – | `test_dow_14_close_above_plh_enters_transition_not_up` | NOT IMPLEMENTED |
-| DOW-15 | Close < PHL (strict) → TRANSITION; DOWN sau LL+LH mới | LOCKED | DEC-PACK | Dow | – | `test_dow_15_close_below_phl_enters_transition_not_down` | NOT IMPLEMENTED |
-| DOW-16 | Khởi đầu UNDETERMINED tới khi có cặp + mốc Protected; không tín hiệu | LOCKED | DEC-PACK | Dow | – | `test_dow_16_initial_state_undetermined` | NOT IMPLEMENTED |
-| DOW-17 | Bằng đúng mốc không phải phá; so strict theo độ chính xác chuẩn hóa | LOCKED | DEC-PACK | Dow | – | `test_dow_17_close_equal_to_protected_is_not_break` | NOT IMPLEMENTED |
-| DOW-18 | Cấu trúc dùng Close nến broker; BUY Ask / SELL Bid | LOCKED | DEC-PACK | Dow, Risk, Backtest | – | `test_dow_18_structure_uses_candle_close` | NOT IMPLEMENTED |
-| DOW-19 | 1/3–2/3 chỉ tham khảo, không là điều kiện hiệu lực xu hướng | LOCKED | DEC-PACK | Dow | – | `test_dow_19_shallow_pullback_keeps_trend` | NOT IMPLEMENTED |
-| DOW-20 | Lưu `analysis_start_utc` + metadata; không reseed; thiếu → UNDETERMINED | LOCKED | DEC-PACK | Dow, Runtime, Backtest | `market_data/manifest.py` (mô hình, lưu/đọc, không ghi đè) | `test_market_data_config.py::test_manifest_roundtrip_and_no_silent_reseed`, `test_manifest_default_warmup_is_250_real_bars`, `test_market_data_sync.py::test_sync_that_never_recovers_writes_nothing_and_is_bounded` (manifest không bị chạm) | PARTIAL EVIDENCE – chọn mốc + replay/UNDETERMINED thuộc Context 03/04 |
-| DOW-21 | FSM UNDETERMINED/UP/DOWN/TRANSITION; xử lý theo thời điểm xác nhận | LOCKED | DEC-PACK | Dow | – | `test_dow_21_events_ordered_by_confirmation_time` | NOT IMPLEMENTED |
-| DOW-22 | Chỉ Dow quyết định hướng; trendline không đổi trạng thái Dow | LOCKED | DEC-PACK | Dow, Trendline | – | `test_dow_22_trendline_break_does_not_change_state` | NOT IMPLEMENTED |
+| DOW-11 | So nhãn với pivot Structural cùng loại liền trước; equal → EH/EL | LOCKED | DEC-PACK | Dow | `strategy/dow/classifier.py` `label_pivot` (qua `compare_pivots` của Swing) | C `test_dow_11_hh_hl_lh_ll_against_previous_same_kind_pivot`, C `test_dow_11_equal_pivots_are_eh_el_never_hh_or_ll`, C `test_dow_11_equal_uses_atr_of_the_newer_pivot_and_symbol_tick_size`, C `test_dow_11_float_noise_at_the_equal_boundary_does_not_create_hh`, C `test_dow_11_equal_highs_do_not_confirm_up`, C `test_dow_11_equal_lows_do_not_confirm_down`, V `test_scenario_06_equal_high_tolerance_depends_on_the_symbol_tick`, V `test_scenario_06_absolutely_equal_lows_are_el` | VERIFIED |
+| DOW-12 | Protected HL = HL Structural ngay trước HH xác nhận gần nhất; cập nhật sau HH | LOCKED | DEC-PACK | Dow | `strategy/dow/fsm.py` `decide_on_pivot`, `DowMachine._designate` | F `test_dow_12_hl_without_new_hh_does_not_replace_protected_hl`, F `test_dow_12_hl_leading_to_new_hh_is_promoted_and_old_one_superseded`, F `test_dow_12_hh_without_directly_preceding_hl_retains_protection`, T `test_swing_012_no_pivot_is_used_before_its_confirmation`, V `test_scenario_01_uptrend_continuation_hl1_hh1_hl2_hh2`, V `test_scenario_07_successive_updates_each_with_evidence_never_the_newest_low` | VERIFIED (văn bản); ca HH không có HL ngay trước: giữ mốc – PROPOSED D-014 #3, Q-101 b |
+| DOW-13 | Protected LH = LH Structural ngay trước LL xác nhận gần nhất; cập nhật sau LL | LOCKED | DEC-PACK | Dow | `strategy/dow/fsm.py` (đối xứng DOW-12) | F `test_dow_16_down_confirmed_on_the_mirrored_case` (cập nhật 103 → 101), F `test_dow_15_21_transition_to_down_needs_post_break_lh_then_ll`, F `test_dow_21_lh_confirmed_before_the_break_does_not_count`, V `test_scenario_04_protected_lh_mirror_lh1_ll1_lh2_ll2` | VERIFIED |
+| DOW-14 | Close > PLH (strict) → TRANSITION; UP sau HH+HL mới; râu không đủ | LOCKED | DEC-PACK | Dow | `strategy/dow/fsm.py` `decide_on_close`, `decide_on_pivot` | F `test_dow_14_mirror_wick_equal_and_break_of_protected_lh`, F `test_dow_21_mirrored_transition_exits_are_symmetric`, F `test_dow_02_14_15_17_close_decision` | VERIFIED |
+| DOW-15 | Close < PHL (strict) → TRANSITION; DOWN sau LL+LH mới | LOCKED | DEC-PACK | Dow | `strategy/dow/fsm.py` | F `test_dow_15_strict_close_below_protected_hl_enters_transition`, F `test_dow_15_21_transition_to_down_needs_post_break_lh_then_ll` | VERIFIED |
+| DOW-16 | Khởi đầu UNDETERMINED tới khi có cặp + mốc Protected; không tín hiệu | LOCKED | DEC-PACK | Dow | `strategy/dow/fsm.py` `decide_on_pivot`; `MarketStructure.direction_available` | F `test_dow_16_initial_state_is_undetermined_until_pair_and_protected`, F `test_dow_16_up_confirmed_on_the_hh_bar_with_protected_hl`, F `test_dow_16_down_confirmed_on_the_mirrored_case` | VERIFIED (tầng Dow; chặn tín hiệu thực thi ở Context 06/08) |
+| DOW-17 | Bằng đúng mốc không phải phá; so strict theo độ chính xác chuẩn hóa | LOCKED | DEC-PACK | Dow | `strategy/dow/classifier.py` `close_relation` (`normalized_difference`, không đệm) | C `test_dow_17_strict_close_one_tick_matters_equality_does_not_break`, C `test_dow_17_float_noise_equal_close_is_not_a_break`, F `test_dow_17_close_equal_to_protected_hl_is_not_a_break`, V `test_scenario_06_equality_and_tick_sizes` (tick 0.01/0.1/0.25, symbol khác) | VERIFIED |
+| DOW-18 | Cấu trúc dùng Close nến broker; BUY Ask / SELL Bid | LOCKED | DEC-PACK | Dow, Risk, Backtest | `strategy/dow/engine.py` (Close của `CandleSeries`) | E `test_dow_18_structure_uses_the_broker_candle_close` | PARTIAL EVIDENCE – phần cấu trúc VERIFIED; Ask/Bid thuộc Entry/Risk (Context 06/07) |
+| DOW-19 | 1/3–2/3 chỉ tham khảo, không là điều kiện hiệu lực xu hướng | LOCKED | DEC-PACK | Dow | `strategy/dow/reaction.py` (không được `fsm` đọc) | Rx `test_dow_19_reaction_depth_never_changes_the_state`, Rx `test_dow_19_deep_reaction_without_close_break_keeps_up`, V `test_dow_19_state_machine_never_reads_the_secondary_reaction` | VERIFIED |
+| DOW-20 | Lưu `analysis_start_utc` + metadata; không reseed; thiếu → UNDETERMINED | LOCKED | DEC-PACK | Dow, Runtime, Backtest | `market_data/manifest.py`; Swing `provision_swing_manifest`; `strategy/dow/engine.py` (Swing BLOCKED → Dow BLOCKED + UNDETERMINED), `snapshot.py` | E `test_dow_20_missing_manifest_blocks_with_undetermined`, T `test_restart_from_json_checkpoints_equals_batch`, T `test_changed_history_blocks_the_resume`, (Market Data/Swing: xem 1.2b), V `test_r2_*` (snapshot tự mâu thuẫn → BLOCKED), P `test_inconsistent_manifest_blocks` | PARTIAL EVIDENCE – điều phối restart/backtest dùng chung mốc thuộc runtime (Context 08/10) |
+| DOW-21 | FSM UNDETERMINED/UP/DOWN/TRANSITION; xử lý theo thời điểm xác nhận | LOCKED | DEC-PACK | Dow | `strategy/dow/fsm.py` (`DowMachine.process_bar`), `engine.py` | F `test_dow_21_pivot_decision_table`, F `test_dow_21_transition_to_up_and_no_auto_restore_without_the_pair`, F `test_dow_21_lh_confirmed_before_the_break_does_not_count`, T `test_dow_21_events_are_in_availability_order`, T `test_fixture_exercises_every_transition_kind`, V `test_hard_1_2_*`, `test_hard_4_*`, `test_hard_5_*`, `test_hard_6_8_*`, `test_hard_7_*`, `test_hard_9_*`, `test_hard_10_*` (trạng thái từng nến), P `test_end_to_end_offline_timeline_matches_closes_and_confirmations` | VERIFIED (FSM tầng Dow); thứ tự cùng nến PROPOSED (D-014 #2, Q-101 a); "no countertrend alerts" thực thi ở Context 06/08 |
+| DOW-22 | Chỉ Dow quyết định hướng; trendline không đổi trạng thái Dow | LOCKED | DEC-PACK | Dow, Trendline | `strategy/dow/engine.py` (không có đầu vào trendline) | F `test_dow_22_engine_has_no_trendline_input`, E `test_dow_imports_no_mt5_network_or_later_layers` | VERIFIED (tầng Dow); phía Trendline – Context 05 |
 
 ### 1.10. V1.1 – TREND-001…006 (DEC-PACK)
 
-Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
+*Prompt #07 (2026-11-17):* code `src/gold_forecast/strategy/dow/` – xem chú thích viết tắt test ở mục 1.3. Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
 
-| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test dự kiến | Tuân thủ |
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
 | TREND-001 | Dựng L1→H1→L2 (L2>L1, nến đóng phá H1) / đối xứng; neo Structural | LOCKED | DEC-PACK | Trendline | – | `test_trend_001_bull_line_requires_close_break_of_h1` | NOT IMPLEMENTED (làm rõ: TREND-007) |
 | TREND-002 | Chạm = râu/giá live vào dải dung sai, nến đóng đúng phía; phá = nến đóng vượt epsilon | LOCKED | DEC-PACK | Trendline | – | `test_trend_002_wick_breach_is_not_break` | NOT IMPLEMENTED |
@@ -253,9 +255,9 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 
 ### 1.11. V1.1 – ENTRY-001…008 (DEC-PACK)
 
-Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
+*Prompt #07 (2026-11-17):* code `src/gold_forecast/strategy/dow/` – xem chú thích viết tắt test ở mục 1.3. Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
 
-| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test dự kiến | Tuân thủ |
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
 | ENTRY-001 | Hành lang 1/3–2/3 của impulse Structural gần nhất + 3 vùng con 1/3, 1/2, 2/3 | LOCKED | DEC-PACK | Entry | – | `test_entry_001_correction_subzones_centered` | NOT IMPLEMENTED |
 | ENTRY-002 | Nguồn thứ ba: retest HL/LH Structural đã xác nhận | LOCKED | DEC-PACK | Entry | – | `test_entry_002_hl_retest_source` | NOT IMPLEMENTED |
@@ -268,9 +270,9 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 
 ### 1.12. V1.1 – RISK-001…010 (DEC-PACK)
 
-Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
+*Prompt #07 (2026-11-17):* code `src/gold_forecast/strategy/dow/` – xem chú thích viết tắt test ở mục 1.3. Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
 
-| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test dự kiến | Tuân thủ |
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
 | RISK-001 | SL dưới HL Structural gần nhất dưới `entry_low` (dự phòng Protected HL; không có → loại) + buffer | LOCKED | DEC-PACK | Risk | – | `test_risk_001_sl_under_nearest_structural_hl` | NOT IMPLEMENTED (cơ sở: RISK-013; live alert cần parity – SWING-017) |
 | RISK-002 | SELL đối xứng, khác phía giá | LOCKED | DEC-PACK | Risk | – | `test_risk_002_sell_symmetric` | NOT IMPLEMENTED |
@@ -288,9 +290,9 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 
 ### 1.13. V1.1 – TG-08, TG-09 (DEC-PACK)
 
-Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
+*Prompt #07 (2026-11-17):* code `src/gold_forecast/strategy/dow/` – xem chú thích viết tắt test ở mục 1.3. Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
 
-| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test dự kiến | Tuân thủ |
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
 | TG-08 | Chỉ H1 phát cảnh báo; H4 là bộ lọc hướng | LOCKED | DEC-PACK | Signal | – | `test_tg_08_only_h1_emits_alerts` | NOT IMPLEMENTED |
 | TG-09 | Một cảnh báo cho mỗi setup identity ổn định; storage có thể lưu status/source/timeframe | LOCKED | DEC-PACK | Signal, Store | – | `test_tg_09_one_alert_per_setup_identity` | BLOCKED (Q-004, Q-071 một phần) |
@@ -385,3 +387,15 @@ Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository
 - Rule mới LOCKED: LEV-001…LEV-004, TG-10 (mục 1.14) – đều `NOT IMPLEMENTED`; triển khai ở Context 07 (hàm), 08 (Signal), 09 (Telegram). Câu hỏi mở: Q-099, Q-100.
 - Không rule nào của Swing (mục 1.2b) đổi trạng thái; không sửa code.
 
+### 4.6. Cập nhật 2026-11-17 – Context 04, Prompt #07 (Dow Structure Engine)
+
+- **VERIFIED** (code + test mang rule ID + pass – mục 1.3, 1.9): DOW-01, DOW-02, DOW-03, DOW-05, DOW-06, DOW-11, DOW-12 (văn bản), DOW-13, DOW-14, DOW-15, DOW-16 (tầng Dow), DOW-17, DOW-19, DOW-21 (FSM tầng Dow), DOW-22 (tầng Dow); SWING-013 (mục 1.2b).
+- **PARTIAL EVIDENCE**: DOW-04 (Q-028 mở một phần, vùng Entry – Context 06), DOW-18 (Ask/Bid – Context 06/07), DOW-20 (điều phối runtime – Context 08/10).
+- **Diễn giải PROPOSED chờ xác nhận**: D-014 / Q-101 (a thứ tự cùng nến, b giữ mốc khi HH/LL không có HL/LH ngay trước, c phạm vi post-break, d secondary reaction mô tả, e kiểm tra Close trên nến ATR tạm dừng). Không rule LOCKED nào bị sửa.
+- Bằng chứng thêm: no-look-ahead / no-repaint (cắt dữ liệu tại T = `structure_at(T)` trên 72 mốc, replay từng nến có checkpoint = batch, restart JSON, lịch sử/pivot đổi → BLOCKED); kiểm chứng tạm trên 3 000 nến thật H1/H4 `data/raw` (replay 400 nến cuối = batch, 0 sai khác). Live alert vẫn tắt (SWING-017 ATR PARITY UNVERIFIED).
+
+### 4.7. Cập nhật 2026-11-17 – Context 04, Prompt #08 (Review, kiểm thử & nghiệm thu Dow)
+
+- Kiểm toán 6 lớp (rule, phân loại, Protected, FSM, thời gian, tích hợp) trên toàn bộ `strategy/dow/`. **Không** phát hiện sai logic Dow so với rule LOCKED. **Lỗi kỹ thuật đã sửa** (test hồi quy fail trước khi sửa, `tests/test_dow_review.py`): R1 pivot Swing xác nhận sau nến cuối bị lọc bỏ im lặng → `swing_contract_violation`; R2 snapshot tự mâu thuẫn làm engine crash → `snapshot_inconsistent`; R3 JSON snapshot hỏng ném lỗi thô → `DowSnapshotError`. D-014 bổ sung #11.
+- Bằng chứng thêm: kịch bản Protected 01–07 và ca khó 1–10 với trạng thái **từng nến**; tick 0.1/0.25, symbol khác XAUUSD (GEN-02); prefix 100/200/300; pipeline ReplayMarketDataSource → MarketDataService → Swing → Dow (H1/H4) với replay từng nến = batch; cổng chất lượng dữ liệu (LIVE gap, manifest lệch, ATR tạm dừng, OHLC sai, thiếu dữ liệu, stale); kiểm chứng toàn bộ dữ liệu thật `data/raw` (TEST_REPORT).
+- Phân loại không đổi so với 4.6: VERIFIED như 4.6; PARTIAL: DOW-04 (Q-028), DOW-18 (Ask/Bid – 06/07), DOW-20 (runtime – 08/10). Diễn giải D-014 vẫn PROPOSED (Q-101). Live alert tắt (SWING-017).

@@ -116,6 +116,15 @@ class DowSnapshot:
             raise DowSnapshotError(
                 f"Unsupported Dow snapshot schema_version {data.get('schema_version')!r}"
             )
+        try:
+            return cls._from_dict(data)
+        except DowSnapshotError:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:  # malformed content (review R3)
+            raise DowSnapshotError(f"Malformed Dow snapshot: {exc!r}") from exc
+
+    @classmethod
+    def _from_dict(cls, data: dict[str, Any]) -> DowSnapshot:
         st = data["state"]
         try:
             state = FsmState(

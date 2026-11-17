@@ -83,6 +83,14 @@ Không chặn triển khai/kiểm thử offline. Cần chủ dự án xác nhậ
 | Q-028 | *(Prompt #01)* Secondary reaction được nhận diện thế nào và phân biệt với dao động nhỏ ra sao? Tỷ lệ hồi đo trên sóng nào (từ swing nào tới swing nào)? **→ ĐÓNG MỘT PHẦN 2026-11-17 (DOW-19, ENTRY-001 (sóng đo = impulse Structural gần nhất); nhận diện secondary reaction ngoài phạm vi này chưa định nghĩa; DEC-PACK)** | DOW-04 | 04 |
 | Q-029 | *(Prompt #01)* Trạng thái Dow phụ thuộc đường đi: kết quả tại `T` phụ thuộc điểm bắt đầu lịch sử. Có cố định một mốc bắt đầu phân tích (`analysis_origin`) dùng chung cho backtest và live không? Live phải nạp lại từ mốc đó, hay chấp nhận warm-up N nến (N là bao nhiêu)? **→ CLOSED 2026-11-17 (DOW-20; DEC-PACK)** | SWG-01, DOW-09 | 04 |
 
+### C.1. Dow Engine – triển khai (Prompt #07, 2026-11-17)
+
+Không chặn triển khai/kiểm thử offline. Cần chủ dự án xác nhận trước khi nghiệm thu Context 04 (Prompt #08).
+
+| ID | Câu hỏi | Mức | Liên kết | Chặn |
+|---|---|---|---|---|
+| Q-101 | Xác nhận các lựa chọn kỹ thuật PROPOSED của Dow Engine ([D-014](DECISIONS.md)): **(a)** thứ tự cùng nến khi một pivot Structural được xác nhận và Close cũng so với mốc Protected – `updated_protection` (pivot trước, so Close với mốc **sau** pivot; cấu hình hiện tại, thận trọng hơn) hay `prior_protection` (so Close với mốc lúc nến mở, mốc mới kiểm tra từ nến sau – đề xuất cũ TECHNICAL_SPEC §6.2)? Đổi bằng `dow.same_bar_order`, không cần sửa code. *Bằng chứng Prompt #08:* toàn bộ dữ liệu thật H4 (10 637 nến) cho cùng kết quả; toàn bộ H1 (40 486 nến) **khác** ở 11/9 sự kiện đổi trạng thái (`updated_protection` phá sớm hơn vài nến; ≈ 0,4 % số nến có trạng thái khác). **(b)** HH mới trong UP mà pivot ngay trước **không** phải HL (đáy LL do râu, hoặc EL) → **giữ** Protected HL hiện tại (đề xuất) hay phương án khác (ví dụ chuyển TRANSITION / bỏ mốc)? Đối xứng DOWN. Xảy ra thật (5 lần trên H1). **(c)** "post-break": **cả hai** pivot của cặp phải xác nhận sau nến phá, và pivot xác nhận trên chính nến phá không tính (đề xuất) – hay chỉ pivot đề cử (HH/LL) cần sau điểm phá? **(d)** Secondary reaction (mô tả, không đổi trạng thái): impulse = cặp Structural LOW→HIGH (UP) / HIGH→LOW (DOWN) xác nhận gần nhất; đo trên nến sau nến pivot cuối impulse; nhãn 5 dải theo 1/3–1/2–2/3. **(e)** Nến có ATR không dùng được vẫn được kiểm tra Close phá mốc. Mặc định áp dụng: như mô tả (PROPOSED). | IMPORTANT | DOW-12…16, DOW-19, DOW-21, TECHNICAL_SPEC §6.2, Q-028 | – (không chặn offline; xác nhận trước nghiệm thu 04) |
+
 ## D. Trendline (TL-07)
 
 | ID | Câu hỏi | Chặn |
@@ -169,6 +177,7 @@ Không chặn triển khai/kiểm thử offline. Cần chủ dự án xác nhậ
 | IMPORTANT | Q-081 | Vận hành | 11 |
 | IMPORTANT | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy) | Market Data, môi trường | – / 02 DONE |
 | IMPORTANT | Q-098 (xác nhận diễn giải D-013 – Swing Engine, Prompt #05) | Swing | – (nghiệm thu 03) |
+| IMPORTANT | Q-101 (xác nhận diễn giải D-014 – Dow Engine, Prompt #07: thứ tự cùng nến, giữ mốc khi HH không có HL, phạm vi post-break, secondary reaction mô tả) | Dow | – (nghiệm thu 04) |
 | IMPORTANT | Q-099, Q-100 (đòn bẩy Binance XAUUSDT – DEC-LEV-001) | Risk (LEV), Signal, Telegram | 08, 09 |
 | **CRITICAL (live)** | Q-097 (lịch sử chưa đồng bộ ngay sau khi terminal khởi động – quan sát thật Prompt #04) | Runtime, Market Data | 08 (live) |
 | OPTIONAL | Q-005, Q-006 | Mở rộng symbol, đặt tên tài liệu | – |
@@ -183,7 +192,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 |---|---|---|
 | **02 – Market Data** | **Không có câu hỏi mở nào chặn triển khai** (Prompt #03 triển khai, Prompt #04 kiểm thử + MT5 thật 2026-11-17). Q-095 cần chủ dự án xác nhận; Q-096 chặn việc đánh dấu DONE theo ENG-01 (trừ khi chủ dự án chấp nhận 3.13); Q-097 không chặn Market Data nhưng phải chốt trước live (08). | Q-007 (commit Stage 7) là việc của chủ dự án, nên làm trước khi code nhưng không chặn kỹ thuật. Không câu nào thuộc Swing/Dow/Entry được chặn Market Data. |
 | 03 – Swing | Không câu hỏi mở chặn code; live alert cần kiểm thử parity (SWING-017). *Prompt #05:* Q-098 (xác nhận D-013) trước khi nghiệm thu; Q-097 vẫn chặn live (Context 08). | Đã code + test offline (Prompt #05). |
-| 04 – Dow, 05 – Trendline, 06 – Entry, 07 – Risk | Không câu hỏi mở chặn; *07:* hàm leverage (LEV-002) nhận giá làm tham số nên không bị Q-099 chặn | Phụ thuộc thứ tự context. Các diễn giải PROPOSED trong TECHNICAL_SPEC cần chủ dự án xác nhận khi triển khai. |
+| 04 – Dow, 05 – Trendline, 06 – Entry, 07 – Risk | Không câu hỏi mở chặn; *07:* hàm leverage (LEV-002) nhận giá làm tham số nên không bị Q-099 chặn | Phụ thuộc thứ tự context. Các diễn giải PROPOSED trong TECHNICAL_SPEC cần chủ dự án xác nhận khi triển khai. *Prompt #07:* Dow đã code + test offline; Q-101 (xác nhận D-014) trước nghiệm thu 04. |
 | 08 – Signal | Q-004, Q-070, Q-071, Q-074, Q-075, Q-099 | |
 | 09 – Telegram | Q-072, Q-073, Q-077, Q-100 | |
 | 10 – Backtest | Q-080 | |

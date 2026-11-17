@@ -177,6 +177,10 @@ Dải 1/3–2/3 chỉ là tham khảo, không điều kiện hiệu lực xu hư
 
 Râu xuyên mốc; Close bằng mốc; phá mốc rồi hồi về trong TRANSITION; pivot mới xác nhận cùng nến phá mốc; gap cuối tuần mở vượt mốc (chỉ xét Close); thiếu Protected khi có cặp (vẫn UNDETERMINED); H1 và H4 lệch hướng (không tín hiệu).
 
+### 6.6. Hiện thực (Prompt #07, 2026-11-17 – [dow_engine.md](dow_engine.md), D-014 PROPOSED)
+
+`DowEngine(settings, swing_settings, snapshot).update(series, swing_result) -> DowRunResult`; `analyze_dow(...)` (batch); `DowRunResult.structure` / `structure_at(T)` → `MarketStructure` (DATA_CONTRACTS §3.4); checkpoint `DowSnapshot`. Bảng §6.3 được hiện thực đúng như ghi (hàm thuần `decide_on_pivot` / `decide_on_close`). Thứ tự cùng nến ở §6.2 thành khóa cấu hình bắt buộc `dow.same_bar_order` (`updated_protection` – cấu hình hiện tại – hoặc `prior_protection` = đề xuất ở §6.2); "sau điểm phá" = cả hai pivot của cặp xác nhận trên nến sau nến phá; HH/LL không có HL/LH ngay trước trong UP/DOWN → giữ mốc. Các điểm này chờ xác nhận ở Q-101. §6.4: secondary reaction được hiện thực ở dạng mô tả (nhãn theo 1/3–1/2–2/3), không tham gia FSM.
+
 ---
 
 ## 7. Trendline (Context 05)

@@ -14,8 +14,8 @@ Trạng thái: `TODO` · `IN PROGRESS` · `BLOCKED` (chờ câu hỏi mở) · `
 | 01 | Repository Audit & Specification | #01, #02 | COMPLETED (#01, #02) – chờ chủ dự án nghiệm thu | Q-001, Q-003, Q-007 còn mở (quản trị, không chặn) |
 | 02 | Market Data Engine | #03, #04 | **IN PROGRESS** – #03 triển khai, #04 kiểm thử/hardening + chạy MT5 thật xong về kỹ thuật (2026-11-17); chủ dự án chấp nhận **đủ làm nền cho Context 03** (offline), **chưa** đủ điều kiện live | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy – ENG-01, hoặc chấp nhận 3.13); Q-097 (lịch sử chưa đồng bộ lúc terminal khởi động – chốt trước live, Context 08); ATR parity SWING-017 UNVERIFIED (không chặn Context 03 offline) |
 | 03 | Swing Detection Engine | #05, #06 | **READY FOR OWNER ACCEPTANCE** – #05 triển khai, #06 review + sửa 3 lỗi + kiểm thử biên (2026-11-17). Đề xuất: **DONE về offline**, Context 04 được bắt đầu; **live alert/Telegram vẫn DISABLED** | Chủ dự án nghiệm thu + Q-098 (D-013); live blockers: SWING-017 ATR parity UNVERIFIED, Q-097 (Context 08), Q-074, Q-096 |
-| 04 | Dow Structure Engine | #07, #08 | TODO – sẵn sàng bắt đầu sau khi chủ dự án nghiệm thu Context 03; **chỉ Dow**, đầu vào = pivot STRUCTURAL đã xác nhận của Swing (không gộp logic Dow vào Swing) | Phụ thuộc Context 03; thứ tự pivot/Close cùng nến ở tầng Dow là PROPOSED (TECHNICAL_SPEC §6.2) |
-| 05 | Trendline Engine | #09, #10 | TODO – rule đã LOCKED (TREND-001…007) | Không |
+| 04 | Dow Structure Engine | #07, #08 | **READY FOR ACCEPTANCE (offline)** – #07 triển khai `strategy/dow/`; #08 kiểm toán 6 lớp, sửa 3 lỗi kỹ thuật fail closed (R1–R3) + tối ưu kiểm tra hợp đồng pivot, 539 test Dow, pipeline ReplayMarketDataSource → Swing → Dow, kiểm chứng toàn bộ dữ liệu thật (2026-11-17). Đề xuất **DONE về offline**; **live alert/Telegram vẫn DISABLED** | Chủ dự án nghiệm thu + Q-101 (D-014); live blockers: SWING-017 ATR parity UNVERIFIED, Q-097, Q-074, Q-096; Context 03 chờ nghiệm thu + Q-098 |
+| 05 | Trendline Engine | #09, #10 | TODO – rule đã LOCKED (TREND-001…007); bắt đầu sau nghiệm thu Context 04 (bàn giao: AGENT_HANDOFF) | Câu hỏi nhỏ cho #09: TREND-001 "L2 > L1" so giá strict hay theo nhãn HL (dung sai DOW-11)? |
 | 06 | Entry Zone Engine | #11, #12 | TODO – rule đã LOCKED (ENTRY-001…008) | Q-074 (nhịp quote) cho phần live |
 | 07 | SL / TP / Risk Engine | #13, #14 | TODO – rule đã LOCKED (RISK-001…013, **LEV-001…004**) | Không (hàm leverage nhận giá làm tham số; Q-099/Q-100 không chặn) |
 | 08 | Signal Engine | #15, #16 | BLOCKED | Q-004, Q-070, Q-071, Q-074, Q-075 (Q-076 đã chốt: TG-08); Q-099 (giá Entry cho leverage) |
@@ -39,7 +39,8 @@ Swing có `confirmed_at`, bất biến, không look-ahead (SWG-01…SWG-05). Tes
 *Prompt #05:* hiện thực theo SWING-001…023 – [swing_engine.md](swing_engine.md). Prompt #06: review, golden/boundary test, determinism, chuẩn bị bàn giao Context 04.
 
 ### 04 – Dow Structure Engine (#07, #08)
-Gán HH/HL/LH/LL, Protected HL/LH, trạng thái xu hướng theo DOW-01…DOW-10.
+Gán HH/HL/LH/LL, Protected HL/LH, trạng thái xu hướng theo DOW-01…06, DOW-11…22 (DOW-07…10 đã SUPERSEDED).
+*Prompt #07:* hiện thực – [dow_engine.md](dow_engine.md). Prompt #08: review, edge-case test, sửa lỗi, nghiệm thu trước Context 05.
 
 ### 05 – Trendline Engine (#09, #10)
 Trendline từ swing đã xác nhận, sự kiện chạm/phá (TL-01…TL-07).
@@ -69,6 +70,8 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-11-17 | #08 | Context 04 → READY FOR ACCEPTANCE (offline): review 6 lớp, không sai logic Dow so với rule LOCKED; sửa R1 (pivot vượt dữ liệu bị lọc im lặng), R2 (snapshot tự mâu thuẫn làm crash), R3 (JSON snapshot hỏng); +44 test (`test_dow_review.py`, `test_dow_pipeline.py`); live vẫn tắt. |
+| 2026-11-17 | #07 | Context 04 → IMPLEMENTED – REVIEW PENDING: Dow Engine `strategy/dow/`, mục `dow` trong `configs/strategy.yaml`, 495 test mới, D-014 (PROPOSED), Q-101. Swing/Market Data không đổi. Live vẫn tắt. |
 | 2026-11-17 | #00 | Khởi tạo roadmap. |
 | 2026-11-17 | DEC-LEV-001 | Ghi nhận đòn bẩy Binance Futures XAUUSDT (LEV-001…004, TG-10): Context 07 hàm tính, 08 tích hợp Signal, 09 hiển thị Telegram. Chỉ tài liệu. Q-099, Q-100 mới. Context 03 không đổi. |
 | 2026-11-17 | #06 | Context 03 → READY FOR OWNER ACCEPTANCE (offline): review, sửa R1 (`mode` bắt buộc), R2 (biên equal float), R3 (manifest gắn spec), 19 test review + tăng cường; live vẫn tắt. |

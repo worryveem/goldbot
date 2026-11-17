@@ -5,6 +5,93 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-17 – Context 04, Prompt #08 – Review, kiểm thử & nghiệm thu Dow Engine
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage: không đo (repo không cấu hình `pytest-cov`).
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Toàn bộ | `pytest` | **PASS** – **1348 passed, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (đều từ test cũ ngoài Swing/Dow), 237 s |
+| Dow, warning = lỗi | `pytest tests/test_dow_*.py -W error` | **PASS** – **539 passed**, 0 warning |
+| Hồi quy Market Data / Swing / an toàn | `pytest tests/test_swing_*.py tests/test_market_data_*.py tests/test_trading_safety.py tests/test_project_structure.py` | **PASS** – 354 passed |
+| Lint / format | `ruff check .` / `ruff format --check .` | **PASS** / **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | **Không chạy** (UNVERIFIED trong prompt này) |
+
+So với Prompt #07 (1304/6): +44 test (`tests/test_dow_review.py` 36, `tests/test_dow_pipeline.py` 8). Không test nào bị xóa/skip thêm; không kỳ vọng nào bị sửa để test pass.
+
+**Kiểm toán (6 lớp):** đối chiếu từng nhánh `decide_on_pivot` / `decide_on_close` với DOW-01…06, DOW-11…22 và bảng TECHNICAL_SPEC §6.3; luồng `DowEngine.update` (kiểm tra đầu vào, resume, thứ tự sự kiện), `classifier`, `reaction`, `snapshot`, `settings`. **Không phát hiện sai logic Dow** so với rule LOCKED (nhãn, Protected HL/LH, FSM, Close strict, TRANSITION). Các điểm diễn giải vẫn là D-014 / Q-101.
+
+**Lỗi tìm thấy và đã sửa** (test hồi quy fail trước khi sửa, pass sau khi sửa – `tests/test_dow_review.py`):
+
+| # | File / hàm | Rule | Nguyên nhân | Sửa | Test |
+|---|---|---|---|---|---|
+| R1 | `engine.DowEngine.update` | SWING-012, fail closed (SWING-020) | Pivot được lọc bằng `structural.confirmed(series.as_of)` nên pivot xác nhận **sau** nến cuối (kết quả Swing hỏng) bị bỏ **im lặng** | Kiểm tra hợp đồng trên **mọi** pivot Structural → `swing_contract_violation` | `test_r1_pivot_confirmed_beyond_the_processed_bars_is_a_contract_violation` |
+| R2 | `engine.DowEngine.update` (+ `snapshot_problems`) | DOW-20, fail closed | Snapshot có danh tính + chain hợp lệ nhưng nội dung tự mâu thuẫn → `AssertionError` / `ValueError` (crash không kiểm soát) | Kiểm tra nhất quán snapshot trước khi resume → `BLOCKED` `snapshot_inconsistent`, giữ checkpoint | `test_r2_snapshot_whose_state_contradicts_its_events_blocks_instead_of_crashing`, `test_r2_snapshot_missing_its_protected_records_blocks_instead_of_crashing` |
+| R3 | `snapshot.DowSnapshot.from_dict` | DOW-20 | JSON hỏng (nhãn sai loại, thiếu khóa, trạng thái sai) ném `ValueError`/`KeyError` thô | Bọc thành `DowSnapshotError` | `test_r3_corrupted_snapshot_json_raises_snapshot_error` |
+| P1 | `engine._pivot_violations` (hiệu năng) | – | Tra index pandas từng pivot (0,13 s / lần trên 40k nến) | So thời gian bằng mảng int64 ns; logic không đổi | `test_pivot_times_not_matching_the_series_block` (2 ca, nhánh trước đây chưa có test) |
+
+**Kịch bản mới (kỳ vọng tính tay, so trạng thái tại từng nến):** Protected 01 (HL1→HH1→HL2→HH2: mốc 97 từ nến 8, 99 từ nến 12, H2 không tồn tại trước nến xác nhận, quá khứ không đổi), 02 (râu dưới mốc), 03 (Close phá → TRANSITION, LL sau đó vẫn không DOWN), 04 (đối xứng LH/LL, mốc 103 → 101), 05 (phá Minor cả hai chiều), 06 (Close bằng mốc / ±1 tick với tick 0.01, 0.1, 0.25, giá ngoài lưới, nhiễu float, symbol XAGUSD; EH phụ thuộc tick; hai đáy bằng tuyệt đối = EL), 07 (cập nhật liên tiếp 97 → 99 → 100.5 có bằng chứng, chuỗi `superseded_by`, đáy mới nhất 105.5 không được đề cử); ca khó 1–2 (LH nhỏ trong UP / HL nhỏ trong DOWN), 4 (phá + xác nhận cùng nến), 5 (giá cắt qua mốc nhiều lần: đúng một sự kiện phá; râu lặp lại), 6+8 (TRANSITION 13 nến qua 4 lần trì hoãn rồi UP), 7 (hồi phục cần cặp), 9 (thiếu nến giữa chuỗi: thời gian đổi, quyết định không đổi), 10 (khởi động giữa xu hướng: không giả định gì); H4/H1 UP-UP, DOWN-DOWN, một khung thiếu dữ liệu; prefix 100/200/300 nến; `fsm.py` không đọc module reaction (DOW-19). Ghi chú: "nhiều xác nhận liên tiếp trên các nến kề nhau" không thể xảy ra ở một cấp Swing (SWING-018: ≥ 2 nến giữa hai xác nhận); các ca dày nhất (mỗi 2 nến) đã có.
+
+**Pipeline offline** (`tests/test_dow_pipeline.py`, dữ liệu công thức đóng, H4 là chuỗi broker riêng, không gộp từ H1): ReplayMarketDataSource → MarketDataService (kiểm tra) → Swing → Dow cho H1 (660 nến, warm-up 100) và H4 (600 nến, warm-up 60): chuỗi chuyển trạng thái bắt đầu từ UNDETERMINED, không UP↔DOWN trực tiếp, mọi sự kiện phá khớp Close của nến và vượt strict mốc, mọi xác nhận dựa trên swing đã xác nhận đúng thời điểm; đồng hồ replay đi qua 150 nến cuối từng nến = batch. Cổng dữ liệu: Swing `LIVE` + gap chưa xác minh → Dow BLOCKED (`swing:unverified_unclassified_gap`), lịch sử chấp nhận không nến giả; manifest sai timeframe → BLOCKED; ATR = 0 (20 nến phẳng) → `PAUSED`, không đổi xu hướng; OHLC sai / thiếu H4 / dữ liệu stale giữa phiên → không tạo được `CandleSeries`.
+
+**End-to-end trên toàn bộ dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc; bổ sung, không phải test tự động; warm-up 250, `updated_protection`):
+
+| | H1 | H4 |
+|---|---|---|
+| Nến | 40 486 (2020-01-02 → 2026-11-17), chất lượng WARNING (gap đã phân loại), Swing READY | 10 637, WARNING, READY |
+| Thời gian batch | Swing 6,19 s; Dow 1,17 s | Swing 0,99 s; Dow 0,19 s |
+| Swing Structural | 1 322 (HH 341, HL 370, LH 316, LL 290, EH 3, FIRST 2) | 344 (HH 88, HL 101, LH 83, LL 69, EL 1, FIRST 2) |
+| Mốc Protected đặt / giữ (RETAINED) | 337 / 30 | 80 / 9 |
+| Trì hoãn xác nhận / râu xuyên / Close bằng mốc | 201 / 152 / 1 | 44 / 35 / 0 |
+| Số lần vào UP / DOWN / TRANSITION | 87 / 80 / 166 | 23 / 12 / 35 |
+| Nến theo trạng thái (mẫu 2 025 / 2 128) | UNDET 5, UP 596, TRANS 953, DOWN 471 | UNDET 23, UP 722, TRANS 913, DOWN 470 |
+| Trạng thái cuối | DOWN | TRANSITION |
+| Đối chiếu từng chuyển trạng thái với Close / swing | 0 sai lệch | 0 sai lệch |
+| Replay từng nến 600 nến cuối (Swing + Dow incremental) | 0 sai khác, cuối == batch | 0 sai khác, cuối == batch |
+| Chạy lặp | giống hệt | giống hệt |
+| `same_bar_order` (Q-101 a) | **Khác**: 333 vs 331 sự kiện đổi trạng thái; 11/9 sự kiện khác nhau (ở các cặp tương ứng `updated_protection` phá sớm hơn 1–19 giờ đồng hồ; một số sự kiện chỉ có ở một cách; ví dụ 2020-03-10 05:00 xác nhận UP và phá ngay trên cùng nến); 9/2 025 nến mẫu có trạng thái khác | Giống hệt (70 sự kiện) |
+
+(Prompt #07 ghi "hai cách cho cùng lịch sử" – chỉ đúng cho 3 000 nến cuối; trên toàn bộ H1 chúng khác nhau ở các ca biên. Q-101 a vì vậy có ảnh hưởng thật.)
+
+**Hiệu năng:** một `update` incremental trên 40 486 nến H1: 0,57 s trước, 0,43 s sau tối ưu P1 (H4 10 637 nến: 0,12 s); phần lớn là xác minh hash chain toàn tiền tố (0,26 s, bắt buộc – cùng cơ chế Swing). Live (1 lần / nến) ổn; **backtest từng nến** trên hàng chục nghìn nến bằng cách gọi lại `update` có độ phức tạp O(n²) (≈ giờ cho 40k nến H1 kể cả Swing) → ghi cho Context 10. `structure_at` ≈ 6 ms / lần trên H1 đầy đủ (O(số sự kiện)).
+
+**Chưa kiểm chứng / giới hạn:** ATR parity SWING-017 **UNVERIFIED** → live alert tắt; MT5 live không chạy; D-014 chờ Q-101; Q-028 một phần; điều phối runtime/restart thật (Context 08); Python 3.11 (Q-096); coverage không đo.
+
+---
+
+## 2026-11-17 – Context 04, Prompt #07 – Dow Structure Engine V1.1 (triển khai)
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5 (Dow không cần; mọi test chạy trên dữ liệu viết tay / công thức đóng / kết quả Swing thật trên dữ liệu đó).
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Toàn bộ | `pytest` | **PASS** – **1304 passed, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (đều từ test cũ ngoài Swing/Dow), 128 s |
+| Dow, warning = lỗi | `pytest tests/test_dow_*.py -W error` | **PASS** – **495 passed**, 0 warning |
+| Hồi quy Market Data / Swing / an toàn | `pytest tests/test_swing_*.py tests/test_market_data_*.py tests/test_trading_safety.py tests/test_project_structure.py` | **PASS** – 354 passed (gồm +8 module Dow trong test cấu trúc) |
+| Lint / format | `ruff check .` / `ruff format --check .` | **PASS** / **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | **Không chạy** (UNVERIFIED trong prompt này; kết quả 6/6 của Prompt #04 là lịch sử) |
+
+So với Prompt #06 (801/6): +503 test (495 Dow + 8 module trong `test_project_structure.py`). Không test nào bị xóa/skip thêm.
+
+**Test mới** (`tests/dow_fixtures.py` – ca viết tay, kỳ vọng tính tay trong từng test):
+
+| File | Số test | Nội dung |
+|---|---|---|
+| `test_dow_classifier.py` | 26 | A: HH/HL/LH/LL, EH/EL (biên epsilon gồm biên, ATR pivot mới hơn, tick 0.25), sai số float ở biên, FIRST, EH/EL không xác nhận trend, MINOR không được dùng; so Close strict (±1 tick, bằng mốc, nhiễu float, không đệm), râu |
+| `test_dow_fsm.py` | 315 | Bảng quyết định thuần (16 ca + 160 ca "chỉ HH/LL mới tác động" + 128 ca "trend không lật ngược trên pivot"), quyết định Close; B: HL dẫn/không dẫn tới HH, HH không có HL (RETAINED), râu/bằng/Close phá PHL và PLH (đối xứng), phá Minor không phá Protected; C: UNDETERMINED → UP/DOWN, tiếp diễn, → TRANSITION, TRANSITION → UP/DOWN, TRANSITION duy trì khi giá hồi mà thiếu cặp, LH trước điểm phá không tính; thứ tự cùng nến (cả hai cấu hình); DOW-22 không có đầu vào trendline |
+| `test_dow_reaction.py` | 24 | D: mốc 1/3, 1/2, 2/3 (UP/DOWN), hồi < 1/3, đúng 1/3, 1/2, 2/3, > 2/3, quá gốc impulse, nhiễu float; hồi rất sâu không phá → vẫn UP; độ sâu không đổi trạng thái; Close phá → TRANSITION bất kể nhãn; mốc LOCKED |
+| `test_dow_temporal.py` | 95 | E: fixture đi qua mọi loại chuyển trạng thái; cắt dữ liệu tại T = `structure_at(T)` (72 mốc, `updated_protection`) + 9 mốc (`prior_protection`); replay từng nến 660 nến có checkpoint = batch; restart JSON theo khối = batch; idempotent, ID xác định; JSON round-trip chính xác; không ghi đè snapshot khác/lùi; pivot không dùng trước `confirmed_time`; sự kiện theo thời điểm sẵn có; thêm dữ liệu không đổi quyết định cũ; `structure_at` từ chối tương lai; warm-up → READY; lịch sử đổi / nội dung pivot đổi → BLOCKED; trễ xác nhận 3 nến |
+| `test_dow_mtf.py` | 6 | F: H4 UP/H1 DOWN, H4 DOWN/H1 UP, H4 TRANSITION, H1 TRANSITION (không chia sẻ trạng thái, thứ tự chạy không ảnh hưởng); H4 tại giờ H1 giữa nến H4 chưa đóng; Swing thật H1 + H4: H4 tại mốc giữa nến = chạy trên dữ liệu H4 cắt tại mốc (qua giai đoạn UP, DOWN, TRANSITION) |
+| `test_dow_engine.py` | 29 | Fail closed: thiếu manifest → BLOCKED + UNDETERMINED; Swing không cùng nến (cũ / dài hơn); trộn timeframe; vi phạm hợp đồng pivot (giá ≠ High/Low, tham số swing, sequence, hai HIGH liên tiếp); WARMING_UP / PAUSED không phải đảo chiều; live cần parity; thiếu nến không lấp; trùng/sai thứ tự không vào được; nhiều sự kiện cùng nến; run BLOCKED giữ checkpoint; cấu hình (bắt buộc `same_bar_order`, giá trị LOCKED, hash); ranh giới (không MT5/mạng/tầng sau, không định danh lệnh/Telegram/leverage, chỉ `snapshot.py` ghi file, chạy engine không ghi gì); DOW-18 Close nến broker |
+
+**Lỗi tìm thấy khi viết test (đã sửa trước bàn giao):** resume chỉ so `swing_id` của pivot đã dùng; `swing_id` khóa theo `pivot_time` nên một pivot đổi nến xác nhận không bị phát hiện → nay so nội dung pivot (loại, giá, nến pivot, nến xác nhận). Test: `test_changed_pivots_on_unchanged_bars_block_the_resume` (fail trước khi sửa, pass sau). Hai kỳ vọng tính tay sai trong test (dải hồi 0.6; hai lý do BLOCKED cùng lúc) được sửa ở test, không đổi code.
+
+**Kiểm chứng trên dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc; không phải test tự động): 3 000 nến cuối H1 và H4 (chất lượng WARNING do gap đã phân loại, Swing READY). H1: 99 pivot Structural, 15 sự kiện đổi trạng thái (UNDETERMINED→DOWN, DOWN↔TRANSITION ×5, UP↔TRANSITION ×2…), trạng thái cuối DOWN; H4: 91 pivot, 16 sự kiện, cuối TRANSITION. Replay **từng nến** 400 nến cuối bằng `SwingEngine` + `DowEngine` incremental = `batch.structure_at(T)` ở mọi nến (**0** sai khác), kết quả cuối == batch. `updated_protection` và `prior_protection` cho **cùng** lịch sử chuyển trạng thái trên cả H1 và H4. Batch 3 000 nến: 0.02 s (H1), 0.04 s (H4).
+
+**Chưa kiểm chứng / giới hạn:** ATR parity SWING-017 **UNVERIFIED** → live alert tắt; MT5 live không chạy; diễn giải PROPOSED D-014 chờ Q-101; nhận diện secondary reaction ngoài mô tả (Q-028 một phần); điều phối runtime/restart thật (Context 08) chưa có; Python 3.11 (Q-096).
+
+---
+
 ## 2026-11-17 – Context 03, Prompt #06 – Review, kiểm thử & nghiệm thu Swing Engine
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Kết quả dưới đây là lần chạy thật trong Prompt #06; con số 689/6 của Prompt #04 chỉ là baseline lịch sử.

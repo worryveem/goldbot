@@ -197,6 +197,8 @@ Mốc bảo vệ cấu trúc; kiểu **riêng**, không dùng chung với swing 
 | `violated_at`, `violation_bar_time`, `violation_close` | | R nếu `VIOLATED` | |
 | `superseded_at`, `superseded_by` | | R nếu `SUPERSEDED` | |
 
+*Hiện thực (Prompt #07, 2026-11-17, D-014 PROPOSED):* `strategy.dow.models` – `LabeledSwing` (thêm `kind`, `price`, `pivot_time`, `pivot_bar_index`, `confirmation_bar_index`, `sequence`, `difference`, `epsilon`, `in_warmup`; `labeled_at` = `confirmed_time`), `StructureEvent` (thêm `bar_index`, `ordinal`, `reason_codes`, `evidence_swing_ids`, `trigger_event_id`; kind bổ sung `PROTECTED_*_RETAINED`, `PROMOTION_DEFERRED`), `TrendState`, `ProtectedSwing` (thêm `designation_bar_index`, `violation_bar_index`; `at(T)` trả phiên bản đúng tại `T`), `MarketStructure` (thêm `status`/`reasons` dữ liệu tách khỏi `trend_state`, `transition_from`, `transition_trigger_event_id`, `latest_high`, `latest_low`, `secondary_reaction`, `bars_processed`, `warmup_bars`, `swing_params_hash`; `latest_impulse` là đối tượng `Impulse` thay cho cặp id). `EH`/`EL` = Equal High/Low. Ngữ nghĩa các trường đã có không đổi.
+
 ---
 
 ## 5. Trendline

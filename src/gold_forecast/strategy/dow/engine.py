@@ -42,6 +42,7 @@ from gold_forecast.strategy.dow.models import (
     LabeledSwing,
     MarketStructure,
     ProtectedRole,
+    ProtectedStatus,
     ProtectedSwing,
     StructureEvent,
     TrendState,
@@ -380,7 +381,7 @@ class DowEngine:
         """Swing contract checks on the Structural pivots (fail closed on any violation)."""
         out: list[str] = []
         n, tf = len(work), series.timeframe
-        index = work.index
+        index_ns = pd.DatetimeIndex(work.index).as_unit("ns").asi8  # int lookups, not pandas
         highs = work["high"].to_numpy(dtype="float64")
         lows = work["low"].to_numpy(dtype="float64")
         last_conf = -1
@@ -402,11 +403,11 @@ class DowEngine:
             if not 0 <= p.pivot_bar_index < p.confirmation_bar_index < n:
                 out.append(f"{where}: bar indices outside the processed window")
                 continue
-            if index[p.confirmation_bar_index] != p.confirmation_bar_time:
+            if index_ns[p.confirmation_bar_index] != p.confirmation_bar_time.value:
                 out.append(f"{where}: confirmation bar time does not match the series")
             if p.confirmed_time != p.confirmation_bar_time + tf.duration:
                 out.append(f"{where}: confirmed_time is not the confirmation bar close")
-            if index[p.pivot_bar_index] != p.pivot_time:
+            if index_ns[p.pivot_bar_index] != p.pivot_time.value:
                 out.append(f"{where}: pivot bar time does not match the series")
             bar_price = (
                 highs[p.pivot_bar_index] if p.kind is PivotKind.HIGH else lows[p.pivot_bar_index]
@@ -451,7 +452,9 @@ class DowEngine:
                     f"series has {n} bar(s) to {work.index[-1]}",
                 ),
             )
-        pivots = swing.structural.confirmed(series.as_of)
+        # Every Structural pivot of the run is validated: a pivot confirmed after the last
+        # processed bar is corrupted input and must not be dropped silently (review R1).
+        pivots = swing.structural.pivots
         violations = self._pivot_violations(pivots, work, series)
         if violations:
             return self._blocked(
@@ -481,6 +484,11 @@ class DowEngine:
                 for s in snap.labeled
             ):
                 return self._blocked(series, swing, "swing_pivots_changed_since_snapshot")
+            problems = snapshot_problems(snap)
+            if problems:
+                return self._blocked(
+                    series, swing, "snapshot_inconsistent", notes=tuple(problems[:10])
+                )
             start, chain = last + 1, snap.chain
             machine_kwargs = {
                 "state": snap.state,
@@ -489,14 +497,17 @@ class DowEngine:
                 "protected": snap.protected,
                 "events": snap.events,
             }
-        machine = DowMachine(
-            symbol=series.symbol,
-            timeframe=series.timeframe,
-            tick_size=tick,
-            settings=self.settings,
-            swing_settings=self.swing_settings,
-            **machine_kwargs,
-        )
+        try:
+            machine = DowMachine(
+                symbol=series.symbol,
+                timeframe=series.timeframe,
+                tick_size=tick,
+                settings=self.settings,
+                swing_settings=self.swing_settings,
+                **machine_kwargs,
+            )
+        except ValueError as exc:  # defensive: snapshot_problems should catch these first
+            return self._blocked(series, swing, "snapshot_inconsistent", notes=(str(exc),))
 
         tf = series.timeframe
         open_times = tuple(pd.DatetimeIndex(work.index))
@@ -579,6 +590,56 @@ class DowEngine:
             _swing_params_hash=self.swing_settings.params_hash,
             _bars=bars,
         )
+
+
+def snapshot_problems(snap: DowSnapshot) -> list[str]:
+    """Internal consistency of a checkpoint (review R2): state, events and records agree.
+
+    A snapshot with a valid identity and hash chain can still be corrupted (edited file,
+    partial write of an older version). Resuming from it would either crash or continue
+    from a state the event log does not support, so the engine refuses (fail closed).
+    """
+    out: list[str] = []
+    changes = [e for e in snap.events if e.kind.changes_state]
+    trend = changes[-1].state_after if changes else TrendState.UNDETERMINED
+    since = changes[-1].event_time if changes else None
+    st = snap.state
+    if st.trend is not trend or st.state_since != since:
+        out.append(f"state {st.trend}/{st.state_since} != event log {trend}/{since}")
+    if trend is TrendState.TRANSITION and (
+        st.transition_from is not changes[-1].state_before
+        or st.trigger_event_id != changes[-1].event_id
+        or st.break_bar_index != changes[-1].bar_index
+    ):
+        out.append("transition fields do not match the logged break")
+    active = [p for p in snap.protected if p.status is ProtectedStatus.ACTIVE]
+    expected_role = {
+        TrendState.UP: ProtectedRole.PROTECTED_HL,
+        TrendState.DOWN: ProtectedRole.PROTECTED_LH,
+    }.get(trend)
+    if expected_role is None:
+        if active or st.active_protection_id is not None:
+            out.append(f"{trend} must have no active protection")
+    elif (
+        len(active) != 1
+        or active[0].role is not expected_role
+        or active[0].protected_id != st.active_protection_id
+    ):
+        out.append(f"{trend} must have exactly one active {expected_role}")
+    labeled_ids = {s.swing_id for s in snap.labeled}
+    for record in snap.protected:
+        if record.swing_id not in labeled_ids or record.led_to_swing_id not in labeled_ids:
+            out.append(f"protected {record.protected_id} refers to unknown swings")
+    if [s.sequence for s in snap.labeled] != list(range(len(snap.labeled))):
+        out.append("labeled swings are not in confirmation order")
+    if any(e.bar_index > snap.last_bar_index for e in snap.events) or any(
+        s.confirmation_bar_index > snap.last_bar_index for s in snap.labeled
+    ):
+        out.append("events or swings beyond the last processed bar")
+    keys = [(e.bar_index, e.ordinal) for e in snap.events]
+    if keys != sorted(keys) or len(set(keys)) != len(keys):
+        out.append("events are not in availability order")
+    return out
 
 
 def _pivot_key(p: SwingPivot) -> tuple:

@@ -86,6 +86,7 @@ class Case:
     minor_specs: list[PivotSpec] = field(default_factory=list)
     tick: float = 0.01
     skip: tuple[int, ...] = ()  # slots of the broker time grid with no bar (missing data)
+    symbol: str = SYMBOL  # GEN-02: nothing in the engine depends on XAUUSD
 
     @property
     def tf(self) -> Timeframe:
@@ -103,7 +104,9 @@ class Case:
         return times[:n].delete(list(self.skip))
 
     def series(self) -> CandleSeries:
-        return make_series(frame_from_rows(self.times(), self.rows), self.timeframe)
+        return make_series(
+            frame_from_rows(self.times(), self.rows), self.timeframe, symbol=self.symbol
+        )
 
     def close_time(self, bar: int) -> pd.Timestamp:
         """Close time of bar ``bar`` (when everything about it becomes known)."""
@@ -120,9 +123,9 @@ class Case:
             out.append(
                 SwingPivot(
                     swing_id=pivot_swing_id(
-                        SYMBOL, self.tf, level, kind, times[bar], settings.algorithm_id
+                        self.symbol, self.tf, level, kind, times[bar], settings.algorithm_id
                     ),
-                    symbol=SYMBOL,
+                    symbol=self.symbol,
                     timeframe=self.tf,
                     level=level,
                     kind=kind,
@@ -158,7 +161,7 @@ class Case:
         structural = tuple(p for p in self._pivots(self.specs, SwingLevel.STRUCTURAL))
         minor = self._pivots(self.minor_specs, SwingLevel.MINOR)
         return SwingRunResult(
-            symbol=SYMBOL,
+            symbol=self.symbol,
             timeframe=self.tf,
             mode=InputMode.HISTORICAL,
             status=status,
@@ -169,8 +172,8 @@ class Case:
             warmup_bars=self.warmup,
             bars_processed=n,
             last_bar_time=series.frame.index[-1],
-            minor=LevelResult(SYMBOL, self.tf, SwingLevel.MINOR, 1.5, pivots=minor),
-            structural=LevelResult(SYMBOL, self.tf, SwingLevel.STRUCTURAL, 3.0, structural),
+            minor=LevelResult(self.symbol, self.tf, SwingLevel.MINOR, 1.5, pivots=minor),
+            structural=LevelResult(self.symbol, self.tf, SwingLevel.STRUCTURAL, 3.0, structural),
             gaps=(),
             tick_size=self.tick,
             atr_parity_status="UNVERIFIED",
@@ -189,6 +192,7 @@ class Case:
             minor_specs=[s for s in self.minor_specs if s[2] < bars],
             tick=self.tick,
             skip=tuple(i for i in self.skip if i < bars + len(self.skip)),
+            symbol=self.symbol,
         )
 
     def mirrored(self) -> Case:
@@ -203,6 +207,7 @@ class Case:
             minor_specs=mirror_specs(self.minor_specs),
             tick=self.tick,
             skip=self.skip,
+            symbol=self.symbol,
         )
 
     def run(self, settings: DowSettings = UPDATED) -> DowRunResult:
