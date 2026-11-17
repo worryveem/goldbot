@@ -10,7 +10,7 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 - Code: `src/gold_forecast/market_data/` (Context 02) + **`src/gold_forecast/strategy/swing/`** (Context 03: ZigZag ATR hai cấp độc lập, bootstrap, warm-up, manifest, snapshot hash chain, fail closed). Config `configs/strategy.yaml` (`swing`). Hướng dẫn: [swing_engine.md](swing_engine.md). Chưa có Dow/Trendline/Entry/Risk/Signal/Telegram.
 - Test (2026-11-17, Prompt #06, Python 3.13.7): `pytest` **801 passed, 6 skipped** (`mt5_live`); Swing `-W error` **103 passed**; `ruff check .` / `ruff format --check .` PASS. MT5 live không chạy lại (6/6 ở Prompt #04 là lịch sử). Chi tiết: [TEST_REPORT.md](TEST_REPORT.md).
 - Dữ liệu: `data/raw` không bị sửa (Swing chỉ đọc qua script tạm ngoài repo).
-- Git: commit mới nhất `9385dfd` (Prompt #03). Thay đổi của Prompt #04, #05, #06 **chưa commit** (Agent không tự commit).
+- Git: đã commit và push lên `origin/main` theo yêu cầu chủ dự án (2026-11-17): `db07438` (Prompt #04 – Market Data hardening), `39e440e` (Prompt #05–#06 Swing Engine + tài liệu, DEC-LEV-001). Working tree sạch sau commit đó.
 
 ### Quy tắc đã khóa ([STRATEGY_RULES.md](STRATEGY_RULES.md))
 
