@@ -1,0 +1,146 @@
+# DECISIONS – Nhật ký quyết định
+
+Nhật ký các quyết định chiến lược (S) và kỹ thuật (T). Chỉ **thêm** mục mới; không xóa mục cũ.
+Khi một quyết định bị thay thế, đổi trạng thái thành `SUPERSEDED by D-xxx`.
+
+Trạng thái: `LOCKED` (chủ dự án đã xác nhận) · `PROPOSED` (chờ phê duyệt) · `SUPERSEDED` · `REJECTED`.
+
+Mẫu một mục mới:
+
+```text
+## D-xxx – <tiêu đề>
+- Ngày: YYYY-MM-DD · Loại: S|T · Trạng thái: PROPOSED
+- Rule ID ảnh hưởng: ...
+- Nội dung: ...
+- Lý do: ...
+- Ảnh hưởng: code / test / backtest / tài liệu ...
+- Thay đổi so với trước: ...
+- Phê duyệt: (chủ dự án, ngày) – để trống khi PROPOSED
+```
+
+---
+
+## D-000 – Phạm vi giai đoạn nghiên cứu dự báo (lịch sử)
+- Ngày: 2026-11-12 → 2026-11-16 · Loại: S · Trạng thái: **SUPERSEDED by D-001**
+- Nội dung: Dự án là nghiên cứu dự báo giá đóng cửa XAUUSD H1 tại T+1H/T+4H (Naive, XGBoost, LSTM, GRU) với dashboard Streamlit. `CLAUDE.md` ghi "no trading signals, BUY/SELL logic or order placement"; `docs/architecture.md` mục 4 ghi bot Dow Theory/Trendline và tín hiệu BUY/SELL nằm ngoài phạm vi.
+- Ghi chú: Toàn bộ code giai đoạn này vẫn còn trong repository và các bất biến dữ liệu của nó tiếp tục áp dụng (D-006).
+
+## D-001 – Chuyển hướng sang Gold Trading Signal Bot (Dow + Trendline + Telegram)
+- Ngày: 2026-11-17 · Loại: S · Trạng thái: **LOCKED** (Prompt #00 của chủ dự án)
+- Rule ID: GEN-01, GEN-04, TG-01…TG-06
+- Nội dung: Xây dựng hệ thống phân tích giá theo Dow Theory và Trendline, tạo tín hiệu và thông báo qua Telegram; không tự động đặt lệnh.
+- Lý do: Định hướng mới của chủ dự án sau khi hướng dự báo ML không cho ưu thế ổn định (D-002).
+- Ảnh hưởng: Bộ luật V1 trong [STRATEGY_RULES.md](STRATEGY_RULES.md); roadmap 12 context ([ROADMAP.md](ROADMAP.md)).
+- **Xung đột đã ghi nhận** (không âm thầm chọn): giới hạn phạm vi cũ trong `CLAUDE.md` ("no trading signals, BUY/SELL logic") và `docs/architecture.md` mục 4 mâu thuẫn với quyết định này. Prompt #00 đã cập nhật hai chỗ đó để trỏ tới D-001, giữ nguyên lệnh cấm đặt lệnh. Chủ dự án cần xác nhận cách xử lý → **Q-001**.
+- Thay đổi so với trước: thay thế D-000. Giữ nguyên: không đặt lệnh tới broker.
+
+## D-002 – ML không là điều kiện tín hiệu; không mở rộng hướng dự báo trong MVP
+- Ngày: 2026-11-17 · Loại: S · Trạng thái: **LOCKED**
+- Rule ID: GEN-03
+- Nội dung: Không dùng mô hình ML làm điều kiện bắt buộc để tạo tín hiệu. Không tiếp tục mở rộng hướng dự báo return bằng XGBoost/GRU trong MVP.
+- Bằng chứng trong repository:
+  - Lần chạy 2026-11-13: Naive được chọn cho cả hai horizon; XGBoost dự báo return kém hơn nhẹ (`artifacts/metrics/xgboost/test_evaluation_record.json`).
+  - GRU được chọn trên validation (+0.06% / +0.26% so với Naive, không có ý nghĩa thống kê), trên test kém Naive ~0.01% (`artifacts/metrics/deep_learning/test_evaluation_record.json`).
+  - Walk-forward `wf_v1` (14 fold, 2026-11-16): **FAIL** cho `gru_4h` – thắng 3/14 fold (ngưỡng ≥ 70%), DM p ≈ 1.0 (ngưỡng < 0.05), pooled MAE −0.69% (`artifacts/walk_forward/experiments/wf_v1/decision.json`).
+- Ảnh hưởng: Code ML giữ nguyên, không xóa; không phát triển thêm. Số phận code ML và dashboard: Q-003.
+
+## D-003 – Phạm vi thị trường MVP
+- Ngày: 2026-11-17 · Loại: S · Trạng thái: **LOCKED**
+- Rule ID: GEN-02, GEN-06
+- Nội dung: XAUUSD, dữ liệu H1/H4; thiết kế mở rộng được sang mã khác. Vai trò từng timeframe chưa chốt (Q-002).
+
+## D-004 – Cơ chế quản trị luật
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **LOCKED** (Prompt #00)
+- Nội dung: [STRATEGY_RULES.md](STRATEGY_RULES.md) là nguồn chính thức; ba trạng thái LOCKED/PROPOSED/UNRESOLVED; chỉ chủ dự án chuyển sang LOCKED; quy trình thay đổi tại STRATEGY_RULES mục 9; [AGENTS.md](../AGENTS.md) là entry point bắt buộc của mọi Agent; tài liệu nằm trong Git.
+
+## D-005 – Quản trị context và roadmap
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **LOCKED** (Prompt #00)
+- Nội dung: 12 context (00–11); Context 00 có 1 prompt, Context 01–11 mỗi context 2 prompt (triển khai; kiểm thử + sửa + handoff) – tổng 23 prompt (#00…#22). Mỗi context bắt đầu bằng quy trình đọc tài liệu trong AGENTS.md và kết thúc bằng cập nhật [AGENT_HANDOFF.md](AGENT_HANDOFF.md) + [TEST_REPORT.md](TEST_REPORT.md).
+- Ghi chú: Chuỗi "Prompt 1–8" trong lịch sử commit thuộc giai đoạn nghiên cứu và **khác** chuỗi #00–#22 này.
+
+## D-006 – Kế thừa bất biến dữ liệu thời gian của giai đoạn nghiên cứu
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **LOCKED** (đã áp dụng từ các stage trước, nay ghi lại tường minh)
+- Nội dung: UTC tz-aware; chuyển giờ server → UTC qua `BrokerClock`; bỏ nến chưa đóng; không forward-fill qua giờ nghỉ; gap chỉ phân loại; không sửa giá; cửa sổ đếm theo số nến. Xem [ENGINEERING_RULES.md](ENGINEERING_RULES.md) ENG-20…ENG-26.
+
+## D-007 – Tái sử dụng hạ tầng Market Data hiện có
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED** (xác nhận ở Context 01 – Repository Audit)
+- Nội dung: Market Data Engine dựa trên `gold_forecast.config`, `utils/logger`, `data/mt5_client` (`MT5Client`, `BrokerClock`), `data/quality`, `data/storage`, `data/collect`, `data/cleaning` (đã hỗ trợ timeframe `H4`). Module mới đặt trong subpackage của `gold_forecast` hay package riêng: Q-008.
+- Lý do: Đã được kiểm thử (553 test pass ngày 2026-11-17) và đã giải quyết timezone, gap, nến chưa đóng, merge incremental.
+
+## D-008 – Giữ tên `docs/architecture.md` (chữ thường)
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED**
+- Nội dung: Prompt #00 yêu cầu `docs/ARCHITECTURE.md`, nhưng repository đã có `docs/architecture.md`. Trên Windows (`core.ignorecase = true`) hai tên là **cùng một file**, và `tests/test_project_structure.py` yêu cầu `docs/architecture.md`. Vì vậy file hiện có được giữ tên và mở rộng (mục 4–7) thay vì tạo file mới. Đổi tên: Q-006.
+
+## D-009 – Giữ nguyên hệ rule ID hiện có
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED** (Prompt #01) – *một phần bị thay bởi DEC-SWING-001*: nhóm Swing V1.0 dùng ID `SWING-001…SWING-014` do chủ dự án phê duyệt; `SWG-01…SWG-04` giữ nguyên, `SWG-05` → SUPERSEDED. Phần còn lại của D-009 vẫn PROPOSED.
+- Nội dung: Prompt #01 gợi ý nhóm `DOW-/SWING-/TREND-/ENTRY-/RISK-/SIGNAL-/TELEGRAM-xxx` *làm ví dụ*. Giữ nguyên ID của STRATEGY_RULES (`GEN, SWG, DOW, TL, ENT, SL, TP, TG`) vì STRATEGY_RULES §0 quy định ID cố định, không tái sử dụng; bảng ánh xạ ở [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md) §0.1. Yêu cầu kiến trúc của chủ dự án dùng nhóm mới `ARC-xx`.
+- Ảnh hưởng: tài liệu, docstring (ENG-16), tên test (ENG-61).
+
+## D-010 – Đưa yêu cầu kiến trúc Prompt #01 (ARC-01…ARC-07) vào ENGINEERING_RULES
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED** (Prompt #01)
+- Nội dung: BUY/SELL đối xứng (về cấu trúc dữ liệu, **không** về quy tắc chiến lược), H1/H4, nhiều symbol, backtest = live, không look-ahead, không repaint tín hiệu đã phát, module không chứa logic của module khác. Danh sách: [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md) §3.
+- Lý do: chủ dự án nêu trong Prompt #01 §VI; hiện chỉ một phần trùng ENG-10/13/30–33.
+- Ảnh hưởng: ENGINEERING_RULES (thêm ENG mới sau khi duyệt), test kiến trúc.
+
+## D-011 – Đặc tả kỹ thuật, hợp đồng dữ liệu và kiến trúc module của Signal Bot
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED** (Prompt #01, duyệt ở Prompt #02)
+- Nội dung: [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md), [DATA_CONTRACTS.md](DATA_CONTRACTS.md), [architecture.md](architecture.md) mục 6. Gồm: pipeline phân tích thuần theo (symbol, timeframe) + Signal Engine/Store có trạng thái; tập `TrendState` có trạng thái riêng `UP_STRUCTURE_VIOLATED` (DOW-05); đối tượng mang thời điểm sẵn có; `configs/strategy.yaml` với khóa UNRESOLVED = `null`.
+- Kết quả audit cho D-007 ([REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md)): tái sử dụng `config`, `logger`, `mt5_client`, `quality`, `storage`, `collect` là khả thi (đã kiểm thử cho H1); `cleaning` **không** dùng được cho H4 khi chưa sửa kiểm tra lưới (Q-009). D-007 vẫn PROPOSED tới khi chủ dự án duyệt.
+- Không chứa threshold chiến lược nào; mọi điểm chưa chốt trỏ tới OPEN_QUESTIONS.
+
+## DEC-SWING-001 – Swing Detection V1.0 (ZigZag ATR(14), 2 cấp độc lập)
+- Ngày: 2026-11-17 · Loại: S · Trạng thái: **APPROVED – LOCKED PRINCIPLES** (chủ dự án, qua hội thoại); sẵn sàng triển khai: **PARTIAL**
+- Bản ghi đầy đủ: [docs/decisions/DEC-SWING-001.md](decisions/DEC-SWING-001.md)
+- Tóm tắt: `DEC-SWING-001 | 2026-11-17 | APPROVED | Swing ZigZag ATR(14), 2 cấp độc lập | xem docs/decisions/DEC-SWING-001.md`
+- Rule ID: thêm SWING-001…SWING-014 (LOCKED, [STRATEGY_RULES.md](STRATEGY_RULES.md) mục 2.1); SWG-05 → SUPERSEDED. SWG-01…SWG-04 giữ nguyên.
+- Câu hỏi đóng: Q-010, Q-012, Q-013, Q-014, Q-016, Q-018 (CLOSED/LOCKED); Q-011, Q-015 (CLOSED về nguyên tắc, chi tiết còn mở ở SWING-OPEN-04 / SWING-OPEN-03).
+- Còn mở (không được tự chọn): SWING-OPEN-01…05 ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục B).
+- Ảnh hưởng: Swing Engine (Context 03) – vẫn **chưa** triển khai; Market Data cần `tick_size` (SWING-009) và ATR tương thích MT5 `iATR` (SWING-002) – `features/indicators.atr` hiện dùng Wilder RMA trên True Range "gap-aware" nên **không** được coi là tương đương khi chưa kiểm chứng parity (SWING-OPEN-02).
+- Thay đổi so với trước: D-009 bị thay một phần (xem D-009).
+
+## DEC-ARCH-002 – Signal-only architecture
+- Ngày: 2026-11-17 · Loại: S/T · Trạng thái: **APPROVED / LOCKED** (chủ dự án, qua hội thoại)
+- Bản ghi đầy đủ (nguyên văn): [docs/decisions/DEC-ARCH-002.md](decisions/DEC-ARCH-002.md)
+- Tóm tắt: `DEC-ARCH-002 | 2026-11-17 | APPROVED | Chỉ phân tích + thông báo Telegram; MT5 read-only; không EA/script giao dịch; không order_send hay chức năng lệnh; backtest chỉ mô phỏng | xem docs/decisions/DEC-ARCH-002.md`
+- Rule ID: thêm ARCH-001…ARCH-008 (LOCKED, [STRATEGY_RULES.md](STRATEGY_RULES.md) mục 1.1) và ENG-53…ENG-57 (LOCKED, [ENGINEERING_RULES.md](ENGINEERING_RULES.md) mục 6). Củng cố, không thay thế: GEN-04, TG-01, TG-06, ENG-50, ENG-51.
+- Kiểm tra tài liệu: không tài liệu nào yêu cầu triển khai tự động đặt lệnh. Đã làm rõ các cách diễn đạt dễ hiểu nhầm ("khớp lệnh" trong backtest = mô phỏng; "Deployment"/"vận hành" ở Context 11 = vận hành bot thông báo).
+- Hiện trạng code (bằng chứng, chưa phải xác minh đầy đủ): các hàm MT5 đang được gọi chỉ gồm `initialize`, `shutdown`, `last_error`, `account_info`, `terminal_info`, `symbol_info`, `symbol_info_tick`, `symbol_select`, `symbols_get`, `copy_rates_range` – đều không phải hàm lệnh. Test quét toàn repo (ENG-50) vẫn chưa có.
+- Câu hỏi phát sinh: Q-091 (có được dùng chỉ báo/script MQL5 **chỉ đọc** để xuất giá trị `iATR` phục vụ kiểm tra parity SWING-OPEN-02 không).
+- Ảnh hưởng: không sửa source code trong lần cập nhật này.
+
+## DEC-PACK-DOW-TREND-RISK-2026-11-17 – Quyết định Vòng 2 (Dow), 3 (Trendline/Entry), 4 (SL/TP/Risk) – V1.1
+- Ngày: 2026-11-17 · Loại: S · Trạng thái: **APPROVED BY DELEGATION for V1.1** (theo văn bản gói quyết định: *subject to code/backtest validation; no profitability claim*). Chủ dự án gửi gói này trong hội thoại.
+- Bản ghi đầy đủ (nguyên văn): [docs/decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md)
+- Rule mới (LOCKED, [STRATEGY_RULES.md](STRATEGY_RULES.md)): DOW-11…DOW-22 (3.1), TREND-001…TREND-006 (4.1), ENTRY-001…ENTRY-008 (5.1), RISK-001…RISK-010 (7.1), TG-08, TG-09 (8).
+- SUPERSEDED: GEN-06, DOW-07…DOW-10, TL-07, ENT-07, ENT-09, SL-01…SL-03 (PROPOSED), SL-05, TP-05. TG-07 thu hẹp (còn định dạng số). Rule LOCKED cũ (DOW-01…06, TL-01…06, ENT-01…06/08, SL-04, TP-01…04/06, TG-01…06) **giữ nguyên văn**.
+- Quyết định kỹ thuật kèm theo (§5): nến H4 tải trực tiếp từ broker H4 → **đóng Q-009** (thỏa ENG-25); không đưa nến đang hình thành (`copy_rates_from_pos(..., 0, ...)`) vào engine dựa trên Close; ATR tương thích MT5 tự hiện thực trên OHLC đã đóng và kiểm chứng (không có `mt5.iATR()` trong gói Python); tích hợp MT5 thật ghi UNVERIFIED khi chưa chạy.
+- Câu hỏi đóng / đóng một phần: xem [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục "Đã đóng".
+- **Xung đột / điểm cần chủ dự án xem lại** (đã ghi, không âm thầm chọn):
+  1. *"MT5 market timestamps are UTC"* (§5) **mâu thuẫn** với bằng chứng đã kiểm chứng trong repository: broker MetaQuotes-Demo trả giờ **server** (Europe/Athens, UTC+2/+3; xác minh 2026-11-13, `configs/base.yaml`), và ENG-20 / D-006 (LOCKED) yêu cầu chuyển đổi qua `BrokerClock`. Câu này **không** được áp dụng; ENG-20 giữ nguyên → **Q-092**.
+  2. TREND-001 / TREND-005 ghi "previously approved V1" / "V1 filter preserved" nhưng repository không có bằng chứng phê duyệt trước (TL-07 từng UNRESOLVED). Bộ lọc trendline bắt buộc (TREND-005: không có trendline hợp lệ → không tín hiệu) cần xác nhận không mâu thuẫn ENT-05 ("không bắt buộc mọi điều kiện Entry đồng thời") và TL-02 ("trendline là công cụ hỗ trợ") → **Q-093**. Rule vẫn được ghi LOCKED theo gói quyết định (chỉ thị mới nhất thắng đề xuất cũ).
+  3. RISK-005 ("meaningful" obstacle) và RISK-006 (công thức mở rộng TP tới 4R) chưa đủ định lượng để code → **Q-094**.
+  4. Tên nguồn Entry thứ ba: `HL_LH_RETEST` (gói, mới hơn) thay `HL_SUPPORT_RETEST` (Prompt #01).
+  5. ENTRY-007 (cảnh báo khi giá **live** chạm vùng) đổi mô hình chạy: cần theo dõi Bid/Ask giữa các lần đóng nến, không chỉ chạy khi nến đóng → kiến trúc cập nhật ([architecture.md](architecture.md) §6.8); nhịp kiểm tra giá vẫn mở (Q-074).
+  6. DOW-20 chỉ giải quyết một phần SWING-OPEN-01 (mốc lịch sử, lưu metadata, không reseed); quy tắc tạo pivot đầu tiên vẫn mở.
+- Ảnh hưởng: chỉ tài liệu; không sửa source code.
+
+## DEC-SWING-002 – Resolve Swing Implementation Gaps (SWING-OPEN-01…05)
+- Ngày: 2026-11-17 · Loại: S · Trạng thái: **LOCKED** (quyết định bổ sung của chủ dự án cho Swing V1)
+- Bản ghi đầy đủ (nguyên văn): [docs/decisions/DEC-SWING-002.md](decisions/DEC-SWING-002.md)
+- Rule mới: SWING-015 (khởi tạo, warm-up 250 nến thực, manifest), SWING-016 (ATR = SMA của 14 TR, không Wilder), SWING-017 (parity ≥ 500 giá trị, ngưỡng `max(1e-8, 1e-6 × median ATR)`, UNVERIFIED → không live alert), SWING-018 (state machine BOOTSTRAP → SEEK_HIGH/SEEK_LOW → CONFIRM → SWITCH), SWING-019 (equal: ATR tại pivot mới hơn, bằng tuyệt đối giữ lần đầu), SWING-020 (dữ liệu lỗi, fail closed) – [STRATEGY_RULES.md](STRATEGY_RULES.md) mục 2.2.
+- Mục mở: SWING-OPEN-02…05 **RESOLVED**; SWING-OPEN-01 **RESOLVED** về quy tắc, điều kiện bootstrap chính xác chưa nêu → SWING-OPEN-06; SWING-OPEN-05 **RESOLVED** về quy tắc, cách xử lý gap "unclassified" (ngày lễ / thiếu lịch sử) chưa nêu → SWING-OPEN-07. Cổng parity ATR vẫn còn hiệu lực về mặt thực thi (ATR PARITY UNVERIFIED cho tới khi chạy kiểm thử SWING-017).
+- Q-091…Q-094: Q-091 **PARTIALLY RESOLVED** (phương pháp + tiêu chí parity đã có; quyền dùng script MQL5 chỉ đọc để lấy giá trị tham chiếu vẫn chưa được trả lời); Q-092, Q-093, Q-094 **UNRESOLVED** (nội dung khác các quyết định này).
+- Ảnh hưởng: tài liệu; không sửa source code. Kiến trúc signal-only giữ nguyên (DEC-ARCH-002).
+
+## DEC-AGENT-001 – Quyết định theo ủy quyền: Q-091…Q-094, SWING-OPEN-06/07, Q-008, Q-090
+- Ngày: 2026-11-17 · Loại: S/T · Trạng thái: **APPROVED BY DELEGATION**. Chủ dự án ủy quyền nguyên văn: *"các câu hỏi còn lại bạn tự quyết định . chúng ta sang promt 2 để chốt"*. Agent quyết định và ghi lại.
+- Bản ghi đầy đủ (lý do, điều kiện): [docs/decisions/DEC-AGENT-001.md](decisions/DEC-AGENT-001.md)
+- Rule mới (LOCKED by delegation, [STRATEGY_RULES.md](STRATEGY_RULES.md)): SWING-021 (bootstrap), SWING-022 (warm-up sau mốc, không tín hiệu trong warm-up), SWING-023 (gap unclassified), TREND-007 (Close > H1 / Close < L1 strict), RISK-011 (obstacle "meaningful"), RISK-012 (công thức mở rộng TP), RISK-013 (ATR14 cho Entry/Risk = SWING-016, đóng băng lúc tạo setup; spread live lúc chạm).
+- Kỹ thuật ([ENGINEERING_RULES.md](ENGINEERING_RULES.md)):
+  - ENG-20 bổ sung: thời gian tick cũng là giờ server (Q-092);
+  - ENG-54 cho phép script MQL5 **chỉ đọc** để xuất `iATR` với điều kiện (Q-091);
+  - ENG-10 ghi vị trí package (Q-008);
+  - ENG-01 giữ 3.11 (Q-090).
+- Đóng: Q-091, Q-092, Q-093, Q-094, SWING-OPEN-06, SWING-OPEN-07, Q-008, Q-090.
+- **Không** quyết định ở đây (vẫn mở, không chặn Context 02): Q-001, Q-003, Q-004, Q-005, Q-006, Q-007, Q-073, Q-075, Q-077, Q-081 và phần còn lại của Q-026, Q-028, Q-070, Q-071, Q-072, Q-074, Q-080. Các decision D-007…D-011 vẫn PROPOSED. Context 02 tái sử dụng hạ tầng dữ liệu theo ENG-02.
+- Ảnh hưởng: chỉ tài liệu; không sửa source code.

@@ -1,0 +1,307 @@
+# STRATEGY RULES – Gold Trading Signal Bot
+
+> **Nguồn sự thật duy nhất (Single Source of Truth) cho quy tắc chiến lược.**
+> Code, test, tài liệu khác và Agent phải tuân theo file này. Nếu có mâu thuẫn, file này thắng;
+> ghi xung đột vào [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) thay vì tự chọn.
+
+- Phiên bản bộ luật: **V1** (khởi tạo ngày 2026-11-17, Prompt #00, quyết định [D-001](DECISIONS.md)); **Swing V1.0** bổ sung cùng ngày ([DEC-SWING-001](decisions/DEC-SWING-001.md), mục 2.1); **V1.1** (Dow, Trendline, Entry, Risk) cùng ngày ([DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md), mục 3.1, 4.1, 5.1, 7.1).
+- Chủ sở hữu: chủ dự án. Chỉ chủ dự án mới chuyển một quy tắc sang `LOCKED`.
+
+## 0. Trạng thái và cách đọc
+
+| Trạng thái | Ý nghĩa | Agent được làm gì |
+|---|---|---|
+| `LOCKED` | Đã được chủ dự án xác nhận. | Triển khai đúng như văn bản. **Không** sửa, xóa, diễn giải lại hay nới lỏng. |
+| `PROPOSED` | Phương án đang thảo luận, chưa phê duyệt. | Không được coi là luật. Chỉ được hiện thực sau công tắc cấu hình **tắt mặc định** nếu prompt yêu cầu rõ, và phải ghi chú là PROPOSED. |
+| `UNRESOLVED` | Chưa có quyết định / chưa có đặc tả. | Không tự chọn giá trị. Dừng lại, ghi vào [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md), hỏi chủ dự án. |
+
+- Mỗi quy tắc có ID cố định (`DOW-02`, `ENT-07`...). ID không được tái sử dụng; quy tắc bị bỏ giữ ID với trạng thái `SUPERSEDED`.
+- Ghi chú *"Diễn giải"* dưới một quy tắc chỉ giải thích từ ngữ, **không** bổ sung điều kiện.
+- Quy trình thay đổi quy tắc: mục 9.
+
+## 1. Phạm vi chung (GEN)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| GEN-01 | LOCKED | Hệ thống phân tích giá theo **Dow Theory** và **Trendline**, tạo tín hiệu giao dịch, rồi **thông báo qua Telegram**. |
+| GEN-02 | LOCKED | Phạm vi ban đầu: **XAUUSD**, dữ liệu **H1/H4**. Thiết kế phải cho phép mở rộng sang mã khác (không hardcode symbol trong logic). |
+| GEN-03 | LOCKED | Mô hình Machine Learning **không** là điều kiện bắt buộc để tạo tín hiệu. Hướng dự báo return bằng XGBoost/GRU không được mở rộng trong MVP (bằng chứng: [D-002](DECISIONS.md)). |
+| GEN-04 | LOCKED | Hệ thống **không bao giờ** gửi lệnh giao dịch thực tế tới broker trong phiên bản này. |
+| GEN-05 | LOCKED | Không kết luận chiến lược có lợi nhuận trước khi có backtest và đánh giá ngoài mẫu. |
+| GEN-06 | SUPERSEDED by ENTRY-006, TG-08 (DEC-PACK, 2026-11-17) | *(Văn bản cũ, UNRESOLVED)* Vai trò của từng timeframe (tín hiệu trên H1 hay H4, có đa khung hay không). → Q-002 |
+
+### 1.1. Signal-only architecture (ARCH) — LOCKED
+
+Nguồn: [DEC-ARCH-002](decisions/DEC-ARCH-002.md), chủ dự án phê duyệt ngày 2026-11-17. Củng cố GEN-04, TG-01, TG-06 (không thay thế). Kỹ thuật tương ứng: ENG-50…ENG-57.
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| ARCH-001 | LOCKED | Dự án chỉ được phép phân tích dữ liệu thị trường và gửi thông báo tín hiệu qua Telegram. MetaTrader 5 chỉ đóng vai trò nguồn dữ liệu thị trường (read-only). |
+| ARCH-002 | LOCKED | Toàn bộ thuật toán Swing, Dow, Trendline, Entry Zone và SL/TP được triển khai bằng Python bên ngoài MT5. |
+| ARCH-003 | LOCKED | Không viết EA hoặc script thực hiện giao dịch trong MT5. |
+| ARCH-004 | LOCKED | Không sử dụng `order_send()` hay bất kỳ chức năng đặt, sửa, hủy hoặc đóng lệnh nào. |
+| ARCH-005 | LOCKED | Không tự động gửi giao dịch đến broker. |
+| ARCH-006 | LOCKED | Telegram là kênh xuất tín hiệu chính thức. |
+| ARCH-007 | LOCKED | Backtest chỉ mô phỏng kết quả trong môi trường nghiên cứu, không thực hiện lệnh thật. |
+| ARCH-008 | LOCKED | Mọi chức năng giao dịch tự động phát sinh trong tương lai đều nằm ngoài phạm vi dự án hiện tại và phải được phê duyệt riêng. |
+
+Diễn giải (không thêm điều kiện): "khớp lệnh", "fill", "vào lệnh" trong tài liệu backtest chỉ là **mô phỏng** trên dữ liệu lịch sử (ARCH-007). Một yêu cầu kỹ thuật hay prompt triển khai **không** được coi là "phê duyệt riêng" theo ARCH-008.
+
+## 2. Swing Engine (SWG)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| SWG-01 | LOCKED | Swing phải được xác nhận theo **một thuật toán nhất quán** (cùng thuật toán cho backtest, paper run và live). |
+| SWG-02 | LOCKED | Không dùng dữ liệu tương lai khi backtest hoặc phát tín hiệu tại một thời điểm lịch sử. |
+| SWG-03 | LOCKED | Swing **tạm thời** (chưa xác nhận) không được coi là swing đã xác nhận. |
+| SWG-04 | LOCKED | Swing đã xác nhận không được tự ý sửa lại về sau (không repaint lịch sử). |
+| SWG-05 | SUPERSEDED by SWING-001…SWING-014 (DEC-SWING-001, 2026-11-17) | *(Văn bản cũ, UNRESOLVED)* Thuật toán và tham số: độ nhạy, xử lý equal highs/lows, ngưỡng ATR / biên độ tối thiểu, ngoại lệ, thời điểm xác nhận. Repository **không có** đặc tả hay code V1 nào cho swing (đã khảo sát ngày 2026-11-17). → Q-010…Q-016. *Nguyên tắc nay được chốt ở mục 2.1; chi tiết còn mở: SWING-OPEN-01…05.* |
+
+### 2.1. Swing V1.0 (SWING) — LOCKED
+
+Nguồn: [DEC-SWING-001](decisions/DEC-SWING-001.md), chủ dự án phê duyệt ngày 2026-11-17 (trạng thái quyết định: *APPROVED — LOCKED PRINCIPLES*; sẵn sàng triển khai: *PARTIAL*). SWG-01…SWG-04 vẫn có hiệu lực.
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| SWING-001 | LOCKED | Thuật toán swing là ZigZag theo ATR(14), không dùng Fractal N-nến làm thuật toán chính. |
+| SWING-002 | LOCKED | ATR phải tương thích với chỉ báo `iATR(symbol, timeframe, 14)` tích hợp của MetaTrader 5. Python phải đối chiếu với kết quả MT5 trước khi được coi là tương đương. Không mặc nhiên thay bằng Wilder RMA/SMMA. |
+| SWING-003 | LOCKED | Có hai cấp ZigZag chạy **độc lập** trên cùng OHLC đóng nến: MINOR với `k=1.5`; STRUCTURAL với `k=3.0`. |
+| SWING-004 | LOCKED | Cực trị ứng viên sử dụng High/Low thực tế, bao gồm râu nến; không lấy Close làm giá pivot. |
+| SWING-005 | LOCKED | Swing High được xác nhận khi Close đảo chiều giảm đủ `k * ATR_at_pivot`; Swing Low được xác nhận khi Close đảo chiều tăng đủ `k * ATR_at_pivot`, với các trường hợp nến mơ hồ xử lý theo SWING-010. |
+| SWING-006 | LOCKED | Trong từng cấp, các pivot đã xác nhận phải xen kẽ HIGH và LOW; không phát sinh hai pivot HIGH liên tiếp hay hai LOW liên tiếp. |
+| SWING-007 | LOCKED | ATR dùng cho ngưỡng xác nhận được đóng băng tại nến tạo cực trị ứng viên. Nếu cực trị ứng viên được cập nhật trước khi xác nhận, cập nhật cả ATR tham chiếu tương ứng. |
+| SWING-008 | LOCKED | Pivot chưa xác nhận được phép cập nhật cực trị; pivot đã xác nhận bất biến (giá, loại, mốc pivot, mốc xác nhận), không repaint. Không sửa pivot lịch sử để phù hợp biến động tương lai. |
+| SWING-009 | LOCKED | Equal High/Low: lưu giá cực trị thực tế; chỉ dùng dung sai `epsilon = max(2 * tick_size, 0.02 * ATR)` cho **phân loại tương quan swing**, không làm tròn/gộp giá pivot hoặc thay quy tắc cập nhật cực trị. Hai swing nằm trong epsilon không tự động trở thành HH hay LL. |
+| SWING-010 | LOCKED | Outside bar: không suy đoán trình tự High/Low từ OHLC. Với mỗi cấp chỉ tối đa một xác nhận/chuyển trạng thái trên một nến; khi trình tự cần thiết không thể suy ra an toàn thì hoãn xác nhận để chờ nến sau. |
+| SWING-011 | LOCKED | Không tạo nến giả để lấp khoảng trống cuối tuần/giờ nghỉ; chỉ xử lý các nến thực sự có dữ liệu, theo thứ tự thời gian. |
+| SWING-012 | LOCKED | Lưu `pivot_time` và `confirmed_time` (tốt nhất là thời điểm đóng nến xác nhận). Pivot chỉ được phép xuất hiện trong đầu vào Dow/Entry tại hoặc sau `confirmed_time`, không được dùng sớm hơn trong lịch sử. |
+| SWING-013 | LOCKED | STRUCTURAL Swing cung cấp pivot cho phân tích cấu trúc Dow chính, HH/HL/LH/LL và Protected Swing. MINOR chỉ phục vụ dao động phụ, nhịp hồi và vùng Entry; không trực tiếp đảo trạng thái Dow chính. |
+| SWING-014 | LOCKED | Dùng cùng quy tắc causal trong historical batch, incremental replay và live: không sử dụng nến tương lai để xác nhận hoặc sửa pivot trong quá khứ. |
+
+Công thức xác nhận (thuộc DEC-SWING-001 §1.1): với `candidate_high = H`, `candidate_low = L`, `ATR_at_pivot = A` và `k` theo cấp – High: `Close_t <= H - k*A`; Low: `Close_t >= L + k*A`. Điều kiện giá **chưa đủ** để tự động xác nhận nếu nến có sự kiện mơ hồ theo SWING-010.
+
+Quy tắc dữ liệu và phân quyền (DEC-SWING-001 §1.2): trạng thái riêng cho `(symbol, timeframe, level)`; mỗi pivot xác nhận lưu tối thiểu `swing_id, symbol, timeframe, level, type, price, pivot_time, confirmed_time, atr_at_pivot, status`; không đồng nhất mốc hình thành pivot với mốc xác nhận; chỉ nến đã đóng được dùng để xác nhận.
+
+*(Đoạn gốc, giữ để lưu vết)* Chưa chốt – **không phải luật, không được tự chọn** (→ [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục B): SWING-OPEN-01 (khởi tạo lịch sử, warm-up, pivot đầu tiên, khôi phục khi khởi động lại), SWING-OPEN-02 (parity `iATR` – cổng triển khai), SWING-OPEN-03 (state machine khi cùng nến vừa tạo cực trị mới vừa vượt ngưỡng / outside bar), SWING-OPEN-04 (ATR dùng cho epsilon, cực trị bằng nhau trên nhiều nến), SWING-OPEN-05 (ATR = 0, dữ liệu lỗi, fail closed). Swing Engine **chưa** được coi là sẵn sàng chạy live khi các mục này còn mở.
+
+*Cập nhật 2026-11-17:* SWING-OPEN-01…05 đã được chủ dự án quyết định ở [DEC-SWING-002](decisions/DEC-SWING-002.md) → mục 2.2 (SWING-015…SWING-020). Chi tiết còn mở mới phát sinh: SWING-OPEN-06, SWING-OPEN-07 ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục B.1). Cổng parity ATR vẫn **chưa qua** (ATR PARITY UNVERIFIED) cho tới khi kiểm thử SWING-017 được thực hiện.
+
+Diễn giải (không thêm điều kiện, theo DEC-SWING-001 §5): ngưỡng đảo chiều 1.5/3.0 ATR của ZigZag **không** có nghĩa secondary reaction của Dow phải hồi tối thiểu 1.5/3.0 ATR hay 1/3 sóng (giữ nguyên DOW-04).
+
+Ghi chú của Agent (đối chiếu, chờ chủ dự án xác nhận ở Vòng 2): ngưỡng ATR nằm trong Swing Engine và đã được phê duyệt, nên không mâu thuẫn văn bản DOW-06 ("không tự thêm ngưỡng ATR … nếu chưa được phê duyệt"). Dow Engine vẫn không được thêm ngưỡng ATR riêng.
+
+
+### 2.2. Swing V1.0 – bổ sung triển khai (SWING) — LOCKED
+
+Nguồn: [DEC-SWING-002](decisions/DEC-SWING-002.md), chủ dự án quyết định ngày 2026-11-17; giải quyết SWING-OPEN-01…05. Văn bản rule giữ **nguyên văn** quyết định. Không thay đổi SWING-001…014.
+
+| ID | Trạng thái | Quy tắc (nguyên văn) | Giải quyết |
+|---|---|---|---|
+| SWING-015 | LOCKED | **Initialization:** Warm-up mặc định: 250 nến thực, có thể cấu hình. Mỗi symbol/timeframe/level duy trì trạng thái riêng. Xác định pivot đầu tiên qua bootstrap từ dữ liệu thực, không mặc định HIGH hoặc LOW. Mốc khởi tạo được ghi vào manifest và giữ cố định. Restart phải phục hồi snapshot hợp lệ hoặc replay từ mốc lịch sử đã lưu. Không được tự thay mốc bằng 250 nến gần nhất sau mỗi lần restart. Nếu không có đủ dữ liệu hoặc trạng thái khởi tạo không đáng tin cậy, không phát tín hiệu. | SWING-OPEN-01 |
+| SWING-016 | LOCKED | **ATR:** ATR period = 14. True Range = max(H-L, abs(H-prevClose), abs(L-prevClose)). Phương pháp tham chiếu: SMA của 14 True Range gần nhất, tương thích ATR tích hợp MT5. Không dùng Wilder RMA. Không dùng nến chưa đóng. Giữ độ chính xác số thực nội bộ, chỉ làm tròn theo tick_size ở các đầu ra cần thiết. | SWING-OPEN-02 |
+| SWING-017 | LOCKED | **ATR parity:** Kiểm tra ít nhất 500 giá trị ATR hợp lệ trên dữ liệu thực cùng symbol/timeframe/broker. Ngưỡng sai lệch số học đề xuất: max(1e-8, 1e-6 × median ATR). Nếu không thể đối chiếu thực tế, đánh dấu ATR PARITY UNVERIFIED, không được tuyên bố đã khớp MT5. Không được bật live alert khi nguồn ATR chưa đạt kiểm thử tương thích. | SWING-OPEN-02 |
+| SWING-018 | LOCKED | **State machine:** BOOTSTRAP → SEEK_HIGH / SEEK_LOW → CONFIRM → SWITCH. Theo dõi cực trị ứng viên bằng High/Low. ATR đóng băng tại cực trị ứng viên. Nếu có cực trị tốt hơn, cập nhật giá, thời điểm và ATR. Không xác nhận pivot ngay trên nến vừa cập nhật cực trị. Nếu outside bar gây mơ hồ, hoãn xác nhận. Không suy đoán trình tự High/Low. Tối đa một pivot xác nhận trong một nến cho mỗi cấp. Pivot xác nhận là immutable. Chỉ bắt đầu ứng viên đối diện từ nến tiếp theo. Phải lưu pivot_time và confirmed_time. Historical batch và incremental replay phải cho cùng kết quả khi cùng dữ liệu và mốc khởi tạo. | SWING-OPEN-03 |
+| SWING-019 | LOCKED | **Equal High/Low:** Giữ giá cực trị thực tế. Dung sai chỉ để phân loại swing. epsilon = max(2*tick_size, 0.02*ATR). Dùng ATR đóng băng tại pivot mới hơn khi so sánh. Nếu cực trị bằng nhau tuyệt đối, giữ thời điểm xuất hiện đầu tiên. Không biến Equal High thành HH hoặc Equal Low thành LL. | SWING-OPEN-04 |
+| SWING-020 | LOCKED | **Invalid data:** ATR không hợp lệ hoặc bằng 0: tạm dừng cập nhật. OHLC không hợp lệ: từ chối dữ liệu. Timestamp trùng với OHLC mâu thuẫn: báo lỗi. Không tạo nến giả. Phân biệt khoảng nghỉ thị trường hợp lệ với mất dữ liệu trong phiên. Nếu không thể xác minh dữ liệu, fail closed và không phát tín hiệu. Phục hồi bằng replay từ checkpoint hợp lệ hoặc mốc khởi tạo đã lưu. | SWING-OPEN-05 |
+
+Ghi chú đối chiếu (không thêm điều kiện): SWING-016 chọn SMA của TR làm tham chiếu "ATR tích hợp MT5" – nhất quán với SWING-002 ("không mặc nhiên thay bằng Wilder RMA/SMMA"); tương thích thực tế vẫn phải được chứng minh theo SWING-017. SWING-018 cụ thể hóa SWING-005/SWING-010 (xác nhận không xảy ra trên nến vừa cập nhật cực trị). SWING-015 nhất quán DOW-20 (mốc cố định, không reseed). SWING-019 nhất quán DOW-11 (EH/EL). Ngưỡng của SWING-017 được chủ dự án ghi là "đề xuất" – được ghi nhận là giá trị mặc định của quyết định này.
+
+### 2.3. Swing – quyết định theo ủy quyền (SWING) — LOCKED by delegation
+
+Nguồn: [DEC-AGENT-001](decisions/DEC-AGENT-001.md) (chủ dự án ủy quyền ngày 2026-11-17). Giải quyết SWING-OPEN-06, SWING-OPEN-07. Lý do chi tiết nằm trong bản ghi.
+
+| ID | Trạng thái | Quy tắc | Giải quyết |
+|---|---|---|---|
+| SWING-021 | LOCKED (delegation) | **Bootstrap:** từ nến đầu tiên có ATR hợp lệ (đủ 14 TR), mỗi cấp theo dõi đồng thời `run_high` (High cao nhất + thời điểm + ATR tại nến đó) và `run_low` (Low thấp nhất + thời điểm + ATR), cập nhật theo SWING-018; cực trị bằng tuyệt đối giữ lần đầu (SWING-019). Pivot đầu tiên được xác nhận trên một nến **không** cập nhật phía tương ứng: HIGH nếu `Close <= run_high − k*ATR(run_high)`, LOW nếu `Close >= run_low + k*ATR(run_low)`; cả hai cùng thỏa trên một nến → hoãn (SWING-010). Sau đó SWITCH như SWING-018. Không mặc định HIGH hay LOW. | SWING-OPEN-06 (a) |
+| SWING-022 | LOCKED (delegation) | **Warm-up:** 250 nến warm-up (SWING-015) là 250 nến thực **đầu tiên tính từ mốc khởi tạo** trong manifest. Engine xử lý đầy đủ (ATR, swing, Dow) và giữ cấu trúc hình thành trong warm-up, nhưng **không** tạo ứng viên và **không** phát tín hiệu từ nến nào trong warm-up. Áp dụng riêng cho từng (symbol, timeframe); H1 chỉ được phát tín hiệu khi cả H1 và H4 đã qua warm-up. | SWING-OPEN-06 (b) |
+| SWING-023 | LOCKED (delegation) | **Gap unclassified:** không tạo nến giả; gap không reset trạng thái swing/Dow; TR dùng `prevClose` của nến thực liền trước. Lịch sử/replay: gap `unclassified` trong dữ liệu đã qua kiểm tra chất lượng được chấp nhận là "broker không có bar" và ghi vào quality report; ứng viên Entry có vòng đời cắt qua gap `unclassified` dài hơn `quality.max_unexpected_gap_hours` bị hủy (`data_gap`). Live: thị trường đang mở theo lịch broker mà không có nến đóng mới quá `quality.max_unexpected_gap_hours`, hoặc thu thập mới nhất báo gap `unclassified` chạm tới hiện tại → fail closed (tắt Touch Monitor, không tín hiệu mới), thu thập lại, chỉ mở lại khi có nến đóng mới hợp lệ và đã replay từ checkpoint/mốc. | SWING-OPEN-07 |
+
+## 3. Dow Theory V1 (DOW)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| DOW-01 | LOCKED | Dùng cấu trúc swing **HH, HL, LH, LL** để xác định xu hướng. |
+| DOW-02 | LOCKED | Xu hướng tăng: theo dõi các đỉnh và đáy cấu trúc. **Protected HL** là mốc bảo vệ xu hướng tăng. **Chỉ nến đóng cửa dưới Protected HL** mới xác nhận vi phạm cấu trúc tăng. Râu nến xuyên qua nhưng đóng cửa phía trên **không** tự động xác nhận vi phạm. |
+| DOW-03 | LOCKED | Xác nhận đảo chiều tăng: **Protected LH** là đỉnh swing **đã xác nhận** và **dẫn đến một LL mới**. Một nến **đóng cửa phá lên trên** Protected LH *có thể* xác nhận chuyển sang xu hướng tăng theo V1. Râu nến xuyên qua không đủ xác nhận. Không tùy tiện dùng mọi LH nhỏ làm Protected LH. |
+| DOW-04 | LOCKED | Secondary reaction: tham khảo khoảng hồi **1/3–2/3** của Dow; **không bắt buộc** hồi tối thiểu 1/3. Fibonacci có thể là công cụ tham khảo bổ sung. Trong xu hướng tăng, nhịp hồi **không được đóng cửa phá xuống Protected HL** nếu muốn giữ cấu trúc tăng hợp lệ. |
+| DOW-05 | LOCKED | Vi phạm Protected HL **không** đồng nghĩa tự động kết luận xu hướng DOWN khi điều kiện xác nhận DOWN chưa được đặc tả đầy đủ. |
+| DOW-06 | LOCKED | Không tự thêm ngưỡng ATR, số nến xác nhận hay điều kiện đảo chiều khác nếu chưa được phê duyệt. |
+| DOW-07 | SUPERSEDED by DOW-12, DOW-13 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Cách chọn / cập nhật Protected HL; tiêu chí "LH không nhỏ" cho Protected LH. → Q-020, Q-021 |
+| DOW-08 | SUPERSEDED by DOW-15, DOW-21 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Điều kiện xác nhận xu hướng DOWN và trạng thái sau khi Protected HL bị vi phạm. Quy tắc đối xứng **không** được tự suy ra. → Q-022 |
+| DOW-09 | SUPERSEDED by DOW-14, DOW-16, DOW-17 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Trạng thái khởi đầu khi chưa đủ swing; nến đóng cửa **bằng đúng** mốc Protected; nến đóng cửa trên Protected LH có **đủ một mình** để xác nhận UP hay không ("có thể"). → Q-023, Q-024, Q-025 |
+| DOW-10 | SUPERSEDED by DOW-19, ENTRY-001 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Vai trò định lượng của khoảng 1/3–2/3 và Fibonacci (chỉ tham khảo hay tham gia tính vùng Entry). → Q-026 |
+
+Diễn giải (không thêm điều kiện):
+- "Đóng cửa" = giá `close` của nến **đã đóng** trên timeframe đang xét. Nguồn giá (bid/ask) của nến MT5: Q-027.
+- DOW-02 và DOW-03 là hai quy tắc khác nhau: DOW-02 nói về **vi phạm** cấu trúc tăng, DOW-03 về **xác nhận chuyển sang** tăng. Không gộp chúng thành một quy tắc đối xứng.
+
+### 3.1. Dow V1.1 — LOCKED
+
+Nguồn: [DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md) (`DEC-PACK-DOW-TREND-RISK-2026-11-17`), trạng thái quyết định: *APPROVED BY DELEGATION for V1.1 (subject to code/backtest validation; no profitability claim)* – chủ dự án gửi ngày 2026-11-17. Văn bản rule giữ **nguyên tiếng Anh** theo gói quyết định để tránh sai lệch khi dịch. DOW-01…DOW-06 vẫn có hiệu lực. Chỉ swing **STRUCTURAL** đã xác nhận được thay đổi Dow (SWING-013).
+
+| ID | Trạng thái | Quy tắc (nguyên văn) | Câu hỏi |
+|---|---|---|---|
+| DOW-11 | LOCKED | Structural HH/HL/LH/LL compare with previous confirmed same-type Structural pivot; equal pivots are EH/EL, not HH/HL/LH/LL. Use the agreed equal-tolerance rule. | Q-017 |
+| DOW-12 | LOCKED | Protected HL is a **confirmed Structural HL directly preceding and leading to the latest confirmed Structural HH**. Promote/update only after HH confirmation; never simply use the newest random low. | Q-020 |
+| DOW-13 | LOCKED | Protected LH is a **confirmed Structural LH directly preceding and leading to the latest confirmed Structural LL**. Update only after LL confirmation. | Q-021 |
+| DOW-14 | LOCKED | Strict Close > Protected LH causes DOWN → TRANSITION (upward structural break). Confirm UP only after the requisite confirmed HH and HL structure has formed subsequently. A crossing wick alone is not sufficient. | Q-025 |
+| DOW-15 | LOCKED | Strict Close < Protected HL causes UP → TRANSITION. Confirm DOWN only after a subsequent confirmed LL and LH structure. Do not equate a mere HL break with a confirmed downtrend. | Q-022 |
+| DOW-16 | LOCKED | Initial state UNDETERMINED until an unambiguous confirmed HH+HL (UP) or LL+LH (DOWN) pair is present and a corresponding protected pivot can be established. Until then, no trade signal. | Q-023 |
+| DOW-17 | LOCKED | Equality at the protected level is NOT a break. Compare closes strictly using normalized price precision; no extra ATR break buffer. | Q-024 |
+| DOW-18 | LOCKED | Structure uses OHLC close (the broker's candle basis). Executable BUY quotes use Ask, SELL quotes use Bid; SL/TP simulation uses the corresponding exit side of quote. | Q-027 |
+| DOW-19 | LOCKED | The Dow 1/3–2/3 retracement is a **reference**, never a mandatory minimum for continuation or for the validity of an existing trend. | Q-028 |
+| DOW-20 | LOCKED | On initial provisioning, choose and persist `analysis_start_utc` from available historical data, along with broker/symbol/timeframe/source metadata and warm-up policy. Never silently reseed from a sliding window at reboot. Backtest and live replay should use the same anchor/data snapshot; if absent, output UNDETERMINED and no signals. | Q-029 |
+| DOW-21 | LOCKED | **Dow finite state machine:** `UNDETERMINED`, `UP`, `DOWN`, `TRANSITION`. Process events in increasing availability/confirmation timestamp, never pivot timestamp alone. A break of active protection enters TRANSITION. For transitions, require new post-break confirmed structural sequence (UP: HH and HL; DOWN: LL and LH) and an identifiable protected pivot before promoting the trend; otherwise remain TRANSITION. Transitional recovery without the needed confirmed pair does not automatically restore the prior trend. No countertrend alerts in UNDETERMINED/TRANSITION. For the transition from DOWN to UP, PLH break must be an independently logged trigger. Symmetric for UP to DOWN. Important: this conservative multi-swing transition condition is a new delegated V1.1 choice, not a retrospective claim about classic Dow. | – |
+| DOW-22 | LOCKED | **Dow vs trendline:** only Dow determines direction; break/contact of a trendline cannot change Dow state. Downside `Close < Protected HL` violates UP; upside `Close > Protected LH` violates DOWN. | – |
+
+Ghi chú đối chiếu (không thêm điều kiện): DOW-14 cụ thể hóa chữ "có thể" của DOW-03 (đóng cửa trên Protected LH **không** đủ một mình để xác nhận UP); DOW-15/DOW-21 nhất quán với DOW-05; DOW-17 nhất quán với chữ "dưới" của DOW-02.
+
+## 4. Trendline Engine (TL)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| TL-01 | LOCKED | Trendline được xây dựng từ các **swing hợp lệ** (đã xác nhận). |
+| TL-02 | LOCKED | **Dow quyết định cấu trúc xu hướng**; trendline là công cụ hỗ trợ phân tích. |
+| TL-03 | LOCKED | Trendline không tự thay thế tín hiệu xác nhận đảo chiều của Dow. |
+| TL-04 | LOCKED | Phải phân biệt **giá chạm trendline** và **giá phá trendline** (hai sự kiện khác nhau). |
+| TL-05 | LOCKED | Xác nhận phá cấu trúc Dow vẫn dựa trên **giá đóng cửa** và Protected HL/LH, không dựa trên phá trendline. |
+| TL-06 | LOCKED | Không dùng swing hình thành trong tương lai để vẽ lại trendline lịch sử. |
+| TL-07 | SUPERSEDED by TREND-001…TREND-004 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Chọn điểm neo, cập nhật, vô hiệu hóa đường; định nghĩa định lượng "chạm" và "phá"; trục thời gian theo số nến hay đồng hồ. Không tìm thấy bản chốt trước đây trong repository. → Q-030…Q-032 |
+
+### 4.1. Trendline V1.1 (TREND) — LOCKED
+
+Nguồn: [DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md) (`DEC-PACK-DOW-TREND-RISK-2026-11-17`), trạng thái quyết định: *APPROVED BY DELEGATION for V1.1 (subject to code/backtest validation; no profitability claim)* – chủ dự án gửi ngày 2026-11-17. Văn bản rule giữ **nguyên tiếng Anh** theo gói quyết định để tránh sai lệch khi dịch. TL-01…TL-06 vẫn có hiệu lực.
+
+| ID | Trạng thái | Quy tắc (nguyên văn) | Câu hỏi |
+|---|---|---|---|
+| TREND-001 | LOCKED | Preserve previously approved V1 construction: bull L1→H1→L2 with L2 > L1 and a **closed candle breaking above H1** before an active bullish line can be used; line through L1–L2. Bear symmetric H1→L1→H2, H2 < H1 and closed candle below L1; line through H1–H2. Anchors must be confirmed Structural swings. | Q-030 |
+| TREND-002 | LOCKED | Touch is wick/current quote entering a tolerance band, while last **closed** H1 candle must remain on the correct side. Break of trendline uses closed candle beyond line by price-comparison epsilon; a wick-only breach is not a break. TL break invalidates that active line as a setup filter; it does not reverse Dow. | Q-031 |
+| TREND-003 | LOCKED | Trendline slope/interpolation uses **real observed bar indices**, with no fabricated weekend bars, rather than wall-clock elapsed time. | Q-032 |
+| TREND-004 | LOCKED | Maintain one active trendline per symbol/timeframe/direction; version and archive prior lines. A changed confirmed anchor pair may replace the line. On Dow leaving the matching direction, deactivate the line until a new eligible line emerges. | Q-033 |
+| TREND-005 | LOCKED | **V1 filter preserved:** BUY requires Dow UP and most recent completed H1 Close above the **active bullish trendline**; SELL requires Dow DOWN and completed H1 Close below the active bearish trendline. This does **not** require price to touch trendline—correction and HL/LH retest can be farther away from the line. Without an active valid trendline, no signal in V1.1. | – |
+| TREND-007 | LOCKED (delegation) | *(Làm rõ TREND-001, [DEC-AGENT-001](decisions/DEC-AGENT-001.md))* "Closed candle breaking above H1" = **Close của nến đã đóng > giá H1**, so sánh strict theo độ chính xác giá chuẩn hóa; râu vượt không tính. Bear: **Close < giá L1**. TREND-001 và TREND-005 là quyết định mới của V1.1; TREND-005 là **bộ lọc setup**, không phải nguồn Entry, nên không mâu thuẫn ENT-05/TL-02. | Q-093 |
+| TREND-006 | LOCKED | **No repaint:** a new line becomes available only once anchors and break prerequisite are confirmed; project from the historical pivot bar indices but never retroactively issue past signals. | – |
+
+*(Đã giải quyết 2026-11-17 – Q-093, [DEC-AGENT-001](decisions/DEC-AGENT-001.md), xem TREND-007.)* Ghi chú gốc: TREND-001 và TREND-005 ghi "previously approved V1" / "V1 filter preserved" nhưng repository không có bằng chứng phê duyệt trước đó.
+
+## 5. Entry Engine (ENT)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| ENT-01 | LOCKED | Entry luôn là một **VÙNG GIÁ** (cận dưới – cận trên), không phải một mức giá cố định. |
+| ENT-02 | LOCKED | Chạm trendline chỉ là **một** trong các cách tìm vùng Entry. |
+| ENT-03 | LOCKED | Giá có thể hồi về một vùng điều chỉnh hợp lệ và tạo Entry **dù chưa chạm trendline**. |
+| ENT-04 | LOCKED (danh sách nguồn) | Nguồn tạo vùng Entry ứng viên: (a) tương tác trendline; (b) vùng điều chỉnh (correction zone) trong một sóng xu hướng; (c) vùng hỗ trợ/kháng cự hoặc HL hợp lệ – **ứng viên bổ sung, cần đặc tả chi tiết**. Cách dựng từng loại vùng: UNRESOLVED → Q-040…Q-043 |
+| ENT-05 | LOCKED | Không bắt buộc mọi điều kiện Entry phải đồng thời xuất hiện. |
+| ENT-06 | LOCKED | Entry phải nhất quán với trạng thái xu hướng Dow và điều kiện hợp lệ của setup. |
+| ENT-07 | SUPERSEDED by ENTRY-007 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Nến xác nhận tại Entry: **chưa chốt**, không được đặt thành luật bắt buộc. → Q-044. *ENTRY-007: không có nến xác nhận bắt buộc.* |
+| ENT-08 | LOCKED | Không phát tín hiệu chỉ vì giá nằm gần một đường hoặc một vùng khi tính hợp lệ của setup chưa xác định được. |
+| ENT-09 | SUPERSEDED by ENTRY-005, ENTRY-006 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Tiêu chí "setup hợp lệ", thời hạn / vô hiệu hóa setup, giao dịch ngược xu hướng hoặc khi xu hướng chưa xác định. → Q-045, Q-046 |
+
+### 5.1. Entry V1.1 (ENTRY) — LOCKED
+
+Nguồn: [DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md) (`DEC-PACK-DOW-TREND-RISK-2026-11-17`), trạng thái quyết định: *APPROVED BY DELEGATION for V1.1 (subject to code/backtest validation; no profitability claim)* – chủ dự án gửi ngày 2026-11-17. Văn bản rule giữ **nguyên tiếng Anh** theo gói quyết định để tránh sai lệch khi dịch. ENT-01…ENT-06, ENT-08 vẫn có hiệu lực.
+
+| ID | Trạng thái | Quy tắc (nguyên văn) | Câu hỏi |
+|---|---|---|---|
+| ENTRY-001 | LOCKED | For the most recent fully confirmed Structural impulse (UP: Low→High, DOWN: High→Low), construct the Dow correction corridor of **1/3 to 2/3** retracement and 3 narrow candidate zones centered on fractions **1/3, 1/2, 2/3** of impulse. A correction shallower than 1/3 is still compatible with Dow, but only triggers another valid entry type if applicable. | Q-040 |
+| ENTRY-002 | LOCKED | MVP third entry source: retest of a **confirmed Structural HL** (UP) or **confirmed Structural LH** (DOWN). Do not invent a generic S/R-zone detector yet. | Q-041 |
+| ENTRY-003 | LOCKED | At setup creation, freeze zone half-width `h=max(0.10*ATR14, 2*current_spread, 2*tick_size)`. For correction subzones clip to the 1/3–2/3 corridor; trendline zone follows line projected to *current bar* until the alert is triggered, then snapshot and freeze the reported entry range. Convert levels to executable BUY Ask / SELL Bid entry quotes using contemporaneous spread; no fixed-dollar band. | Q-042 |
+| ENTRY-004 | LOCKED | On overlapping valid zones for same symbol, H1 timeframe, direction and structural leg, use intersection for a confluence zone (never their union, which could spuriously widen risk). Maintain deterministic ordering of source IDs, one signal for same interaction. Non-overlapping zones remain separate candidates. | Q-043 |
+| ENTRY-005 | LOCKED | Cancel candidate if H1/H4 Dow alignment fails, protected structure breaks, active mandatory trendline filter becomes invalid, structural leg is replaced, theoretical SL/TP is reached before entry (as inferable without future knowledge), or after **12 closed H1 bars** from setup creation. No Telegram cancellation/status message in V1.1. | Q-045 |
+| ENTRY-006 | LOCKED | **H4 = primary direction filter, H1 = execution-analysis timeframe.** BUY only H4 UP and H1 UP; SELL only H4 DOWN and H1 DOWN. No alerts in any UNDETERMINED/TRANSITION or countertrend conditions. | Q-046, Q-002 |
+| ENTRY-007 | LOCKED | Alert at **first live quote touch** of eligible entry zone; do not alert when candidate is far away, and no mandatory entry-confirmation candle. The setup and directional filter must be computed using information available at the latest completed H1/H4 bar. For historical bar-only backtests model the touch conservatively and document intrabar ambiguity. | Q-047, Q-044 |
+| ENTRY-008 | LOCKED | **Entry zones:** `TRENDLINE_INTERACTION`, `CORRECTION_ZONE`, `HL_LH_RETEST`; always `entry_low <= entry_high`. For BUY, the advertised band is an executable Ask band; for SELL, a Bid band. Higher-timeframe Dow uses only completed H4 bars. Historical ticks if available are preferable for touch tests; bar OHLC cannot establish exact intrabar order. Snapshot structural anchor IDs, ATR/spread, line version, candidate origin, creation and expiry times. | – |
+
+Ghi chú đối chiếu: ENTRY-001 đặt vùng điều chỉnh trong dải 1/3–2/3 nhưng **không** làm mất hiệu lực xu hướng khi hồi < 1/3 → nhất quán DOW-04/DOW-19. ENTRY-007 nhất quán ENT-02/ENT-03 (không bắt buộc chạm trendline) và TG-03 (tin không chứa trạng thái chờ). TREND-005 biến trendline thành **bộ lọc bắt buộc** (không phải điều kiện chạm) – đã xác nhận không mâu thuẫn ENT-05/TL-02 (TREND-007, Q-093). Tên nguồn `HL_LH_RETEST` (gói quyết định, mới hơn) thay tên `HL_SUPPORT_RETEST` dùng ở Prompt #01.
+
+## 6. Stop Loss (SL)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| SL-01 | SUPERSEDED by RISK-001 (DEC-PACK) | *(Văn bản cũ, PROPOSED)* (Phương án ưu tiên đang thảo luận) BUY: đặt SL **phía dưới HL gần nhất đã xác nhận**. |
+| SL-02 | SUPERSEDED by RISK-001, RISK-002 (DEC-PACK) | *(Văn bản cũ, PROPOSED)* SELL: nguyên tắc đối xứng với SL-01 (phía trên LH gần nhất đã xác nhận). |
+| SL-03 | SUPERSEDED by RISK-001 (DEC-PACK) | *(Văn bản cũ, PROPOSED)* Có thể cần buffer để tránh nhiễu. Công thức buffer: UNRESOLVED → Q-050 |
+| SL-04 | LOCKED | Protected HL và HL dùng làm SL **có thể khác nhau**: mô hình dữ liệu không được đồng nhất hai khái niệm này. |
+| SL-05 | SUPERSEDED by RISK-001, RISK-002, RISK-008 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* Cách chọn HL/LH dùng cho SL, công thức buffer, ngoại lệ (SL quá rộng/hẹp). → Q-050, Q-051 |
+
+## 7. Take Profit và Risk/Reward (TP)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| TP-01 | LOCKED | R:R mặc định **1:2**. |
+| TP-02 | LOCKED | Có thể dùng TP xa hơn khi cấu trúc giá và các vùng cản lịch sử cho phép. Tiêu chí: UNRESOLVED → Q-062 |
+| TP-03 | LOCKED | Phải xét các vùng hỗ trợ/kháng cự trong quá khứ khi đặt TP. Định nghĩa vùng: UNRESOLVED → Q-065 |
+| TP-04 | LOCKED | Entry là khoảng giá, nên Risk Engine phải đánh giá cả **mức giá bất lợi nhất** trong Entry Zone. |
+| TP-05 | SUPERSEDED by RISK-003…RISK-008, RISK-010 (DEC-PACK) | *(Văn bản cũ, UNRESOLVED)* R tính từ giá nào trong Entry Zone; kháng cự gần hơn 2R; buffer; spread; slippage; quy tắc bỏ lệnh. Phải đặc tả **trước khi triển khai**. → Q-060, Q-061, Q-063, Q-064 |
+| TP-06 | LOCKED | Không tự tối ưu TP/SL để làm kết quả backtest đẹp hơn. |
+
+### 7.1. SL / TP / Risk V1.1 (RISK) — LOCKED
+
+Nguồn: [DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md) (`DEC-PACK-DOW-TREND-RISK-2026-11-17`), trạng thái quyết định: *APPROVED BY DELEGATION for V1.1 (subject to code/backtest validation; no profitability claim)* – chủ dự án gửi ngày 2026-11-17. Văn bản rule giữ **nguyên tiếng Anh** theo gói quyết định để tránh sai lệch khi dịch. SL-04, TP-01…TP-04, TP-06 vẫn có hiệu lực. RISK-004 cụ thể hóa TP-01: 2.0 là **ngưỡng tối thiểu net**, không chỉ là mặc định.
+
+| ID | Trạng thái | Quy tắc (nguyên văn) | Câu hỏi |
+|---|---|---|---|
+| RISK-001 | LOCKED | BUY SL: under the nearest **confirmed Structural HL below `entry_low`**, with buffer. If missing, use valid Protected HL below zone; if none, reject. SELL analogous above zone with Structural LH/Protected LH. `buffer=max(0.25*ATR14, current_spread, 2*tick_size)`. The protected pivot and stop pivot need not be identical. | Q-050 |
+| RISK-002 | LOCKED | SELL rules strictly symmetric, with side-of-quote differences. | Q-051 |
+| RISK-003 | LOCKED | Use **worst-case executable entry**: BUY `entry_high`, SELL `entry_low`; add configured simulated slippage and broker fees to risk/reward estimate, never estimate R from zone midpoint. | Q-060 |
+| RISK-004 | LOCKED | Net R:R **must be at least 2.0**. If unavailable, reject setup; 2R is not merely decorative. | Q-066 |
+| RISK-005 | LOCKED | If a meaningful confirmed historical resistance (BUY) / support (SELL) lies before a net 2R target, reject rather than truncate target below 2R or ignore obstacle. | Q-061 |
+| RISK-006 | LOCKED | Default TP at net 2R; optionally extend up to 4R only when a known first opposing historical level allows at least 2.5R of net reward with a safety offset of `0.10*ATR`. Otherwise use 2R. Never target beyond a nearer obstacle. | Q-062 |
+| RISK-007 | LOCKED | Use live Bid/Ask and actual current spread; default modeled slippage **1 tick per side** (configurable). Do not silently assume zero spread, fee, or slippage; where fee data is absent, mark cost model incomplete rather than claim validated net R:R. | Q-063 |
+| RISK-008 | LOCKED | Reject signals when structural reference, ATR, precision, spread or quote is invalid/stale, stop lies inside/incorrect side of entry band, stop exceeds **4 ATR** distance from worst-case entry, spread exceeds **0.15 ATR**, there is a confirmed obstacle before 2R, candidate expired, or signal duplicates an already alerted setup. | Q-064 |
+| RISK-009 | LOCKED | Historical resistance/support derived from **confirmed Structural swing highs/lows** in last **300 completed H1 bars** as of setup creation; require level on the opposing side of entry and not beyond evidence available then. No future pivots. | Q-065 |
+| RISK-010 | LOCKED | R:R calculation must identify explicit model for entry and exit quotation side, slippage and fees. Backtest touches on bid-based OHLC must adjust BUY entry to Ask and SELL stops/targets to the correct quote basis. TP, SL and price limits must be rounded conservatively to valid `trade_tick_size`; `point` is not always `tick_size`. No execution code. | – |
+| RISK-011 | LOCKED (delegation) | *(Làm rõ RISK-005, [DEC-AGENT-001](decisions/DEC-AGENT-001.md))* Cản "meaningful" = **mọi** pivot STRUCTURAL đã xác nhận trong tập RISK-009 với BUY: pivot HIGH `worst_entry < level <= TP_2R`; SELL: pivot LOW `TP_2R <= level < worst_entry`. Không thêm tiêu chí độ mạnh; pivot MINOR không tính; mức đúng tại TP_2R tính là cản. | Q-094 |
+| RISK-012 | LOCKED (delegation) | *(Làm rõ RISK-006, [DEC-AGENT-001](decisions/DEC-AGENT-001.md))* `L` = mức đối diện đầu tiên vượt quá `TP_2R` trong tập RISK-009 (BUY: pivot HIGH thấp nhất `> TP_2R`; SELL đối xứng). Không có `L` → `TP = TP_2R`. `TP_ext = L − 0.10*ATR14` (BUY) / `L + 0.10*ATR14` (SELL). Net reward tại `TP_ext` ≥ 2.5R → `TP = TP_ext` nhưng không vượt `TP_4R`; ngược lại `TP = TP_2R`. Làm tròn thận trọng theo `trade_tick_size` (RISK-010). | Q-094 |
+| RISK-013 | LOCKED (delegation) | *([DEC-AGENT-001](decisions/DEC-AGENT-001.md))* ATR14 trong ENTRY-003, RISK-001, RISK-006, RISK-008, RISK-012 = ATR theo **SWING-016** (SMA của 14 TR) trên **H1**, giá trị của nến H1 đã đóng gần nhất **lúc tạo setup**, đóng băng trong snapshot (ENTRY-008). Spread trong RISK-001 và RISK-008 là spread **live lúc chạm** (RISK-007). | Q-094 |
+
+
+*(Đã giải quyết 2026-11-17 – Q-094, xem RISK-011…RISK-013.)*
+
+**Giá trị mặc định V1.1:** các tham số số trong ENTRY-003, ENTRY-005, RISK-001, RISK-006…RISK-009, RISK-012 (0.10/0.25 ATR, 4 ATR, 0.15 ATR, 300 nến, 12 nến, 1 tick, 2R/2.5R/4R) là **giá trị mặc định V1.1** được khóa trong luật và phải đọc từ config có ghi xuất xứ (ENG-14). Chúng **chưa được chứng minh tối ưu**, không được tối ưu theo backtest (TP-06), và không được dùng để tuyên bố lợi nhuận (GEN-05).
+
+## 8. Telegram Signal Bot (TG)
+
+| ID | Trạng thái | Quy tắc |
+|---|---|---|
+| TG-01 | LOCKED | Mục tiêu là **thông báo** cơ hội giao dịch, **không** tự động đặt lệnh. |
+| TG-02 | LOCKED | Thông báo phải có: mã giao dịch, chiều (BUY/SELL), xu hướng, Entry dạng khoảng giá, Stop Loss, Take Profit. |
+| TG-03 | LOCKED | Thông báo **không** chứa: lý do tạo tín hiệu, trạng thái chờ giá vào vùng Entry, timeframe. |
+| TG-04 | LOCKED | Dữ liệu bổ sung (lý do, timeframe, trạng thái...) được phép tồn tại trong storage, logs hoặc giao diện quản trị nội bộ. |
+| TG-05 | LOCKED | Bot phải có cơ chế **chống gửi trùng** và **quản lý vòng đời tín hiệu**. Chi tiết: UNRESOLVED → Q-070, Q-071 |
+| TG-06 | LOCKED | Không bao giờ gửi lệnh giao dịch thực tế tới broker (trùng GEN-04, nhắc lại vì đây là ràng buộc của bot). |
+| TG-07 | UNRESOLVED (thu hẹp 2026-11-17) | Cập nhật sau khi đã phát tín hiệu; định dạng số / làm tròn giá; nhãn xu hướng cho SELL. → Q-070, Q-072. *Đã chốt theo DEC-PACK: không gửi tin hủy/trạng thái trong V1.1 (ENTRY-005, TG-09); nhãn `UPTREND/DOWNTREND`; SL/TP/giới hạn giá làm tròn thận trọng theo `trade_tick_size` (RISK-010). Còn mở: định dạng hiển thị số trong tin.* |
+| TG-08 | LOCKED | H1 alone emits a candidate alert; H4 is a direction filter. This avoids H1/H4 duplicate Telegram alerts. *(DEC-PACK §4)* |
+| TG-09 | LOCKED | One alert per stable setup identity; internal state/storage may include status, source, and timeframe even though message does not. *(DEC-PACK §4)* |
+
+Mẫu thông báo (LOCKED về nội dung trường; định dạng số chưa chốt):
+
+```text
+XAUUSD — BUY
+Xu hướng: UPTREND
+Entry: 3000 - 3002
+SL: 2996
+TP: 3014
+```
+
+## 9. Quy trình thay đổi quy tắc
+
+1. Xác định rule ID bị ảnh hưởng (hoặc đề xuất ID mới).
+2. Ghi đề xuất vào [DECISIONS.md](DECISIONS.md) với trạng thái `PROPOSED`: nội dung cũ, nội dung mới, lý do, tác động lên code/test/backtest.
+3. Nếu là quy tắc mới, thêm vào file này với trạng thái `PROPOSED`. **Không** sửa văn bản của quy tắc `LOCKED` khi chưa được duyệt.
+4. Chờ chủ dự án phê duyệt rõ ràng (một yêu cầu kỹ thuật **không** phải là phê duyệt thay đổi chiến lược).
+5. Sau khi duyệt: cập nhật quy tắc, đổi trạng thái, ghi ngày + decision ID; quy tắc cũ (nếu bị thay) chuyển `SUPERSEDED` kèm ID thay thế.
+6. Cập nhật [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) (đóng câu hỏi liên quan) và [AGENT_HANDOFF.md](AGENT_HANDOFF.md).
+7. Mọi thay đổi đi qua Git để có diff và lịch sử.
+
+## 10. Lịch sử phiên bản
+
+| Ngày | Phiên bản | Thay đổi | Decision |
+|---|---|---|---|
+| 2026-11-17 | V1 | Khởi tạo bộ luật từ Prompt #00 của chủ dự án. | D-001…D-005 |
+| 2026-11-17 | V1 + Swing V1.0 | Thêm mục 2.1 (SWING-001…SWING-014 LOCKED); SWG-05 → SUPERSEDED. Không đổi rule Dow/Trendline/Entry/SL/TP/Telegram. | DEC-SWING-001 |
+| 2026-11-17 | V1 + Swing V1.0 + ARCH | Thêm mục 1.1 (ARCH-001…ARCH-008 LOCKED, signal-only). Không đổi rule khác. | DEC-ARCH-002 |
+| 2026-11-17 | **V1.1** | Thêm 3.1 (DOW-11…22), 4.1 (TREND-001…006), 5.1 (ENTRY-001…008), 7.1 (RISK-001…010), TG-08, TG-09 – LOCKED (approved by delegation). SUPERSEDED: GEN-06, DOW-07…10, TL-07, ENT-07, ENT-09, SL-01…03, SL-05, TP-05; TG-07 thu hẹp. Rule LOCKED cũ giữ nguyên văn. | DEC-PACK-DOW-TREND-RISK-2026-11-17 |
+| 2026-11-17 | V1.1 + Swing bổ sung | Thêm mục 2.2 (SWING-015…SWING-020 LOCKED), giải quyết SWING-OPEN-01…05. Không đổi rule khác. | DEC-SWING-002 |
+| 2026-11-17 | V1.1 + delegation | Thêm SWING-021…023 (2.3), TREND-007, RISK-011…013 – LOCKED by delegation; ghi chú giá trị mặc định V1.1. | DEC-AGENT-001 |

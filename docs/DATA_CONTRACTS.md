@@ -1,0 +1,350 @@
+# DATA CONTRACTS – Gold Trading Signal Bot
+
+- Trạng thái tài liệu: **PROPOSED (D-011)** – hợp đồng làm việc cho Context 02 trở đi (chuẩn hóa ở Prompt #02, 2026-11-17; mục 1.1–1.3 thêm ở Prompt #02). Không phải implementation. Giá trị ngưỡng trong mô tả trường lấy từ rule LOCKED; tên lớp/trường vẫn PROPOSED.
+- Phạm vi: đối tượng dữ liệu **logic** truyền giữa các tầng (ENG-11). Kiểu được viết theo ký hiệu Python chỉ để mô tả; tên lớp/trường có thể đổi khi triển khai nếu giữ nguyên ngữ nghĩa và được ghi vào DECISIONS.
+- Không định nghĩa threshold chiến lược. Trường phụ thuộc quy tắc `UNRESOLVED` được đánh dấu **[UNRESOLVED → Q-xxx]**: trường tồn tại trong hợp đồng, cách tính giá trị chưa được chốt.
+
+## 0. Quy ước chung
+
+| Quy ước | Nội dung | Nguồn |
+|---|---|---|
+| Timestamp | `datetime` / `pd.Timestamp` **tz-aware UTC**. Timestamp naive là lỗi. | ENG-20 |
+| Thời gian nến | `open_time` = giờ **mở** nến; `close_time = open_time + bar_duration(timeframe)` (danh nghĩa). | ENG-21 |
+| Thời điểm sẵn có | Mọi đối tượng phái sinh có một trường thời điểm sẵn có (`confirmed_at`, `created_at`, `as_of`...) = `close_time` của nến **cuối cùng** cần để tạo ra nó. Một đối tượng chỉ được dùng tại thời điểm đánh giá `T` khi trường đó `<= T`. | ENG-30, SWG-02 |
+| Thời điểm đánh giá `T` | `T` luôn là `close_time` của một nến đã đóng (không phải đồng hồ hệ thống). | ENG-12, ENG-22 |
+| Bất biến | Đối tượng là giá trị bất biến (`frozen`). Thay đổi trạng thái = **phiên bản mới** của đối tượng hoặc **sự kiện** mới, không sửa đối tượng cũ đã phát hành. | ENG-11, ENG-32, SWG-04 |
+| Định danh | ID **xác định** (deterministic) tính từ khóa tự nhiên (symbol, timeframe, loại, `open_time` của nến neo...), không dùng số ngẫu nhiên hay số thứ tự dòng → chạy lại trên cùng dữ liệu cho cùng ID. Công thức cụ thể chốt khi triển khai (PROPOSED). | ENG-31 |
+| Giá | `float` (float64, cùng đơn vị với nến: USD/oz cho XAUUSD). **Không làm tròn** trong tầng phân tích; làm tròn chỉ ở tầng hiển thị Telegram (Q-072). | – |
+| Symbol / timeframe | `symbol: str` (ví dụ `"XAUUSD"`, không hardcode trong logic – GEN-02); `timeframe: Timeframe` với `Timeframe ∈ {"H1", "H4"}` (mở rộng được). | GEN-02, GEN-06 |
+| Chiều | `Side ∈ {"BUY", "SELL"}`. BUY và SELL dùng **cùng** cấu trúc dữ liệu (ARC-01); quy tắc SELL có thể chưa được chốt (DOW-08). | ARC-01 |
+| Truy vết | Đối tượng phái sinh mang `rule_version` (ví dụ `"V1"`) và `config_hash` (hash cấu hình chiến lược dùng để tạo nó). | SWG-01, ENG-34 |
+| Lý do | Danh sách mã lý do (`reason_codes: tuple[str, ...]`) chỉ dùng nội bộ (log/storage) – không vào tin Telegram. | TG-03, TG-04 |
+| Signal-only | Không hợp đồng nào chứa trường/hành động đặt, sửa, hủy, đóng lệnh; dữ liệu chỉ phục vụ phân tích và thông báo (ARCH-001…008). | DEC-ARCH-002 |
+| Live = backtest | Cùng hợp đồng cho live và backtest; chỉ nguồn `MarketQuote.source` khác nhau. | ENG-33 |
+
+Ký hiệu cột: **Req** = Required (R) / Optional (O).
+
+---
+
+## 1. Candle
+
+Một nến OHLC **đã đóng**. Trong bộ nhớ dùng định dạng chuẩn hiện có (`DataFrame` index `time` UTC, cột `quality.REQUIRED_COLUMNS`); `Candle` là hợp đồng logic của một dòng + metadata của chuỗi.
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `symbol` | `str` | R | Mã broker đã resolve. Metadata chuỗi. |
+| `timeframe` | `Timeframe` | R | Metadata chuỗi. |
+| `open_time` | `datetime` UTC | R | Giờ mở nến. Duy nhất, tăng dần trong chuỗi. Phải nằm trên **lưới nến của broker** (H1: lưới giờ; H4: lưới 4h theo giờ server, không phải lưới UTC – xem Q-009). |
+| `close_time` | `datetime` UTC | R (tính) | `open_time + bar_duration`. Danh nghĩa; nến cuối tuần có thể kết thúc giao dịch sớm hơn (chỉ gây trễ, không gây look-ahead). |
+| `open`, `high`, `low`, `close` | `float` | R | Hữu hạn, > 0; `high >= max(open, close)`; `low <= min(open, close)`. Không bao giờ sửa. |
+| `tick_volume`, `real_volume` | `int` | R | >= 0. |
+| `spread` | `int` | R | Đơn vị **point** của MT5, >= 0. Đổi sang giá cần `point` của symbol (chưa thu thập – Q-063). |
+| `price_source` | `{"bid","ask","last","unknown"}` | R (metadata) | Nguồn giá của nến. Cấu trúc dùng Close theo cơ sở nến của broker; BUY thực thi theo Ask, SELL theo Bid (DOW-18). Ghi giá trị thực khi thu thập (Context 02). |
+| `trade_tick_size`, `point`, `digits` | `float`, `float`, `int` | R (metadata symbol) | Cần cho epsilon (SWING-009), `h` (ENTRY-003), buffer (RISK-001), làm tròn (RISK-010); `point` không phải lúc nào cũng bằng `tick_size`. |
+| `available_at` | `datetime` UTC | R (tính) | `= close_time`. Nến chỉ được dùng khi `available_at <= T`. |
+
+Quy tắc chuỗi: không có nến chưa đóng (ENG-22), không forward-fill (ENG-23), gap được phân loại chứ không lấp, trùng giống hệt → giữ 1, trùng mâu thuẫn → dừng (ENG-24).
+
+---
+
+### 1.1. MarketQuote
+
+Giá Bid/Ask live, dùng cho Touch Monitor (ENTRY-007) và chốt Risk (RISK-007, RISK-008). Chỉ đọc qua `symbol_info_tick` (ENG-53).
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `symbol` | `str` | R | |
+| `bid`, `ask` | `float` | R | Hữu hạn, > 0, `ask >= bid`. |
+| `spread` | `float` | R (tính) | `ask − bid` theo giá (không phải point). |
+| `quote_time` | `datetime` UTC | R | Thời gian tick của MT5, là **giờ server** → chuyển qua `BrokerClock` (ENG-20, Q-092). |
+| `received_at` | `datetime` UTC | R | Đồng hồ hệ thống lúc nhận (I/O ở rìa). Dùng để phát hiện quote cũ (RISK-008; ngưỡng: config, Q-074). |
+| `source` | `{"mt5_tick","historical_tick","bar_model"}` | R | `bar_model` = mô phỏng chạm trên OHLC trong backtest (ENTRY-007, RISK-010). |
+| `is_valid` | `bool` | R (tính) | `False` → không dùng; RISK-008 loại tín hiệu. |
+
+### 1.2. SymbolSpecification
+
+Thông tin symbol của broker, đọc chỉ đọc qua `symbol_info` và lưu kèm metadata dữ liệu.
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `symbol`, `broker_server` | `str` | R | Định danh nguồn (khớp metadata `data/raw`). |
+| `digits` | `int` | R | |
+| `point` | `float` | R | > 0. |
+| `trade_tick_size` | `float` | R | > 0. Dùng cho epsilon (SWING-009/019), `h` (ENTRY-003), buffer (RISK-001), slippage 1 tick (RISK-007), làm tròn (RISK-010). `point` ≠ `tick_size` là hợp lệ. |
+| `price_source` | `{"bid","ask","last","unknown"}` | R | Cơ sở nến của broker (DOW-18). |
+| `retrieved_at` | `datetime` UTC | R | |
+| `spec_hash` | `str` | R | Thay đổi spec → ghi log; dữ liệu khác spec không được trộn (giống kiểm tra metadata hiện có của `storage`). |
+
+### 1.3. AnalysisManifest
+
+Mốc khởi tạo cố định cho mỗi (symbol, timeframe) (DOW-20, SWING-015, SWING-022). Là trạng thái bền vững; **không** tự sinh lại khi restart.
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `symbol`, `timeframe` | | R | |
+| `broker_server`, `broker_timezone`, `broker_time_offset_hours` | | R | Nguồn và đồng hồ đã xác minh (ENG-20). |
+| `analysis_start_utc` | `datetime` UTC | R | Chọn một lần từ dữ liệu sẵn có, ghi cố định. |
+| `warmup_bars` | `int` | R | Mặc định 250 (SWING-015); 250 nến thực đầu tiên sau mốc, không tín hiệu (SWING-022). |
+| `data_snapshot_id` | `str` | R | Định danh/hàm băm dữ liệu dùng để replay (backtest và live cùng mốc – DOW-20). |
+| `algorithm_versions` | `dict[str, str]` | R | Phiên bản swing/ATR/dow/... và `config_hash`. |
+| `atr_parity_status` | `{"UNVERIFIED","PASSED","FAILED"}` | R | `!= PASSED` → live alert tắt (SWING-017). |
+| `created_at` | `datetime` UTC | R | |
+| `checkpoints` | `tuple[(as_of: datetime, state_ref: str), ...]` | O | Snapshot trạng thái hợp lệ để phục hồi (SWING-015, SWING-020). |
+
+## 2. SwingPoint
+
+Một đỉnh/đáy swing do Swing Engine tạo. **Không** chứa nhãn HH/HL/LH/LL (thuộc Dow Engine, mục 3.1).
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `swing_id` | `str` | R | Xác định từ (`symbol`, `timeframe`, `level`, `kind`, `pivot_time`, `algorithm_id`). |
+| `symbol`, `timeframe` | | R | |
+| `kind` (= `type` của DEC-SWING-001) | `{"HIGH","LOW"}` | R | Trong mỗi cấp, pivot xác nhận xen kẽ HIGH/LOW (LOCKED SWING-006). |
+| `price` | `float` | R | Giá cực trị thực tế = `high` (HIGH) / `low` (LOW), gồm râu; không làm tròn/gộp (LOCKED SWING-004, SWING-009). |
+| `pivot_time` | `datetime` UTC | R | `open_time` của nến cực trị. |
+| `status` | `{"TENTATIVE","CONFIRMED"}` | R | `TENTATIVE` không bao giờ đi vào quyết định yêu cầu xác nhận (SWG-03, ENG-32). |
+| `detected_at` | `datetime` UTC | R | `close_time` của nến đầu tiên mà swing xuất hiện (ở dạng tạm thời hoặc xác nhận). |
+| `confirmed_at` (= `confirmed_time` của DEC-SWING-001) | `datetime` UTC \| `None` | R nếu `CONFIRMED` | `close_time` của nến có Close đảo chiều đủ `k * atr_at_pivot` (LOCKED SWING-005, SWING-012). Thứ tự xử lý trên cùng nến: [UNRESOLVED → SWING-OPEN-03]. Validation: `confirmed_at >= pivot_time` (DEC-SWING-001 §4.6); khi triển khai đặt tên trường thống nhất một trong hai. |
+| `confirmation_bar_time` | `datetime` UTC \| `None` | O | `open_time` của nến xác nhận (tiện truy vết). |
+| `level` | `{"MINOR","STRUCTURAL"}` | R | Cấp ZigZag (LOCKED SWING-003); hai cấp có chuỗi pivot độc lập. STRUCTURAL → Dow chính; MINOR → dao động phụ/nhịp hồi/Entry (LOCKED SWING-013). |
+| `atr_at_pivot` | `float` | R | ATR(14) tương thích MT5 `iATR` tại nến cực trị, đóng băng làm ngưỡng xác nhận (LOCKED SWING-002, SWING-007; parity: SWING-OPEN-02). |
+| `pivot_bar_id`, `confirmation_bar_id`, `atr_source` | `str` | O | Lưu khi dữ liệu cho phép để phát lại chính xác (DEC-SWING-001 §1.2). |
+| `algorithm_id` | `str` | R | Tên + phiên bản thuật toán swing (SWG-01: cùng một thuật toán cho backtest/paper/live). |
+| `params_hash` | `str` | R | Hash tham số swing đã dùng. |
+
+Bất biến: khi `status = CONFIRMED`, mọi trường là cố định vĩnh viễn (SWG-04). Swing `TENTATIVE` có thể biến mất hoặc bị thay; việc đó **không** được tính là repaint vì nó chưa từng được dùng.
+
+---
+
+## 3. MarketStructure
+
+Ảnh chụp cấu trúc Dow của một (`symbol`, `timeframe`) tại thời điểm `T`, chạy riêng cho H1 và H4, chỉ từ pivot **STRUCTURAL** `CONFIRMED` có `confirmed_at <= T` (SWING-013) và nến có `close_time <= T`. Sự kiện xử lý theo thời điểm sẵn có tăng dần (DOW-21).
+
+### 3.1. LabeledSwing (thành phần)
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `swing_id` | `str` | R | Tham chiếu `SwingPoint` STRUCTURAL đã xác nhận. |
+| `label` | `{"HH","HL","LH","LL","EH","EL","FIRST"}` | R | So với pivot Structural **cùng loại liền trước** đã xác nhận; trong epsilon (SWING-009) → `EH`/`EL`, không phải HH/HL/LH/LL (DOW-11). `FIRST` = chưa có pivot cùng loại để so (PROPOSED). ATR dùng cho epsilon: [UNRESOLVED → SWING-OPEN-04]. |
+| `compared_to` | `str` \| `None` | R | `swing_id` của pivot tham chiếu (None nếu `FIRST`). |
+| `labeled_at` | `datetime` UTC | R | `= confirmed_at` của swing. |
+
+### 3.2. StructureEvent (thành phần, append-only)
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `event_id` | `str` | R | Xác định. |
+| `kind` | enum, xem dưới | R | |
+| `event_time` | `datetime` UTC | R | Thời điểm sẵn có của sự kiện (`close_time` nến gây ra / `confirmed_at` pivot). |
+| `trigger_bar_time` | `datetime` UTC | R | `open_time` của nến đó. |
+| `trigger_close` | `float` \| `None` | R với sự kiện phá mốc | Close của nến kích hoạt. |
+| `reference_id`, `reference_price` | | R với sự kiện phá mốc | Mốc Protected bị phá. |
+| `state_before`, `state_after` | `TrendState` | R | |
+
+`kind`:
+- `PROTECTED_HL_SET`, `PROTECTED_LH_SET` – mốc được xác lập/cập nhật sau khi HH/LL xác nhận (DOW-12, DOW-13).
+- `PROTECTED_HL_VIOLATED` – `close < PHL` **strict**; UP → TRANSITION (DOW-15, DOW-17). Bằng đúng mốc hoặc chỉ râu xuyên: không tạo sự kiện.
+- `PROTECTED_LH_BROKEN` – `close > PLH` strict; DOWN → TRANSITION; ghi log là trigger độc lập (DOW-14, DOW-21).
+- `TREND_CONFIRMED_UP`, `TREND_CONFIRMED_DOWN` – từ `UNDETERMINED` (cặp rõ ràng + Protected, DOW-16) hoặc từ `TRANSITION` (cặp mới sau điểm phá + Protected, DOW-21).
+- (Tùy chọn) `WICK_PIERCE_PROTECTED`, `CLOSE_EQUAL_PROTECTED` – chỉ log/kiểm thử biên, không đổi trạng thái.
+
+### 3.3. TrendState (enum) – LOCKED DOW-21
+
+| Giá trị | Ý nghĩa | Rule |
+|---|---|---|
+| `UNDETERMINED` | Chưa có cặp HH+HL / LL+LH rõ ràng kèm Protected, hoặc thiếu `analysis_start_utc`. Không tín hiệu. | DOW-16, DOW-20 |
+| `UP` | Xu hướng tăng đã xác nhận, Protected HL hoạt động. Nhãn Telegram `UPTREND`. | DOW-12, DOW-16, DOW-21 |
+| `DOWN` | Xu hướng giảm đã xác nhận, Protected LH hoạt động. Nhãn Telegram `DOWNTREND`. | DOW-13, DOW-16, DOW-21 |
+| `TRANSITION` | Mốc bảo vệ vừa bị phá bằng Close; chờ cặp cấu trúc mới đã xác nhận + Protected. Không tín hiệu. | DOW-14, DOW-15, DOW-21 |
+
+Trường phụ (PROPOSED): `transition_from ∈ {"UP","DOWN"}` và `transition_trigger_event_id` để truy vết hướng phá. Bảng chuyển trạng thái: [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md) mục 6.3.
+
+### 3.4. MarketStructure (snapshot)
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `symbol`, `timeframe` | | R | `timeframe ∈ {"H1","H4"}`; H4 chỉ dùng nến H4 đã đóng (ENTRY-008). |
+| `as_of` | `datetime` UTC | R | `close_time` của nến cuối được dùng. |
+| `analysis_start_utc` | `datetime` UTC \| `None` | R | Mốc đã lưu (DOW-20); `None` → `trend_state = UNDETERMINED`. |
+| `trend_state` | `TrendState` | R | |
+| `state_since` | `datetime` UTC \| `None` | R | |
+| `labeled_swings` | `tuple[LabeledSwing, ...]` | R | Chỉ STRUCTURAL, `confirmed_at <= as_of`. |
+| `protected_hl`, `protected_lh` | `ProtectedSwing` \| `None` | R | |
+| `latest_impulse` | `(start_swing_id, end_swing_id)` \| `None` | R | Impulse Structural đã xác nhận đầy đủ gần nhất (UP: Low→High, DOWN: High→Low) – dùng cho ENTRY-001. |
+| `events` | `tuple[StructureEvent, ...]` | R | Append-only. |
+| `rule_version`, `config_hash` | `str` | R | |
+
+Validation: snapshot tại `T` trên dữ liệu cắt tại `T` giống hệt snapshot toàn bộ lọc `<= T` (ENG-31, SWING-014).
+
+---
+
+## 4. ProtectedSwing
+
+Mốc bảo vệ cấu trúc; kiểu **riêng**, không dùng chung với swing đặt SL (SL-04, RISK-001).
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `protected_id` | `str` | R | Xác định từ (`role`, `swing_id`). |
+| `role` | `{"PROTECTED_HL","PROTECTED_LH"}` | R | |
+| `swing_id` | `str` | R | Pivot STRUCTURAL `CONFIRMED`. |
+| `price` | `float` | R | = `SwingPoint.price`; so với **Close** strict theo độ chính xác chuẩn hóa (DOW-17). |
+| `pivot_time`, `swing_confirmed_at` | `datetime` UTC | R | |
+| `led_to_swing_id` | `str` | R | HH (cho PROTECTED_HL) / LL (cho PROTECTED_LH) Structural xác nhận gần nhất mà pivot này đứng **ngay trước và dẫn tới** (DOW-12, DOW-13). |
+| `designated_at` | `datetime` UTC | R | `= confirmed_at` của `led_to_swing_id` (chỉ cập nhật sau khi HH/LL xác nhận). |
+| `status` | `{"ACTIVE","VIOLATED","SUPERSEDED"}` | R | `VIOLATED` chỉ do Close vượt strict; `SUPERSEDED` khi HH/LL mới xác nhận thay mốc. |
+| `violated_at`, `violation_bar_time`, `violation_close` | | R nếu `VIOLATED` | |
+| `superseded_at`, `superseded_by` | | R nếu `SUPERSEDED` | |
+
+---
+
+## 5. Trendline
+
+Đường từ pivot STRUCTURAL đã xác nhận; chỉ là bộ lọc/nguồn Entry, **không** đổi Dow (TL-02, TL-03, DOW-22).
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `trendline_id` | `str` | R | Xác định từ (`symbol`, `timeframe`, `direction`, ID 3 pivot neo). |
+| `version` | `int` | R | Tăng khi cặp neo xác nhận mới thay đường (TREND-004). |
+| `symbol`, `timeframe` | | R | Hiện chỉ H1 (TREND-002, TREND-005). |
+| `direction` | `{"BULL","BEAR"}` | R | Một đường hoạt động mỗi (symbol, timeframe, direction) (TREND-004). |
+| `anchor_1_id`, `pivot_mid_id`, `anchor_2_id` | `str` | R | BULL: L1, H1, L2 (L2 > L1); BEAR: H1, L1, H2 (H2 < H1). Đường đi qua anchor_1–anchor_2 (TREND-001). |
+| `anchor_1_bar_index`, `anchor_2_bar_index` | `int` | R | Chỉ số nến thực quan sát được (không nến cuối tuần giả) (TREND-003). |
+| `anchor_1_price`, `anchor_2_price` | `float` | R | |
+| `break_prerequisite_time` | `datetime` UTC | R | `close_time` của nến đã đóng phá lên trên H1 (BULL) / xuống dưới L1 (BEAR) (TREND-001; nghĩa "phá": Q-093). |
+| `available_at` | `datetime` UTC | R | `max(confirmed_at các neo, break_prerequisite_time)` – đường không tồn tại trước thời điểm này (TREND-006, TL-06). |
+| `slope_per_bar` | `float` | R | `(anchor_2_price − anchor_1_price) / (anchor_2_bar_index − anchor_1_bar_index)`; `value_at(bar_index)` tuyến tính theo chỉ số nến. |
+| `status` | `{"ACTIVE","BROKEN","INACTIVE_DOW","SUPERSEDED"}` | R | `BROKEN`: nến đóng vượt đường quá epsilon (TREND-002); `INACTIVE_DOW`: Dow rời chiều tương ứng (TREND-004); `SUPERSEDED`: phiên bản mới. |
+| `status_changed_at` | `datetime` UTC \| `None` | O | |
+| `events` | `tuple[TrendlineEvent, ...]` | R | Append-only. |
+
+`TrendlineEvent`: `kind ∈ {"TOUCH","BREAK"}` (TL-04), `event_time`, `bar_index`, `line_value`, `price_used` (`TOUCH`: râu hoặc quote live trong dải dung sai và nến đã đóng gần nhất đúng phía; `BREAK`: Close nến đã đóng vượt epsilon). `BREAK` không sinh `StructureEvent` (DOW-22).
+
+---
+
+## 6. CorrectionZone
+
+Hành lang điều chỉnh của impulse Structural gần nhất – nguồn `CORRECTION_ZONE` (ENTRY-001).
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `zone_id` | `str` | R | Xác định từ (`symbol`, `timeframe`, `impulse_start_id`, `impulse_end_id`). |
+| `symbol`, `timeframe` | | R | H1. |
+| `direction` | `{"UP","DOWN"}` | R | UP: impulse Low→High; DOWN: High→Low. |
+| `impulse_start_id`, `impulse_end_id` | `str` | R | Pivot Structural đã xác nhận đầy đủ. |
+| `impulse_start_price`, `impulse_end_price` | `float` | R | |
+| `corridor_low`, `corridor_high` | `float` | R | Dải hồi 1/3–2/3 của impulse. |
+| `subzones` | `tuple[(fraction: float, low: float, high: float), ...]` | R | 3 vùng con tâm tại 1/3, 1/2, 2/3; nửa rộng `h` đóng băng (ENTRY-003); cắt trong hành lang. |
+| `half_width` | `float` | R | `h` lúc tạo (ENTRY-003). |
+| `created_at` | `datetime` UTC | R | `>= confirmed_at` của `impulse_end_id`. |
+| `status` | `{"ACTIVE","CANCELLED","EXPIRED","ALERTED"}` | R | Hủy theo ENTRY-005. |
+
+Hồi < 1/3 không làm mất xu hướng (DOW-19) nhưng không tạo vùng con nào được chạm.
+
+---
+
+## 7. EntryCandidate
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `candidate_id` | `str` | R | Xác định từ (`symbol`, `side`, chân cấu trúc, các `source_ids` đã sắp xếp). |
+| `setup_identity` | `str` | R | Khóa ổn định cho TG-09 (thành phần: Q-071 một phần). |
+| `symbol`, `timeframe` | | R | `timeframe = "H1"` (ENTRY-006, TG-08). |
+| `side` | `Side` | R | BUY chỉ khi H4 `UP` và H1 `UP`; SELL chỉ khi H4 `DOWN` và H1 `DOWN` (ENTRY-006). |
+| `sources` | `tuple[EntrySource, ...]` | R | ⊆ {`TRENDLINE_INTERACTION`, `CORRECTION_ZONE`, `HL_LH_RETEST`} (ENTRY-008); nhiều phần tử khi là vùng hợp lưu (giao – ENTRY-004). |
+| `source_ids` | `tuple[str, ...]` | R | Thứ tự xác định (ENTRY-004). |
+| `structural_leg_id` | `str` | R | Chân cấu trúc (impulse/pivot) mà ứng viên thuộc về; bị thay → hủy (ENTRY-005). |
+| `analysis_low`, `analysis_high` | `float` | R | Vùng theo giá phân tích (Bid của nến). |
+| `entry_low`, `entry_high` | `float` | R | Vùng giá **thực thi**: BUY = dải Ask, SELL = dải Bid; `entry_low <= entry_high` (ENTRY-003, ENTRY-008). Vùng trendline chiếu theo nến hiện tại tới khi cảnh báo, rồi đóng băng. |
+| `half_width` | `float` | R | `h` đóng băng lúc tạo (ENTRY-003). |
+| `atr14_at_creation`, `spread_at_creation`, `tick_size` | `float` | R | Snapshot (ENTRY-008). |
+| `trendline_id`, `trendline_version` | `str`, `int` | R | Đường hoạt động dùng cho bộ lọc TREND-005 (bắt buộc trong V1.1). |
+| `h1_state`, `h4_state` | `TrendState` | R | Trạng thái lúc tạo. |
+| `protected_id` | `str` | R | |
+| `created_at` | `datetime` UTC | R | `close_time` nến H1 đã đóng tạo ứng viên. |
+| `expires_at` | `datetime` UTC | R | `close_time` của nến H1 đã đóng thứ 12 sau khi tạo (ENTRY-005). |
+| `status` | `{"ACTIVE","ALERTED","CANCELLED","EXPIRED","REJECTED"}` | R | Không gửi tin khi CANCELLED/EXPIRED (ENTRY-005). |
+| `cancel_reason` | `str` \| `None` | O | Một trong các lý do ENTRY-005 (nội bộ). |
+
+Không có trường nến xác nhận (ENTRY-007).
+
+---
+
+## 8. RiskPlan
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `plan_id`, `candidate_id` | `str` | R | |
+| `side` | `Side` | R | |
+| `quote_bid`, `quote_ask`, `quote_time` | `float`, `float`, `datetime` UTC | R | Quote live dùng để chốt (RISK-007); cũ/không hợp lệ → loại (RISK-008). |
+| `entry_low`, `entry_high` | `float` | R | Vùng thực thi đã đóng băng. |
+| `worst_entry` | `float` | R | BUY `entry_high`, SELL `entry_low` (RISK-003). |
+| `slippage_per_side`, `fee_per_unit` | `float`, `float` \| `None` | R | Slippage mặc định 1 tick/phía (RISK-007); phí thiếu → `None`. |
+| `cost_model_complete` | `bool` | R | `False` khi thiếu dữ liệu phí (RISK-007). |
+| `sl_swing_id` | `str` | R | HL/LH Structural gần nhất phía ngoài vùng, hoặc Protected dự phòng (RISK-001). |
+| `sl_source` | `{"STRUCTURAL","PROTECTED_FALLBACK"}` | R | |
+| `sl_buffer` | `float` | R | `max(0.25*ATR14, current_spread, 2*tick_size)` (RISK-001). |
+| `sl_price` | `float` | R | Làm tròn thận trọng theo `trade_tick_size` (RISK-010). |
+| `risk_net` | `float` | R | Rủi ro từ `worst_entry` gồm slippage + phí (RISK-003). |
+| `opposing_levels` | `tuple[(price: float, swing_id: str), ...]` | R | Pivot Structural xác nhận trong 300 nến H1 đã đóng, phía đối diện (RISK-009). |
+| `tp_price` | `float` | R | Mặc định 2R net; mở rộng theo RISK-006 (công thức: Q-094); làm tròn thận trọng (RISK-010). |
+| `rr_net` | `float` | R | `>= 2.0` mới hợp lệ (RISK-004). |
+| `status` | `{"VALID","REJECTED"}` | R | |
+| `reject_reasons` | `tuple[str, ...]` | R | Mã theo RISK-008 (quote cũ, SL > 4 ATR, spread > 0.15 ATR, cản trước 2R, hết hạn, trùng...). |
+| `computed_at` | `datetime` UTC | R | Thời điểm chốt (quote touch). |
+
+---
+
+## 9. TradeSignal
+
+Tạo khi quote live chạm lần đầu một ứng viên đủ điều kiện và `RiskPlan.status = VALID` (ENTRY-007). Bất biến sau khi gửi (ARC-06).
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `signal_id` | `str` | R | Xác định từ `setup_identity`. |
+| `setup_identity` | `str` | R | Một cảnh báo mỗi setup (TG-09; thành phần: Q-071 một phần). |
+| `symbol`, `side` | | R | Hiển thị. |
+| `trend_label` | `{"UPTREND","DOWNTREND"}` | R | Hiển thị; từ `UP`/`DOWN` của H1 (khớp H4). |
+| `entry_low`, `entry_high`, `sl_price`, `tp_price` | `float` | R | Hiển thị; giá đã làm tròn theo `trade_tick_size` (RISK-010); định dạng hiển thị: Q-072. |
+| `timeframe` | `"H1"` | R | **Chỉ nội bộ** (TG-03, TG-08). |
+| `sources`, `candidate_id`, `plan_id` | | R | Nội bộ (TG-04, TG-09). |
+| `setup_created_at` | `datetime` UTC | R | = `EntryCandidate.created_at` (nến đã đóng). |
+| `touched_at` | `datetime` UTC | R | Thời điểm quote chạm (live) hoặc thời điểm mô phỏng (backtest). |
+| `status` | `SignalStatus` | R | PROPOSED: `CREATED`, `NOTIFYING`, `NOTIFIED`, `NOTIFY_FAILED`, `SUPPRESSED_DUPLICATE`. Không có tin hủy/trạng thái trong V1.1 (ENTRY-005); vòng đời nội bộ khác: Q-070 một phần. |
+| `reason_codes`, `rule_version`, `config_hash` | | R | Nội bộ. |
+| `notification` | `NotificationRecord` \| `None` | O | |
+
+`NotificationRecord`: `channel`, `message_id`, `first_attempt_at`, `sent_at`, `attempts`, `last_error` (đã che bí mật – ENG-41).
+
+### 9.1. Thông điệp Telegram (LOCKED – TG-02, TG-03, DEC-PACK §4)
+
+```text
+{symbol} — {side}
+Xu hướng: {trend_label}
+Entry: {entry_low} - {entry_high}
+SL: {sl_price}
+TP: {tp_price}
+```
+
+Không có trường nào khác (không lý do, trạng thái, timeframe). Định dạng hiển thị số: [UNRESOLVED → Q-072].
+
+---
+
+## 10. Ma trận thời điểm sẵn có (chống look-ahead)
+
+| Đối tượng | Trường sẵn có | Được dùng tại `T` khi |
+|---|---|---|
+| Candle | `close_time` | `close_time <= T` |
+| MarketQuote | `quote_time` (UTC) | Chỉ dùng cho chạm/chốt Risk; không dùng để dựng setup (ENTRY-007) |
+| SymbolSpecification | `retrieved_at` | Spec có hiệu lực tại lúc dùng |
+| AnalysisManifest | `created_at` | Cố định; không thay khi restart |
+| SwingPoint | `confirmed_at` | `status = CONFIRMED` và `confirmed_at <= T` |
+| LabeledSwing | `labeled_at` | `labeled_at <= T` |
+| ProtectedSwing | `designated_at`; trạng thái theo `violated_at` / `superseded_at` | `designated_at <= T`; trạng thái đánh giá theo các mốc `<= T` |
+| StructureEvent | `event_time` | `event_time <= T` |
+| Trendline | `available_at`; sự kiện theo `event_time` | `available_at <= T` (TREND-006) |
+| CorrectionZone | `created_at` | `created_at <= T` |
+| EntryCandidate | `created_at` | `created_at <= T` (setup chỉ dùng nến H1/H4 đã đóng – ENTRY-007) |
+| RiskPlan | `computed_at` (quote touch) | `computed_at <= T` |
+| TradeSignal | `touched_at` | `touched_at <= T`; không phát tín hiệu hồi tố (TREND-006) |
+
+Test bắt buộc cho mọi tầng (ENG-31): chạy trên dữ liệu cắt tại `T` và trên toàn bộ dữ liệu → mọi đối tượng có thời điểm sẵn có `<= T` phải giống hệt nhau (kể cả ID).

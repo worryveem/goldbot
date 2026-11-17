@@ -1,0 +1,358 @@
+# TECHNICAL SPECIFICATION – Gold Trading Signal Bot (MVP, quy tắc V1.1)
+
+- Trạng thái tài liệu: **PROPOSED (D-011)** – đặc tả làm việc cho Context 02 trở đi (chuẩn hóa ở Prompt #02, 2026-11-17, theo DEC-SWING-001, DEC-ARCH-002, DEC-PACK-DOW-TREND-RISK-2026-11-17, DEC-SWING-002, DEC-AGENT-001). Nội dung trích từ rule LOCKED có hiệu lực theo STRATEGY_RULES; các diễn giải gắn **[PROPOSED]** chưa phải luật.
+- Nguồn luật: [STRATEGY_RULES.md](STRATEGY_RULES.md) (thắng mọi tài liệu khác). Đặc tả này **không** thêm quy tắc giao dịch và **không** chọn threshold. Điểm chưa chốt được đánh dấu **[UNRESOLVED → Q-xxx / SWING-OPEN-xx]** ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md)).
+- Tài liệu đi kèm: [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md), [DATA_CONTRACTS.md](DATA_CONTRACTS.md), [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md), [architecture.md](architecture.md) mục 6.
+
+Ký hiệu:
+- **[LOCKED X]** – hành vi bắt buộc theo rule X.
+- **[PROPOSED]** – thiết kế/diễn giải kỹ thuật của Agent, chưa duyệt, không phải luật chiến lược.
+- **[UNRESOLVED → Q]** – không được code cho tới khi Q được trả lời; config tương ứng không có giá trị mặc định (ENG-15).
+
+---
+
+## 1. Phạm vi MVP
+
+**Trong phạm vi** (GEN-01, GEN-02, D-001, D-003, ARCH-001…008):
+1. Nến XAUUSD H1 và H4 đã đóng, UTC, từ MT5 (chỉ đọc); H4 tải trực tiếp từ broker (DEC-PACK §5). Giá Bid/Ask live đọc bằng hàm MT5 chỉ đọc (ENG-53).
+2. Swing (2 cấp) → Dow (H1 và H4) → trendline → vùng Entry → SL/TP → cảnh báo BUY/SELL khi giá live chạm vùng.
+3. Thông báo Telegram tối giản (TG-02, TG-03), chỉ H1 phát cảnh báo (TG-08), một cảnh báo mỗi setup (TG-09).
+4. Backtest tuần tự dùng chung code với live (ENG-33), **chỉ mô phỏng** (ARCH-007), đánh giá ngoài mẫu trước khi dựa vào cảnh báo (GEN-05, DEC-PACK §4).
+5. Lưu trữ nội bộ tín hiệu, lý do, trạng thái, nguồn, timeframe (TG-04, TG-09).
+
+**Ngoài phạm vi**: đặt/sửa/hủy/đóng lệnh dưới mọi hình thức, EA/script giao dịch trong MT5, tự động gửi giao dịch tới broker (GEN-04, TG-06, ARCH-001…008, ENG-50…57); ML làm điều kiện tín hiệu (GEN-03); tối ưu SL/TP theo kết quả backtest (TP-06); Docker/FastAPI/React/DB server (ENG-05); tin hủy/trạng thái trên Telegram trong V1.1 (ENTRY-005).
+
+**Còn chặn** (Prompt #02, 2026-11-17): **không** câu hỏi mở nào chặn Context 02–07. Live alert bị cấm cho tới khi chạy kiểm thử parity ATR (SWING-017; dữ liệu tham chiếu lấy bằng script MQL5 chỉ đọc – ENG-54). Signal/Telegram/Backtest còn Q-004, Q-070, Q-071, Q-072, Q-073, Q-074, Q-075, Q-077, Q-080. Các diễn giải đánh dấu PROPOSED trong tài liệu này cần chủ dự án xác nhận khi triển khai.
+
+---
+
+## 2. Kiến trúc tổng quát
+
+```text
+             ┌──────────── pipeline phân tích thuần theo (symbol, timeframe, closed bars) ───────────┐
+H4 closed ─► │ Swing(H4) ─► Dow(H4) ───────────────────────────────── direction filter (ENTRY-006)   │
+H1 closed ─► │ Swing(H1) ─► Dow(H1) ─┬─► Trendline(H1) ─┐                                             │
+             │                       └─► S/R levels ────┼─► Entry candidates ─► Risk (sơ bộ)          │
+             └──────────────────────────────────────────┴─────────────────────────────┬────────────────┘
+                                                                                       ▼
+Bid/Ask live (read-only) ─────────────► Touch monitor (ENTRY-007) ─► Risk (chốt theo giá live, RISK-007/008)
+                                                                                       ▼
+                                      Signal Engine ◄──► Signal Store ─► Telegram Notifier (H1 only, TG-08)
+```
+
+- Tầng phân tích là **hàm thuần** trên nến đã đóng + config (ENG-12). Touch monitor là hàm thuần trên (ứng viên đã đóng băng, quote) – I/O lấy quote nằm ở rìa.
+- Trạng thái thật cần lưu: Signal Store (ứng viên đã cảnh báo, `NotificationRecord`), mốc `analysis_start_utc` + metadata (DOW-20).
+- Live và backtest dùng **cùng** `analyze` + touch logic (ENG-33); backtest thay quote live bằng mô hình chạm thận trọng trên OHLC hoặc tick lịch sử (ENTRY-007, ENTRY-008, RISK-010).
+
+### 2.1. Vòng chạy (PROPOSED)
+
+```text
+on H4 bar close T4:  dow_h4 = analyze_dow(closed H4 bars from analysis_start_utc .. T4)
+on H1 bar close T1:  snap = analyze_h1(closed H1 bars .. T1, dow_h4 as of T1)   # candidates, frozen h, expiry
+                     store.refresh_candidates(snap)                                # cancel per ENTRY-005
+every quote tick q:  for c in active candidates: if first_touch(c, q):           # BUY Ask / SELL Bid in band
+                         plan = finalize_risk(c, q)                                # RISK-001..010 with live spread
+                         if plan.valid and not store.alerted(c.setup_id): store.create_signal(); notify()
+```
+
+- Setup và bộ lọc hướng chỉ dùng thông tin tới nến H1/H4 **đã đóng** gần nhất (ENTRY-007, ENTRY-008). H4 chỉ dùng nến đã đóng.
+- `analysis_start_utc` / mốc khởi tạo được chọn một lần, ghi vào **manifest** và giữ cố định; restart phục hồi snapshot hợp lệ hoặc replay từ mốc; không reseed bằng 250 nến gần nhất; thiếu/không tin cậy → UNDETERMINED, không tín hiệu (DOW-20, SWING-015). Warm-up mặc định 250 nến thực (SWING-015); warm-up là 250 nến thực đầu tiên **sau** mốc, không ứng viên/tín hiệu trong warm-up; H1 chỉ phát khi H1 và H4 qua warm-up (SWING-022); bootstrap theo SWING-021.
+- Nhịp đọc quote, máy chạy: [UNRESOLVED → Q-074]. Xử lý tín hiệu lỡ trong lúc dừng: [UNRESOLVED → Q-075].
+- Batch và incremental phải cho kết quả giống nhau (SWING-014; test bắt buộc).
+
+---
+
+## 3. Quy tắc LOCKED ràng buộc thiết kế
+
+| Nhóm | Rule | Hệ quả bắt buộc cho code |
+|---|---|---|
+| Chung | GEN-01…05, ARCH-001…008 | Chỉ phân tích + thông báo; MT5 read-only; không ML trong điều kiện; không kết luận lợi nhuận trước OOS. |
+| Swing | SWG-01…04, SWING-001…014 | ZigZag ATR(14) MT5-compatible, 2 cấp độc lập, xác nhận bằng Close, bất biến, causal. |
+| Dow | DOW-01…06, DOW-11…22 | FSM `UNDETERMINED/UP/DOWN/TRANSITION`; phá mốc bằng Close **strict**; phá → TRANSITION, không thẳng sang chiều ngược; chỉ Structural đổi Dow; trendline không đổi Dow. |
+| Trendline | TL-01…06, TREND-001…006 | Dựng L1→H1→L2 / H1→L1→H2 trên Structural; chạm ≠ phá; phá bằng nến đóng; trục số nến thực; một đường hoạt động mỗi chiều; bộ lọc bắt buộc. |
+| Entry | ENT-01…06, ENT-08, ENTRY-001…008 | 3 nguồn; `h` đóng băng; giao vùng chồng lấn; hủy sau 12 nến H1; H4+H1 cùng hướng; cảnh báo khi giá live chạm lần đầu; không nến xác nhận. |
+| Risk | SL-04, TP-01…04, TP-06, RISK-001…010 | SL dưới/ trên pivot Structural + buffer; R từ giá bất lợi nhất + chi phí; R:R net ≥ 2.0; loại khi có cản trước 2R; làm tròn theo `trade_tick_size`. |
+| Telegram | TG-01…06, TG-08, TG-09 | 6 trường; không lý do/timeframe/trạng thái; chỉ H1 phát; một tin mỗi setup; không tin hủy (ENTRY-005). |
+
+---
+
+## 4. Market Data (Context 02)
+
+**Trách nhiệm**: chuỗi nến đã đóng H1/H4, UTC, đã kiểm tra; quote Bid/Ask live; thông tin symbol. Không phân tích.
+
+**Tái sử dụng** (D-007 PROPOSED): `MT5Client.fetch_rates`, `BrokerClock`, `quality.*`, `storage.*`, `collect.collect`. Chi tiết: [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md) mục 2.1.
+
+1. Bỏ nến chưa đóng theo `open_time + bar_duration <= now` (ENG-22); không đưa nến đang hình thành (ví dụ `copy_rates_from_pos(..., 0, ...)`) vào engine dựa trên Close (DEC-PACK §5).
+2. Trùng/sai thứ tự/OHLC sai: theo ENG-24; không sửa giá. Gap: phân loại, không lấp (ENG-23, SWING-011).
+3. **H4 tải trực tiếp từ broker** (DEC-PACK §5, đóng Q-009). Phải sửa `cleaning.row_violations` để kiểm lưới H4 theo giờ server broker (hiện kiểm lưới UTC → loại toàn bộ nến H4).
+4. **Thời gian**: giữ chuyển đổi giờ server → UTC qua `BrokerClock` (ENG-20, D-006). Câu "MT5 market timestamps are UTC" của DEC-PACK mâu thuẫn bằng chứng đã kiểm chứng → **không áp dụng**; thời gian tick/quote cũng là giờ server, đi qua `BrokerClock` (ENG-20, Q-092 đã đóng – DEC-AGENT-001).
+5. Thông tin symbol cần thu thập/lưu: `trade_tick_size`, `point`, `digits` (SWING-009, ENTRY-003, RISK-001, RISK-010 – `point` không phải lúc nào cũng bằng `tick_size`); nguồn giá nến (Bid) – DOW-18.
+6. Quote live: `symbol_info_tick` (Bid, Ask, thời điểm) – kiểm tra quote cũ/không hợp lệ (RISK-008). Ngưỡng "stale": [UNRESOLVED – thuộc Q-074, PROPOSED đặt trong config].
+7. Test tĩnh toàn repo: không hàm lệnh MT5, không EA/script giao dịch (ENG-50, ENG-53, ENG-54).
+
+**Edge cases**: nến H4 cuối tuần đóng sớm; đổi lịch nghỉ broker; DST lệch lưới H4 UTC; history ngắn hơn yêu cầu; mất kết nối (không ghi file nửa vời); terminal vắng mặt → test bằng mock, tích hợp thật ghi UNVERIFIED.
+
+---
+
+## 5. Swing Detection (Context 03)
+
+### 5.1. Đặc tả
+
+[LOCKED SWG-01…04, SWING-001…020] ([DEC-SWING-001](decisions/DEC-SWING-001.md), [DEC-SWING-002](decisions/DEC-SWING-002.md)):
+- **ATR** (SWING-002, SWING-016): period 14; `TR = max(H-L, |H-prevClose|, |L-prevClose|)` với `prevClose` là Close của nến **thực** liền trước (không nến giả – SWING-011); ATR = **SMA của 14 TR gần nhất**; không Wilder RMA; chỉ nến đã đóng; giữ float đầy đủ nội bộ, chỉ làm tròn theo `tick_size` ở đầu ra cần thiết. Tự hiện thực trong Python (gói Python không có `mt5.iATR()`). `features/indicators.atr` (Wilder RMA, TR gap-aware) **không** dùng.
+- **Parity** (SWING-017): đối chiếu ≥ 500 giá trị ATR hợp lệ trên dữ liệu thực cùng symbol/timeframe/broker; sai lệch ≤ `max(1e-8, 1e-6 × median ATR)`; không đối chiếu được → trạng thái `ATR PARITY UNVERIFIED`, không tuyên bố khớp MT5, **không bật live alert**. Giá trị tham chiếu MT5 lấy bằng script/indicator MQL5 **chỉ đọc** xuất `iATR` ra CSV (ENG-54), dự phòng xuất thủ công.
+- **Hai cấp độc lập** MINOR k=1.5 / STRUCTURAL k=3.0; trạng thái riêng `(symbol, timeframe, level)` (SWING-003, SWING-015).
+- **Khởi tạo** (SWING-015): warm-up mặc định 250 nến thực (cấu hình được); pivot đầu tiên qua bootstrap, không mặc định HIGH/LOW; mốc trong manifest, cố định; restart = snapshot hợp lệ hoặc replay từ mốc; không đủ dữ liệu / không tin cậy → không tín hiệu.
+- **Equal** (SWING-009, SWING-019): giữ giá thực; `epsilon = max(2*tick_size, 0.02*ATR)` với ATR **đóng băng tại pivot mới hơn**; cực trị bằng tuyệt đối → giữ **lần xuất hiện đầu tiên**; equal không thành HH/LL.
+- **Dữ liệu lỗi** (SWING-020): ATR không hợp lệ/0 → tạm dừng cập nhật; OHLC sai → từ chối; trùng mâu thuẫn → lỗi; không nến giả; phân biệt nghỉ hợp lệ / mất dữ liệu trong phiên (tái sử dụng `quality.detect_gaps`); không xác minh được → fail closed; phục hồi bằng replay từ checkpoint/mốc. Gap "unclassified" theo SWING-023: lịch sử chấp nhận + ghi report; ứng viên cắt gap > `quality.max_unexpected_gap_hours` bị hủy (`data_gap`); live fail closed khi dữ liệu không cập nhật.
+- STRUCTURAL → Dow chính, Protected, neo Trendline, SL, S/R; MINOR → dao động phụ/nhịp hồi/Entry, không đổi Dow (SWING-013).
+
+### 5.2. State machine (SWING-018, SWING-005…008, SWING-010, SWING-012)
+
+```text
+BOOTSTRAP ──(SWING-021: theo dõi run_high + run_low; pivot đầu tiên = phía có Close đảo chiều đủ k*ATR trên nến không cập nhật phía đó; cả hai cùng nến → hoãn)──► SEEK_HIGH | SEEK_LOW
+SEEK_HIGH: ứng viên = High cao nhất (giá, thời điểm, ATR đóng băng tại nến đó)
+   nến có High > ứng viên        → cập nhật ứng viên (giá, pivot_time, ATR); KHÔNG xác nhận trên nến này
+   nến không cập nhật cực trị, Close <= H - k*A, không mơ hồ → CONFIRM (pivot HIGH, confirmed_time = close_time)
+   outside bar / thứ tự không suy ra được → hoãn xác nhận
+CONFIRM ─► SWITCH: pivot bất biến; ứng viên LOW bắt đầu từ NẾN TIẾP THEO ─► SEEK_LOW (đối xứng)
+Tối đa một pivot xác nhận mỗi nến mỗi cấp; batch ≡ incremental replay với cùng dữ liệu + mốc.
+```
+
+Cực trị bằng tuyệt đối với ứng viên hiện tại: **không** cập nhật (giữ lần đầu – SWING-019). Phân định "outside bar gây mơ hồ" khi ứng viên đang SEEK_HIGH mà nến vừa có High mới vừa có Close thỏa ngưỡng: theo SWING-018 nến cập nhật cực trị không được xác nhận → không có mơ hồ cần suy đoán [diễn giải của Agent – PROPOSED, cần xác nhận].
+
+### 5.3. Giao diện (PROPOSED)
+
+`detect_swings(candles, swing_config, level, anchor) -> SwingSeries`; `SwingSeries.confirmed(as_of=T)`; `SwingSeries.tentative(as_of=T)` chỉ để hiển thị/log; `SwingState` có thể snapshot/khôi phục (SWING-015).
+
+### 5.4. Edge cases phải có test
+
+Hai đỉnh bằng nhau (EH/EL); outside bar (hoãn); râu vượt ngưỡng nhưng Close chưa (không xác nhận); ứng viên cập nhật cực trị + ATR; swing sát gap cuối tuần; nến phẳng; swing ở nến cuối (chỉ tạm thời); dữ liệu bắt đầu giữa sóng.
+
+---
+
+## 6. Dow Structure (Context 04)
+
+### 6.1. Trách nhiệm
+
+Chạy độc lập trên H1 và H4 với pivot **STRUCTURAL** đã xác nhận: gán nhãn, chọn Protected HL/LH, phát hiện phá mốc bằng Close, duy trì FSM. Không tính trendline, Entry, SL, TP.
+
+### 6.2. Thuật toán (mức đặc tả)
+
+Sự kiện được xử lý theo **thời điểm sẵn có/xác nhận tăng dần**, không theo `pivot_time` (DOW-21). Với mỗi nến đã đóng:
+1. Nhận pivot STRUCTURAL có `confirmed_time` = `close_time` nến này → nhãn so với pivot Structural **cùng loại liền trước** đã xác nhận: HH/HL/LH/LL; trong epsilon → **EH/EL** (DOW-11, SWING-009). ATR dùng cho epsilon: [UNRESOLVED → SWING-OPEN-04].
+2. Protected HL = HL Structural đã xác nhận **ngay trước và dẫn tới** HH Structural xác nhận gần nhất; chỉ cập nhật sau khi HH xác nhận. Protected LH đối xứng với LL (DOW-12, DOW-13).
+3. So Close của nến với mốc đang hoạt động, so sánh **strict** theo độ chính xác giá chuẩn hóa, không buffer ATR (DOW-17):
+   - `close < PHL` → sự kiện `PROTECTED_HL_VIOLATED`; UP → TRANSITION (DOW-15). `close == PHL` không phải phá. Râu xuyên nhưng Close không vượt → không phá (DOW-02).
+   - `close > PLH` → sự kiện `PROTECTED_LH_BROKEN` (ghi log là trigger độc lập); DOWN → TRANSITION (DOW-14, DOW-21).
+4. Chuyển trạng thái theo bảng 6.3. Không có ngưỡng ATR/số nến xác nhận nào khác (DOW-06).
+
+Thứ tự trong cùng một nến khi vừa có pivot mới xác nhận vừa có Close vượt mốc: theo DOW-21 (thời điểm sẵn có); hai sự kiện cùng `close_time` – [PROPOSED: xử lý xác nhận pivot trước, rồi so Close với mốc **trước** cập nhật; SWING-018 chỉ quy định tầng Swing, thứ tự ở tầng Dow cần chủ dự án xác nhận].
+
+### 6.3. FSM (DOW-21)
+
+| Từ | Sự kiện / điều kiện | Đến | Rule |
+|---|---|---|---|
+| (khởi đầu / thiếu `analysis_start_utc`) | – | `UNDETERMINED` | DOW-16, DOW-20 |
+| `UNDETERMINED` | Cặp HH+HL rõ ràng đã xác nhận **và** xác lập được Protected HL | `UP` | DOW-16 |
+| `UNDETERMINED` | Cặp LL+LH rõ ràng đã xác nhận **và** xác lập được Protected LH | `DOWN` | DOW-16 |
+| `UP` | `close < Protected HL` (strict) | `TRANSITION` | DOW-15, DOW-22 |
+| `DOWN` | `close > Protected LH` (strict) | `TRANSITION` | DOW-14, DOW-22 |
+| `TRANSITION` | Sau điểm phá: HH và HL mới đã xác nhận + mốc Protected xác định được | `UP` | DOW-14, DOW-21 |
+| `TRANSITION` | Sau điểm phá: LL và LH mới đã xác nhận + mốc Protected xác định được | `DOWN` | DOW-15, DOW-21 |
+| `TRANSITION` | Giá hồi về nhưng chưa có cặp cần thiết | `TRANSITION` (không tự khôi phục xu hướng cũ) | DOW-21 |
+| bất kỳ | Râu xuyên mốc, Close không vượt; Close bằng mốc | không đổi | DOW-02, DOW-17 |
+| bất kỳ | Trendline bị chạm/phá; pivot MINOR | không đổi | DOW-22, SWING-013 |
+
+Không cảnh báo trong `UNDETERMINED`/`TRANSITION` (DOW-16, DOW-21, ENTRY-006). Nhãn Telegram: `UP` → `UPTREND`, `DOWN` → `DOWNTREND`.
+
+### 6.4. Secondary reaction
+
+Dải 1/3–2/3 chỉ là tham khảo, không điều kiện hiệu lực xu hướng (DOW-04, DOW-19); được dùng để dựng vùng Entry (ENTRY-001). Nhận diện secondary reaction ngoài phạm vi đó: [UNRESOLVED → Q-028 một phần]. Ngưỡng 1.5/3.0 ATR của ZigZag không phải mức hồi tối thiểu (DEC-SWING-001 §5).
+
+### 6.5. Edge cases
+
+Râu xuyên mốc; Close bằng mốc; phá mốc rồi hồi về trong TRANSITION; pivot mới xác nhận cùng nến phá mốc; gap cuối tuần mở vượt mốc (chỉ xét Close); thiếu Protected khi có cặp (vẫn UNDETERMINED); H1 và H4 lệch hướng (không tín hiệu).
+
+---
+
+## 7. Trendline (Context 05)
+
+- Input: pivot STRUCTURAL đã xác nhận, `MarketStructure` (chỉ đọc), nến H1. Output: `Trendline` có phiên bản + `TrendlineEvent`.
+- Dựng (TREND-001): đường tăng từ L1→H1→L2 với L2 > L1, **và** một nến đã đóng phá lên trên H1 trước khi đường được dùng; đường qua L1–L2. Đường giảm đối xứng H1→L1→H2, H2 < H1, nến đóng dưới L1; đường qua H1–H2. "Phá lên trên H1" = **Close > H1** strict, râu không tính; bear: Close < L1 (TREND-007).
+- Nội suy theo **chỉ số nến thực** (không nến cuối tuần giả), tuyến tính theo chỉ số nến (TREND-003).
+- Chạm: râu hoặc quote live đi vào dải dung sai, trong khi nến H1 **đã đóng** gần nhất vẫn ở đúng phía. Phá: nến đã đóng vượt đường quá epsilon so sánh giá; râu không tính. Phá → vô hiệu đường như bộ lọc setup; **không** đổi Dow (TREND-002, DOW-22). Độ rộng dải dung sai chạm: dùng nửa độ rộng `h` của ENTRY-003 cho vùng `TRENDLINE_INTERACTION` [PROPOSED – cần xác nhận].
+- Một đường hoạt động mỗi (symbol, timeframe, chiều); lưu phiên bản và lưu trữ đường cũ; cặp neo xác nhận mới có thể thay đường; Dow rời chiều tương ứng → vô hiệu cho tới khi có đường hợp lệ mới (TREND-004).
+- Không repaint: đường chỉ khả dụng khi neo + điều kiện phá đã xác nhận; chiếu từ chỉ số nến của pivot lịch sử nhưng không phát tín hiệu hồi tố (TREND-006).
+- Bộ lọc (TREND-005): BUY cần Dow UP và Close H1 đã đóng gần nhất **trên** đường tăng hoạt động; SELL đối xứng; không có đường hợp lệ → không tín hiệu. Không yêu cầu giá chạm đường.
+
+Edge cases: hai neo cùng giá; neo mới thay đường khi đang có ứng viên (ứng viên trendline bị hủy theo ENTRY-005 "structural leg replaced"? – [PROPOSED diễn giải]); đường bị phá rồi giá quay lại (đường vẫn vô hiệu).
+
+---
+
+## 8. Entry Zone (Context 06)
+
+### 8.1. Khái niệm
+
+| Khái niệm | Định nghĩa kỹ thuật | Rule |
+|---|---|---|
+| Entry Candidate | Vùng giá ứng viên từ một nguồn (hoặc giao của nhiều nguồn) tạo tại `created_at` = `close_time` nến H1, gắn trạng thái Dow H1/H4 | ENT-01, ENTRY-008 |
+| Zone boundaries | `CORRECTION_ZONE`: tâm tại 1/3, 1/2, 2/3 của impulse Structural đã xác nhận gần nhất, nửa rộng `h`, cắt trong hành lang 1/3–2/3. `HL_LH_RETEST`: quanh HL (UP)/LH (DOWN) Structural đã xác nhận, nửa rộng `h` [PROPOSED tâm = giá pivot]. `TRENDLINE_INTERACTION`: quanh giá trị đường chiếu tới nến hiện tại, nửa rộng `h`, đóng băng khi cảnh báo | ENTRY-001…003 |
+| `h` | `max(0.10*ATR14, 2*current_spread, 2*tick_size)`, **đóng băng** khi tạo setup | ENTRY-003 |
+| Phía giá | BUY: dải **Ask**; SELL: dải **Bid**; quy đổi mức phân tích (Bid) sang giá thực thi bằng spread đồng thời; `entry_low <= entry_high` | ENTRY-003, ENTRY-008 |
+| Chồng lấn | Cùng symbol, H1, chiều, chân cấu trúc → **giao**; thứ tự source ID xác định; một tín hiệu cho cùng tương tác; không chồng lấn → ứng viên riêng | ENTRY-004 |
+| Hiệu lực / hủy | Hủy khi: lệch hướng H1/H4; phá Protected; bộ lọc trendline mất hiệu lực; chân cấu trúc bị thay; SL/TP lý thuyết bị chạm trước khi vào (chỉ dùng thông tin đã có); sau **12 nến H1 đã đóng**. Không gửi tin hủy | ENTRY-005 |
+| Đủ điều kiện | H4 và H1 cùng UP (BUY) / cùng DOWN (SELL); TREND-005 thỏa; không UNDETERMINED/TRANSITION/ngược xu hướng | ENTRY-006, TREND-005 |
+| Cảnh báo | Ở **lần chạm đầu tiên** của quote live vào vùng của ứng viên đủ điều kiện; không cảnh báo khi còn xa; không nến xác nhận | ENTRY-007 |
+| Snapshot | ID neo cấu trúc, ATR/spread, phiên bản đường, nguồn, thời điểm tạo và hết hạn | ENTRY-008 |
+
+Hồi < 1/3 không làm mất xu hướng nhưng không tạo `CORRECTION_ZONE`; có thể tạo nguồn khác nếu đủ điều kiện (ENTRY-001).
+
+### 8.2. Edge cases
+
+Quote đã nằm trong vùng ngay khi ứng viên được tạo (lần chạm đầu tiên = quote đầu tiên sau khi tạo? – [PROPOSED diễn giải, cần xác nhận]); giao vùng rỗng (không có vùng hợp lưu, giữ ứng viên riêng?) – [PROPOSED: giao rỗng ≡ không chồng lấn]; ứng viên hết hạn đúng lúc chạm; spread tăng đột biến giữa lúc tạo và lúc chạm (RISK-008 kiểm tra lại).
+
+---
+
+## 9. Risk Engine – SL / TP (Context 07)
+
+| Bước | Đặc tả | Rule |
+|---|---|---|
+| Giá vào để tính R | Giá thực thi bất lợi nhất: BUY `entry_high` (Ask), SELL `entry_low` (Bid); cộng slippage mô phỏng (mặc định 1 tick mỗi phía, cấu hình được) và phí broker; không dùng giữa vùng | RISK-003, RISK-007 |
+| SL | BUY: dưới HL **Structural** đã xác nhận gần nhất **dưới `entry_low`**; không có → Protected HL hợp lệ dưới vùng; không có → loại. SELL đối xứng (LH / Protected LH). `buffer=max(0.25*ATR14, current_spread, 2*tick_size)`. Swing đặt SL có thể khác Protected (SL-04) | RISK-001, RISK-002 |
+| S/R lịch sử | Pivot Structural đã xác nhận trong **300 nến H1 đã đóng** tính tới lúc tạo setup, nằm phía đối diện của entry, không dùng pivot tương lai | RISK-009, TP-03 |
+| TP | `TP_2R` = giá cho net R:R 2.0. `L` = mức đối diện đầu tiên vượt `TP_2R` trong tập RISK-009; không có `L` → `TP = TP_2R`; `TP_ext = L − 0.10*ATR14` (BUY) / `L + 0.10*ATR14` (SELL); net reward tại `TP_ext` ≥ 2.5R → `TP = TP_ext` nhưng không vượt `TP_4R`; ngược lại `TP_2R` | RISK-006, RISK-012, TP-02 |
+| Cản trước 2R | Có pivot STRUCTURAL đã xác nhận trong tập RISK-009 nằm giữa giá vào bất lợi nhất và `TP_2R` (gồm đúng `TP_2R`; BUY: HIGH `worst_entry < level <= TP_2R`; SELL đối xứng) → **loại**; không tính pivot MINOR | RISK-005, RISK-011 |
+| Ngưỡng R:R | R:R **net ≥ 2.0**, không đạt → loại | RISK-004, TP-01 |
+| Quy tắc loại | Dữ liệu cấu trúc/ATR/độ chính xác/spread/quote không hợp lệ hoặc cũ; SL nằm trong/sai phía vùng; SL cách giá vào bất lợi nhất > **4 ATR**; spread > **0.15 ATR**; cản trước 2R; ứng viên hết hạn; trùng setup đã cảnh báo | RISK-008 |
+| Chi phí | Dùng Bid/Ask và spread thật; thiếu dữ liệu phí → đánh dấu `cost_model_incomplete`, không tuyên bố R:R net đã kiểm chứng | RISK-007 |
+| Làm tròn | SL/TP/giới hạn giá làm tròn **thận trọng** theo `trade_tick_size` (BUY: SL xuống, TP xuống; SELL: SL lên, TP lên – [PROPOSED diễn giải "thận trọng"]) | RISK-010 |
+| Backtest | Chạm trên OHLC Bid: BUY entry quy đổi sang Ask; SL/TP SELL theo đúng phía giá | RISK-010, DOW-18 |
+
+Thời điểm tính: kế hoạch sơ bộ khi tạo ứng viên (để biết có khả thi) [PROPOSED], kế hoạch **chốt** tại lúc chạm với spread/quote live (RISK-007, RISK-008). **ATR14** cho Entry/Risk = SWING-016 trên H1, giá trị của nến H1 đã đóng gần nhất lúc tạo setup, đóng băng; spread trong RISK-001/RISK-008 là spread live lúc chạm (RISK-013).
+
+Validation hình học (PROPOSED): BUY `sl < entry_low <= entry_high < tp`; SELL `tp < entry_low <= entry_high < sl`. Vi phạm → loại, không sửa giá.
+
+---
+
+## 10. Signal Engine (Context 08)
+
+- Phối hợp: ứng viên + kế hoạch chốt → `TradeSignal`; **không** tự tính swing/Dow/trendline/vùng/SL/TP (ARC-07).
+- Chỉ H1 phát cảnh báo; H4 là bộ lọc hướng (TG-08). Một cảnh báo cho mỗi setup identity ổn định (TG-09); thành phần khóa: [UNRESOLVED → Q-071 một phần – PROPOSED: symbol + side + chân cấu trúc (ID pivot) + nguồn/nguồn giao đã sắp xếp].
+- Tín hiệu đã gửi bất biến (ARC-06); V1.1 không gửi tin hủy/trạng thái (ENTRY-005); vòng đời nội bộ: [UNRESOLVED → Q-070 một phần].
+- Khởi động lại: Store là nguồn sự thật; không gửi lại setup đã cảnh báo; tín hiệu lỡ trong lúc dừng: [UNRESOLVED → Q-075]. Lưu trữ: [UNRESOLVED → Q-004].
+
+---
+
+## 11. Telegram Notification (Context 09)
+
+### 11.1. Yêu cầu LOCKED
+
+TG-01…06, TG-08, TG-09, ARCH-006. Mẫu:
+
+```text
+XAUUSD — BUY
+Xu hướng: UPTREND
+Entry: 3000 - 3002
+SL: 2996
+TP: 3014
+```
+
+### 11.2. Chi tiết kỹ thuật (PROPOSED trừ khi ghi khác)
+
+| Hạng mục | Đề xuất | Câu hỏi |
+|---|---|---|
+| Signal ID / dedup | ID xác định từ setup identity; kiểm tra Store trước khi gửi | Q-071 |
+| Telegram API | Bot API `sendMessage` qua HTTPS; import lazy | Q-073 |
+| Secret | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` trong `.env`, rỗng trong `.env.example` | Q-073 |
+| Retry | Có giới hạn, backoff cho mạng/5xx/429; 4xx khác → `NOTIFY_FAILED` | – |
+| Ngữ nghĩa giao nhận | at-least-once hay at-most-once | Q-077 |
+| Số trong tin | Giá đã làm tròn theo `trade_tick_size` (RISK-010); định dạng hiển thị | Q-072 |
+| Test | Mock HTTP; tin chỉ 6 trường, không timeframe/lý do/trạng thái | – |
+
+---
+
+## 12. Backtest & Validation (Context 10)
+
+Bar-by-bar bằng đúng `analyze` + touch logic (ENG-33); **chỉ mô phỏng** (ARCH-007, ENG-57). Chạm mô phỏng thận trọng trên OHLC, ghi rõ sự mơ hồ trong nến; ưu tiên tick lịch sử nếu có (ENTRY-007, ENTRY-008); quy đổi Ask/Bid (RISK-010). Mô hình khớp chi tiết, nến chạm cả SL và TP, IS/OOS, chỉ số: [UNRESOLVED → Q-080 một phần]. Không chọn tham số trên OOS (ENG-34); không tối ưu TP/SL (TP-06); không kết luận lợi nhuận (GEN-05, DEC-PACK §4).
+
+---
+
+## 13. Cấu hình chiến lược (PROPOSED – chưa tạo file)
+
+`configs/strategy.yaml`, loader có kiểm tra schema (ENG-14); khóa UNRESOLVED = `null` → engine phụ thuộc từ chối chạy (ENG-15). Tên khóa là PROPOSED; giá trị LOCKED lấy đúng từ rule.
+
+```yaml
+rule_version: V1.1
+timeframes: {direction_filter: H4, execution: H1}        # ENTRY-006, TG-08
+analysis_start_utc: null        # DOW-20: chosen once at provisioning, persisted with metadata (not a config default)
+swing:
+  algorithm: zigzag_atr
+  atr: {period: 14, method: sma_true_range}             # SWING-001, SWING-016 (no Wilder RMA)
+  atr_parity: {min_values: 500, abs_tol: 1.0e-8, rel_median_tol: 1.0e-6}   # SWING-017
+  levels: {minor: 1.5, structural: 3.0}                  # SWING-003
+  warmup_bars: 250                                       # SWING-015 (configurable)
+  equal_tolerance: {tick_mult: 2, atr_mult: 0.02, atr_at: newer_pivot}     # SWING-009, SWING-019
+  bootstrap: run_high_run_low  # SWING-021
+  warmup_position: after_anchor_no_signals   # SWING-022
+  unclassified_gap: {history: accept_and_report, cancel_candidates_over_hours: quality.max_unexpected_gap_hours, live: fail_closed}   # SWING-023
+dow:
+  close_break: strict           # DOW-14, DOW-15, DOW-17 (no ATR buffer)
+trendline:
+  touch_band: null              # TREND-002 tolerance band (PROPOSED: = entry half-width h; confirm)
+  break_epsilon: null           # TREND-002 price-comparison epsilon (normalized precision)
+entry:
+  sources: [TRENDLINE_INTERACTION, CORRECTION_ZONE, HL_LH_RETEST]   # ENTRY-008
+  correction_fractions: [0.3333333333, 0.5, 0.6666666667]           # ENTRY-001 (exact 1/3, 1/2, 2/3)
+  half_width: {atr_mult: 0.10, spread_mult: 2, tick_mult: 2}         # ENTRY-003
+  expiry_h1_bars: 12            # ENTRY-005
+risk:
+  sl_buffer: {atr_mult: 0.25, spread_mult: 1, tick_mult: 2}          # RISK-001
+  min_net_rr: 2.0               # RISK-004 (TP-01)
+  tp_default_r: 2.0             # RISK-006
+  tp_extension: {max_r: 4.0, min_net_r: 2.5, offset_atr_mult: 0.10}  # RISK-006, RISK-012
+  obstacle: {source: structural_pivots, include_tp2r_level: true}    # RISK-005, RISK-011
+  atr_source: {method: swing_016_sma, timeframe: H1, frozen_at: setup_creation}   # RISK-013
+  slippage_ticks_per_side: 1    # RISK-007
+  fees: null                    # RISK-007: absent -> cost model incomplete
+  max_sl_atr: 4.0               # RISK-008
+  max_spread_atr: 0.15          # RISK-008
+  sr_lookback_h1_bars: 300      # RISK-009
+signal:
+  setup_identity: null          # TG-09 / Q-071
+  stale_quote_seconds: null     # RISK-008 "stale" (Q-074)
+```
+
+`configs/telegram.yaml` [PROPOSED]: retry, timeout, định dạng số (Q-072). Bí mật chỉ trong `.env`.
+
+---
+
+## 14. Quy tắc kiểm thử
+
+| Quy tắc | Nguồn |
+|---|---|
+| Thuật toán test trên chuỗi nến viết tay, kỳ vọng tính tay | ENG-60 |
+| Mỗi rule LOCKED hiện thực có ≥ 1 test mang rule ID | ENG-61 |
+| Biên bắt buộc: râu xuyên mốc không phá; Close **bằng** mốc không phá (DOW-17); phá → TRANSITION, không thẳng sang chiều ngược (DOW-14/15); TRANSITION không tự khôi phục (DOW-21); trendline phá không đổi Dow (DOW-22); pivot MINOR không đổi Dow (SWING-013); không tín hiệu khi H1/H4 lệch hoặc UNDETERMINED/TRANSITION (ENTRY-006); không đường hợp lệ → không tín hiệu (TREND-005); hết hạn sau 12 nến H1 (ENTRY-005); R:R net < 2 → loại (RISK-004); SL > 4 ATR / spread > 0.15 ATR → loại (RISK-008); tin không có timeframe/lý do/trạng thái (TG-03) | ENG-61 |
+| Test cắt dữ liệu mọi tầng; batch ≡ incremental replay ≡ live | ENG-31, SWING-014 |
+| Parity ATR với MT5: ≥ 500 giá trị thực, ngưỡng `max(1e-8, 1e-6 × median ATR)`; chưa chạy → `ATR PARITY UNVERIFIED` và live alert tắt | SWING-002, SWING-016, SWING-017 (dữ liệu tham chiếu: ENG-54) |
+| Spec test hàm chưa hiện thực: `xfail(raises=NotImplementedError, strict=True)` | ENG-62 |
+| MT5, Telegram mock; tích hợp MT5 thật chưa chạy → ghi UNVERIFIED | ENG-63, DEC-PACK §5 |
+| Test tĩnh toàn repo: không hàm lệnh MT5, không EA/script giao dịch | ENG-50, ENG-53, ENG-54 |
+| BUY/SELL đối xứng (RISK-002) có test cho cả hai chiều và đúng phía giá Ask/Bid | RISK-002, ENTRY-008 |
+
+---
+
+## 15. Phần chưa đủ thông tin để code
+
+| Module | Có thể làm khi rule đã đủ | Còn chặn |
+|---|---|---|
+| Market Data | Sửa lưới H4, `SymbolSpecification`, `MarketQuote`, manifest, test ENG-50/53/54 | **Không** (Q-008, Q-090, Q-092 đã đóng) |
+| Swing | SWING-001…023 | Không câu hỏi mở; live alert cần chạy parity (SWING-017) |
+| Dow | FSM DOW-11…22 trên pivot viết tay | Phụ thuộc Swing; thứ tự pivot/Close cùng nến ở tầng Dow (PROPOSED §6.2) |
+| Trendline | TREND-001…007 trên pivot viết tay | Dải dung sai chạm = `h` (PROPOSED, cần xác nhận khi triển khai) |
+| Entry | ENTRY-001…008 | ATR14 theo RISK-013; live alert cần parity |
+| Risk | RISK-001…013 | `trade_tick_size` (Context 02); live cần parity ATR |
+| Signal | Khung, TG-08 | Q-004, Q-071, Q-070, Q-074, Q-075 |
+| Telegram | Định dạng 6 trường | Q-072, Q-073, Q-077 |
+| Backtest | – | Q-080 |
