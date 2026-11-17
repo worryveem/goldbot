@@ -42,7 +42,7 @@ Cột "Module" dùng tên tầng trong [architecture.md](architecture.md) mục 
 | GEN-01 | Phân tích Dow + Trendline, tạo tín hiệu, thông báo Telegram | LOCKED | D-001 | Toàn hệ thống | – | – | NOT IMPLEMENTED |
 | GEN-02 | XAUUSD, H1/H4; không hardcode symbol | LOCKED | D-003 | Market Data, mọi tầng | `data/*` (H1) | `test_collect.py`, `test_mt5_client.py` (H1) | PARTIAL EVIDENCE – H4 chưa thu thập; `cleaning` loại nến H4 (audit 2.1/7) |
 | GEN-03 | ML không là điều kiện tín hiệu | LOCKED | D-002 | Signal | – | – | N/A – chưa có code tín hiệu; cần test import khi có |
-| GEN-04 | Không gửi lệnh tới broker | LOCKED | D-001 | Toàn repo | `mt5_client.py` (không gọi hàm giao dịch) | `test_dashboard_code_has_no_trading_functions` (chỉ `app/`, `dashboard/`) | PARTIAL EVIDENCE – thiếu test quét toàn repo (ENG-50) |
+| GEN-04 | Không gửi lệnh tới broker | LOCKED | D-001 | Toàn repo | `data/mt5_client.py`, `market_data/adapters.py` (chỉ hàm đọc) | `tests/test_trading_safety.py`::`test_no_mt5_trading_function_anywhere_in_repository` (AST, toàn repo + notebook) | VERIFIED (quét tĩnh, Prompt #03) |
 | GEN-05 | Không kết luận lợi nhuận trước backtest + OOS | LOCKED | D-001 | Backtest | – | – | N/A (quy trình) |
 | GEN-06 | Vai trò từng timeframe | SUPERSEDED by ENTRY-006, TG-08 | Q-002, DEC-PACK | Signal, Market Data | – | – | N/A |
 
@@ -52,10 +52,10 @@ Không nhầm với `ARC-xx` (mục 3 – yêu cầu kiến trúc Prompt #01, ch
 
 | ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test dự kiến | Tuân thủ |
 |---|---|---|---|---|---|---|---|
-| ARCH-001 | Chỉ phân tích + thông báo Telegram; MT5 read-only | LOCKED | DEC-ARCH-002 | Toàn repo, Market Data | `data/mt5_client.py` (chỉ gọi hàm đọc) | `test_arch_001_mt5_calls_are_read_only` (allowlist ENG-53) | PARTIAL EVIDENCE – grep 2026-11-17: chỉ hàm đọc; chưa có test toàn repo |
+| ARCH-001 | Chỉ phân tích + thông báo Telegram; MT5 read-only | LOCKED | DEC-ARCH-002 | Toàn repo, Market Data | `data/mt5_client.py`, `market_data/` (chỉ hàm đọc) | `tests/test_trading_safety.py`::`test_mt5_client_only_uses_read_only_api` (allowlist ENG-53) | VERIFIED (quét tĩnh, Prompt #03) |
 | ARCH-002 | Thuật toán Swing/Dow/Trendline/Entry/SL/TP bằng Python ngoài MT5 | LOCKED | DEC-ARCH-002 | Strategy | – | `test_arch_002_strategy_modules_do_not_import_mt5` | NOT IMPLEMENTED |
-| ARCH-003 | Không EA/script giao dịch trong MT5 | LOCKED | DEC-ARCH-002 | Repository | – (không có file `*.mq4/*.mq5/*.ex4/*.ex5`) | `test_arch_003_no_trading_mql_files` (ENG-54) | PARTIAL EVIDENCE – chưa có test |
-| ARCH-004 | Không `order_send()` hay chức năng đặt/sửa/hủy/đóng lệnh | LOCKED | DEC-ARCH-002 | Toàn repo | – | `test_arch_004_no_order_functions_anywhere` (ENG-50, ENG-53) | PARTIAL EVIDENCE – test hiện chỉ quét `app/`, `dashboard/` |
+| ARCH-003 | Không EA/script giao dịch trong MT5 | LOCKED | DEC-ARCH-002 | Repository | – (không có file MQL) | `tests/test_trading_safety.py`::`test_no_trading_expert_advisor_or_script` (ENG-54) | VERIFIED (Prompt #03) |
+| ARCH-004 | Không `order_send()` hay chức năng đặt/sửa/hủy/đóng lệnh | LOCKED | DEC-ARCH-002 | Toàn repo | – | `tests/test_trading_safety.py`::`test_no_mt5_trading_function_anywhere_in_repository` | VERIFIED (Prompt #03) |
 | ARCH-005 | Không tự động gửi giao dịch đến broker | LOCKED | DEC-ARCH-002 | Toàn repo | – | như ARCH-004 | PARTIAL EVIDENCE |
 | ARCH-006 | Telegram là kênh xuất tín hiệu chính thức | LOCKED | DEC-ARCH-002 | Telegram, Signal | – | `test_arch_006_signal_output_goes_to_telegram_notifier` | NOT IMPLEMENTED |
 | ARCH-007 | Backtest chỉ mô phỏng, không lệnh thật | LOCKED | DEC-ARCH-002 | Backtest | – | `test_arch_007_backtest_does_not_import_mt5_client` (ENG-57) | NOT IMPLEMENTED |
@@ -93,14 +93,14 @@ Module dự kiến: `strategy/swing/` (vị trí package: Q-008). Chưa có code
 | SWING-014 | Cùng quy tắc causal cho batch, incremental replay, live | LOCKED | DEC-SWING-001 | Swing, Backtest, Runtime | – | `test_swing_014_batch_equals_incremental_replay` (7) | NOT IMPLEMENTED (cơ sở: SWING-015, SWING-018; cơ sở: SWING-021, SWING-022) |
 
 | SWING-015 | Khởi tạo: warm-up 250 nến thực (cấu hình được), bootstrap pivot đầu tiên, mốc trong manifest, restart replay/snapshot, không đủ dữ liệu → không tín hiệu | LOCKED | DEC-SWING-002 | Swing, Runtime | – | `test_swing_015_restart_replays_from_manifest_anchor`, `test_swing_015_insufficient_warmup_no_signal` | NOT IMPLEMENTED (cơ sở: SWING-021, SWING-022) |
-| SWING-016 | ATR(14) = SMA của 14 TR, TR dùng prevClose; không Wilder; chỉ nến đã đóng; làm tròn chỉ ở đầu ra | LOCKED | DEC-SWING-002 | Swing / Market Data (ATR) | – (`features/indicators.atr` = Wilder RMA, **không** dùng) | `test_swing_016_atr_is_sma_of_true_range` (chuỗi viết tay) | NOT IMPLEMENTED |
-| SWING-017 | Parity ≥ 500 giá trị thực, ngưỡng `max(1e-8, 1e-6 × median ATR)`; không đối chiếu được → ATR PARITY UNVERIFIED, không live alert | LOCKED | DEC-SWING-002 | Swing, Runtime (cổng live) | – | `test_swing_017_parity_against_mt5_reference` (dữ liệu thực – chạy khi có nguồn tham chiếu, Q-091), `test_swing_017_live_alerts_disabled_when_unverified` | NOT IMPLEMENTED (cần dữ liệu MT5 xuất bằng script chỉ đọc – ENG-54) |
+| SWING-016 | ATR(14) = SMA của 14 TR, TR dùng prevClose; không Wilder; chỉ nến đã đóng; làm tròn chỉ ở đầu ra | LOCKED | DEC-SWING-002 | Swing / Market Data (ATR) | `market_data/atr.py` (`true_range`, `calculate_atr`) | `test_market_data_atr.py::test_atr_matches_hand_computed_reference_swing_016`, `test_atr14_matches_independent_mt5_algorithm`, `test_atr_no_look_ahead_and_start_independent` | VERIFIED (công thức, Prompt #03) – tương thích MT5 thực tế: SWING-017 chưa chạy |
+| SWING-017 | Parity ≥ 500 giá trị thực, ngưỡng `max(1e-8, 1e-6 × median ATR)`; không đối chiếu được → ATR PARITY UNVERIFIED, không live alert | LOCKED | DEC-SWING-002 | Swing, Runtime (cổng live) | `AtrResult.parity_status = UNVERIFIED`, `AnalysisManifest.live_alerts_allowed` | `test_market_data_config.py::test_manifest_roundtrip_and_no_silent_reseed` (cổng tắt khi UNVERIFIED); kiểm thử parity thật: chưa có | PARTIAL EVIDENCE – parity chưa chạy (cần dữ liệu `iATR` xuất bằng script chỉ đọc) |
 | SWING-018 | State machine BOOTSTRAP → SEEK_HIGH/SEEK_LOW → CONFIRM → SWITCH; không xác nhận trên nến vừa cập nhật cực trị; ứng viên đối diện từ nến sau | LOCKED | DEC-SWING-002 | Swing | – | `test_swing_018_no_confirmation_on_extreme_update_bar`, `test_swing_018_opposite_candidate_starts_next_bar` | NOT IMPLEMENTED (cơ sở: SWING-021) |
 | SWING-019 | Equal: epsilon theo ATR đóng băng tại pivot mới hơn; bằng tuyệt đối giữ lần đầu; EH/EL không thành HH/LL | LOCKED | DEC-SWING-002 | Swing, Dow | – | `test_swing_019_uses_newer_pivot_atr`, `test_swing_019_equal_extreme_keeps_first_occurrence` | NOT IMPLEMENTED (cần `tick_size` – Context 02) |
-| SWING-020 | Dữ liệu lỗi: ATR ≤ 0 tạm dừng; OHLC sai từ chối; trùng mâu thuẫn báo lỗi; phân biệt nghỉ hợp lệ / mất dữ liệu; fail closed; replay từ checkpoint/mốc | LOCKED | DEC-SWING-002 | Swing, Market Data | `data/quality.py` (phân loại gap – tái sử dụng) | `test_swing_020_zero_atr_pauses_updates`, `test_swing_020_unverifiable_data_fails_closed` | NOT IMPLEMENTED (cơ sở: SWING-023) |
+| SWING-020 | Dữ liệu lỗi: ATR ≤ 0 tạm dừng; OHLC sai từ chối; trùng mâu thuẫn báo lỗi; phân biệt nghỉ hợp lệ / mất dữ liệu; fail closed; replay từ checkpoint/mốc | LOCKED | DEC-SWING-002 | Swing, Market Data | `market_data/validation.py`, `atr.py` (`is_usable_atr`, `AtrCalculationError`) | `test_market_data_validation.py` (OHLC sai, trùng mâu thuẫn), `test_market_data_atr.py::test_invalid_candles_refused_swing_020`, `test_zero_atr_is_not_usable` | PARTIAL EVIDENCE – phía dữ liệu xong; tạm dừng swing khi ATR ≤ 0 thuộc Context 03 |
 | SWING-021 | Bootstrap run_high/run_low, pivot đầu tiên trên nến không cập nhật phía tương ứng; cả hai cùng nến → hoãn | LOCKED (delegation) | DEC-AGENT-001 | Swing | – | `test_swing_021_bootstrap_does_not_default_side`, `test_swing_021_both_sides_same_bar_defers` | NOT IMPLEMENTED |
 | SWING-022 | Warm-up = 250 nến thực đầu tiên sau mốc manifest; không ứng viên/tín hiệu trong warm-up; H1 phát chỉ khi H1 và H4 qua warm-up | LOCKED (delegation) | DEC-AGENT-001 | Swing, Signal, Runtime | – | `test_swing_022_no_candidates_during_warmup` | NOT IMPLEMENTED |
-| SWING-023 | Gap unclassified: không nến giả/không reset; lịch sử chấp nhận + ghi report; ứng viên cắt gap > `max_unexpected_gap_hours` bị hủy; live fail closed | LOCKED (delegation) | DEC-AGENT-001 | Swing, Market Data, Entry, Runtime | `data/quality.py` (phân loại gap) | `test_swing_023_candidate_cancelled_across_long_unclassified_gap`, `test_swing_023_live_stale_data_fails_closed` | NOT IMPLEMENTED |
+| SWING-023 | Gap unclassified: không nến giả/không reset; lịch sử chấp nhận + ghi report; ứng viên cắt gap > `max_unexpected_gap_hours` bị hủy; live fail closed | LOCKED (delegation) | DEC-AGENT-001 | Swing, Market Data, Entry, Runtime | `market_data/validation.py` (gap theo khoảng, `stale_data`), `atr.py` (prevClose nến thực) | `test_market_data_validation.py::test_stale_data_while_market_open_fails_closed`, `test_missing_h1_bar_in_session_is_unclassified_warning`, `test_market_data_atr.py::test_true_range_uses_previous_real_bar_across_gap_swing_023` | PARTIAL EVIDENCE – phía dữ liệu xong (diễn giải live: D-012/Q-095); hủy ứng viên thuộc Context 06 |
 
 *(Ghi chú gốc)* Chi tiết còn mở, không có trong bảng rule vì **không phải luật**: SWING-OPEN-01…05. *Cập nhật: SWING-OPEN-01…05 đã giải quyết bởi DEC-SWING-002 (SWING-015…020); còn SWING-OPEN-06, SWING-OPEN-07.* ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục B.1).
 
@@ -193,7 +193,7 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 | DOW-17 | Bằng đúng mốc không phải phá; so strict theo độ chính xác chuẩn hóa | LOCKED | DEC-PACK | Dow | – | `test_dow_17_close_equal_to_protected_is_not_break` | NOT IMPLEMENTED |
 | DOW-18 | Cấu trúc dùng Close nến broker; BUY Ask / SELL Bid | LOCKED | DEC-PACK | Dow, Risk, Backtest | – | `test_dow_18_structure_uses_candle_close` | NOT IMPLEMENTED |
 | DOW-19 | 1/3–2/3 chỉ tham khảo, không là điều kiện hiệu lực xu hướng | LOCKED | DEC-PACK | Dow | – | `test_dow_19_shallow_pullback_keeps_trend` | NOT IMPLEMENTED |
-| DOW-20 | Lưu `analysis_start_utc` + metadata; không reseed; thiếu → UNDETERMINED | LOCKED | DEC-PACK | Dow, Runtime, Backtest | – | `test_dow_20_missing_anchor_yields_undetermined` | NOT IMPLEMENTED (cơ sở: SWING-015; cơ sở: SWING-021, SWING-022) |
+| DOW-20 | Lưu `analysis_start_utc` + metadata; không reseed; thiếu → UNDETERMINED | LOCKED | DEC-PACK | Dow, Runtime, Backtest | `market_data/manifest.py` (mô hình, lưu/đọc, không ghi đè) | `test_market_data_config.py::test_manifest_roundtrip_and_no_silent_reseed` | PARTIAL EVIDENCE – chọn mốc + replay/UNDETERMINED thuộc Context 03/04 |
 | DOW-21 | FSM UNDETERMINED/UP/DOWN/TRANSITION; xử lý theo thời điểm xác nhận | LOCKED | DEC-PACK | Dow | – | `test_dow_21_events_ordered_by_confirmation_time` | NOT IMPLEMENTED |
 | DOW-22 | Chỉ Dow quyết định hướng; trendline không đổi trạng thái Dow | LOCKED | DEC-PACK | Dow, Trendline | – | `test_dow_22_trendline_break_does_not_change_state` | NOT IMPLEMENTED |
 
@@ -265,15 +265,15 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 | ENG-13 | Phụ thuộc một chiều; Telegram không tính chiến lược | Mọi tầng | – | NOT IMPLEMENTED (đề xuất test import-graph) |
 | ENG-14, ENG-15 | Tham số trong YAML, kiểm tra khi load; UNRESOLVED không có mặc định | Config | `config.load_yaml` không kiểm schema | NOT IMPLEMENTED |
 | ENG-16 | Rule ID trong docstring | Mọi tầng | – | NOT IMPLEMENTED |
-| ENG-20…ENG-24 | UTC, giờ mở nến, nến đã đóng, không ffill, kiểm tra dữ liệu | Market Data | `mt5_client`, `quality`, `cleaning`, `collect` + `test_mt5_client.py`, `test_quality.py`, `test_cleaning.py`, `test_collect.py` | VERIFIED cho **H1**; H4 chưa kiểm thử, `cleaning` H4 lỗi lưới |
-| ENG-25 | Quyết định nguồn H4 trước khi dùng | Market Data | Đã quyết định: H4 trực tiếp từ broker (DEC-PACK §5) | NOT IMPLEMENTED (sửa lưới H4 trong `cleaning.py` – Context 02) |
+| ENG-20…ENG-24 | UTC, giờ mở nến, nến đã đóng, không ffill, kiểm tra dữ liệu | Market Data | `market_data/` + `test_market_data_validation.py`, `test_market_data_timeframes.py`, `test_market_data_service.py` (cùng các test H1 cũ) | VERIFIED cho **H1 và H4** (Prompt #03, dữ liệu mock); terminal thật: UNVERIFIED |
+| ENG-25 | Quyết định nguồn H4 trước khi dùng | Market Data | H4 trực tiếp từ broker; lưới giờ server: `quality.misaligned_to_bar_grid`, `cleaning.row_violations(clock)`; `test_cleaning_checks_h4_grid_in_server_time`, `test_h4_on_utc_grid_is_off_the_broker_grid` | VERIFIED (Prompt #03, mock); thu thập H4 thật: UNVERIFIED |
 | ENG-26 | Cửa sổ đếm theo số nến | Swing, Trendline | Áp dụng ở `features/` (ML) | NOT IMPLEMENTED cho bot |
 | ENG-30…ENG-32 | `confirmed_at`, test cắt dữ liệu, bất biến | Swing…Signal | [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §0, §10 (thiết kế); kinh nghiệm `test_dl_leakage.py`, `test_wf_leakage.py` (ML) | NOT IMPLEMENTED cho bot |
 | ENG-33 | Backtest dùng đúng code live | Backtest | – | NOT IMPLEMENTED |
 | ENG-34 | Không chọn tham số trên OOS | Backtest | Cơ chế `--retrain-after-test`, manifest khóa hash (ML) | N/A cho bot tới Context 10 |
 | ENG-40, ENG-41 | Bí mật trong `.env`; không log bí mật | Telegram, Market Data | `test_env_example_contains_no_values_for_secrets` (MT5) | PARTIAL EVIDENCE |
-| ENG-50, ENG-51 | Cấm hàm giao dịch MT5; không auto-trade | Toàn repo | test chỉ quét `app/`, `dashboard/` | PARTIAL EVIDENCE |
-| ENG-53…ENG-57 | MT5 read-only (allowlist), không EA/script giao dịch, thuật toán trong Python, Telegram là kênh xuất, backtest mô phỏng (DEC-ARCH-002) | Toàn repo | grep 2026-11-17: chỉ hàm MT5 đọc; không file MQL | PARTIAL EVIDENCE |
+| ENG-50, ENG-51 | Cấm hàm giao dịch MT5; không auto-trade | Toàn repo | `tests/test_trading_safety.py` (AST toàn repo + notebook, tự kiểm tra bộ quét) | VERIFIED (Prompt #03) |
+| ENG-53…ENG-57 | MT5 read-only (allowlist), không EA/script giao dịch, thuật toán trong Python, Telegram là kênh xuất, backtest mô phỏng (DEC-ARCH-002) | Toàn repo | `tests/test_trading_safety.py`: allowlist ENG-53, MQL ENG-54 | PARTIAL EVIDENCE – ENG-53, ENG-54 VERIFIED (Prompt #03); ENG-55…57 chưa có tầng tương ứng |
 | ENG-60…ENG-64 | Test viết tay, rule ID trong test, xfail strict, mock, ghi TEST_REPORT | Mọi tầng | `xfail_strict = true` trong `pyproject.toml`; `FakeMT5` | PARTIAL EVIDENCE (hạ tầng có sẵn) |
 
 ## 3. Yêu cầu kiến trúc của chủ dự án (Prompt #01 §VI) – `ARC-xx`
@@ -301,3 +301,10 @@ Các yêu cầu dưới đây do chủ dự án nêu trong Prompt #01. Chúng l�
 | ARC | 7 | – (yêu cầu chủ dự án) | – | – | 0 |
 
 Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository chưa có code chiến lược.
+
+### 4.1. Cập nhật 2026-11-17 – Context 02, Prompt #03 (Market Data Engine)
+
+- **VERIFIED** (code + test mang rule ID + pass): GEN-04, ARCH-001, ARCH-003, ARCH-004 (quét tĩnh toàn repo), SWING-016 (công thức ATR; tương thích MT5 thực tế vẫn chờ SWING-017). Kỹ thuật: ENG-20…ENG-25 (H1 + H4, dữ liệu mock), ENG-50, ENG-51, ENG-53, ENG-54.
+- **PARTIAL EVIDENCE** (phần dữ liệu xong, phần engine thuộc context sau): SWING-017, SWING-020, SWING-023, DOW-20.
+- Diễn giải chờ xác nhận: D-012 / Q-095 (SWING-023 khi live, vị trí ATR, phân loại gap theo khoảng).
+- Chưa kiểm chứng trên terminal MT5 thật (test `mt5_live` chưa chạy).

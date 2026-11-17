@@ -42,6 +42,7 @@ REQUIRED_FILES = [
     "configs/deep_learning.yaml",
     "configs/dashboard.yaml",
     "configs/walk_forward.yaml",
+    "configs/market_data.yaml",
     "docs/architecture.md",
     "docs/walk_forward_validation.md",
     "docs/dashboard.md",
@@ -108,6 +109,15 @@ CORE_MODULES = [
     "gold_forecast.walk_forward.runner",
     "gold_forecast.walk_forward.visualization",
     "gold_forecast.walk_forward.report",
+    "gold_forecast.market_data",
+    "gold_forecast.market_data.models",
+    "gold_forecast.market_data.timeframes",
+    "gold_forecast.market_data.validation",
+    "gold_forecast.market_data.atr",
+    "gold_forecast.market_data.adapters",
+    "gold_forecast.market_data.settings",
+    "gold_forecast.market_data.service",
+    "gold_forecast.market_data.manifest",
 ]
 
 

@@ -106,8 +106,32 @@ def make_random_walk_candles(
     )
 
 
+# Symbol properties returned by ``FakeMT5.symbol_info`` unless overridden (test values only).
+DEFAULT_SYMBOL_PROPS: dict[str, Any] = {
+    "digits": 2,
+    "point": 0.01,
+    "trade_tick_size": 0.01,
+    "trade_tick_value": 1.0,
+    "trade_contract_size": 100.0,
+    "currency_base": "XAU",
+    "currency_profit": "USD",
+    "spread": 12,
+    "spread_float": True,
+    "chart_mode": 0,  # SYMBOL_CHART_MODE_BID
+    "path": r"Metals\XAUUSD",
+    "description": "Gold vs US Dollar",
+}
+IPC_LOST = (-10004, "No IPC connection")
+
+
 class FakeMT5:
-    """Minimal fake of the MetaTrader5 module. Records calls for assertions."""
+    """Minimal fake of the MetaTrader5 module. Records calls for assertions.
+
+    Rates can be given per timeframe constant (``rates_by_timeframe``); ``tick`` is the
+    attribute dict returned by ``symbol_info_tick``; ``connection_lost = True`` makes every
+    call fail like a dead terminal (``None`` + IPC error) until ``initialize`` succeeds
+    again with ``restore_on_initialize``.
+    """
 
     TIMEFRAME_M1 = 1
     TIMEFRAME_M5 = 5
@@ -129,8 +153,19 @@ class FakeMT5:
         tick_time: int | None = None,
         ticks_missing_first: int = 0,
         rates_return_none: bool = False,
+        rates_by_timeframe: dict[int, np.ndarray] | None = None,
+        symbol_props: dict[str, Any] | None = None,
+        tick: dict[str, Any] | None = None,
+        connection_lost: bool = False,
+        restore_on_initialize: bool = True,
     ) -> None:
         self.rates = rates if rates is not None else np.zeros(0, dtype=MT5_RATE_DTYPE)
+        self.rates_by_timeframe = dict(rates_by_timeframe or {})
+        self.symbol_props = {**DEFAULT_SYMBOL_PROPS, **(symbol_props or {})}
+        self.tick = tick
+        self.connection_lost = connection_lost
+        self.restore_on_initialize = restore_on_initialize
+        self.from_pos_calls: list[tuple[str, int, int, int]] = []
         self.symbols = list(symbols)
         self.visible = visible
         self.init_ok = init_ok
@@ -148,23 +183,29 @@ class FakeMT5:
     # connection
     def initialize(self, *args: Any, **kwargs: Any) -> bool:
         self.init_calls.append((args, kwargs))
+        if self.init_ok and self.restore_on_initialize:
+            self.connection_lost = False
         return self.init_ok
 
     def shutdown(self) -> None:
         self.shutdown_calls += 1
 
     def last_error(self) -> tuple[int, str]:
-        return self.error
+        return IPC_LOST if self.connection_lost else self.error
 
     def account_info(self) -> SimpleNamespace:
         return SimpleNamespace(company="Test Broker Ltd", server=self.server, trade_mode=0)
 
-    def terminal_info(self) -> SimpleNamespace:
+    def terminal_info(self) -> SimpleNamespace | None:
+        if self.connection_lost:
+            return None
         return SimpleNamespace(build=5000, connected=True, maxbars=100_000, company="Test Broker")
 
     # symbols
     def symbol_info(self, name: str) -> SimpleNamespace | None:
-        return SimpleNamespace(name=name, visible=self.visible) if name in self.symbols else None
+        if self.connection_lost or name not in self.symbols:
+            return None
+        return SimpleNamespace(name=name, visible=self.visible, select=True, **self.symbol_props)
 
     def symbol_select(self, name: str, enable: bool) -> bool:
         self.selected.append(name)
@@ -179,8 +220,12 @@ class FakeMT5:
 
     def symbol_info_tick(self, name: str) -> SimpleNamespace | None:
         self.tick_calls += 1
+        if self.connection_lost:
+            return None
         if self.tick_calls <= self.ticks_missing_first:  # symbol just selected: no tick yet
             return None
+        if self.tick is not None:
+            return SimpleNamespace(**self.tick)
         return SimpleNamespace(time=self.tick_time) if self.tick_time else None
 
     # rates
@@ -189,11 +234,23 @@ class FakeMT5:
     ) -> np.ndarray | None:
         assert date_from.tzinfo is not None and date_to.tzinfo is not None
         self.range_calls.append((date_from, date_to))
-        if self.rates_return_none:
+        if self.rates_return_none or self.connection_lost:
             return None
+        rates = self.rates_by_timeframe.get(timeframe, self.rates)
         lo, hi = int(date_from.timestamp()), int(date_to.timestamp())
-        mask = (self.rates["time"] >= lo) & (self.rates["time"] <= hi)
-        return self.rates[mask]
+        mask = (rates["time"] >= lo) & (rates["time"] <= hi)
+        return rates[mask]
+
+    def copy_rates_from_pos(
+        self, symbol: str, timeframe: int, start_pos: int, count: int
+    ) -> np.ndarray | None:
+        """Latest ``count`` bars ending ``start_pos`` bars before the newest one."""
+        self.from_pos_calls.append((symbol, timeframe, start_pos, count))
+        if self.rates_return_none or self.connection_lost:
+            return None
+        rates = self.rates_by_timeframe.get(timeframe, self.rates)
+        end = len(rates) - start_pos
+        return rates[max(0, end - count) : max(0, end)]
 
 
 def make_model_settings(root, **overrides):

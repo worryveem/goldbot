@@ -38,6 +38,7 @@ FEATURES_CONFIG_PATH: Path = CONFIG_DIR / "features.yaml"
 DL_CONFIG_PATH: Path = CONFIG_DIR / "deep_learning.yaml"
 DASHBOARD_CONFIG_PATH: Path = CONFIG_DIR / "dashboard.yaml"
 WALK_FORWARD_CONFIG_PATH: Path = CONFIG_DIR / "walk_forward.yaml"
+MARKET_DATA_CONFIG_PATH: Path = CONFIG_DIR / "market_data.yaml"
 
 
 def load_yaml(path: str | Path) -> dict[str, Any]:
@@ -80,6 +81,11 @@ def load_dashboard_config(path: str | Path | None = None) -> dict[str, Any]:
 def load_walk_forward_config(path: str | Path | None = None) -> dict[str, Any]:
     """Load the walk-forward configuration (defaults to ``configs/walk_forward.yaml``)."""
     return load_yaml(path or WALK_FORWARD_CONFIG_PATH)
+
+
+def load_market_data_config(path: str | Path | None = None) -> dict[str, Any]:
+    """Load the Market Data Engine configuration (defaults to ``configs/market_data.yaml``)."""
+    return load_yaml(path or MARKET_DATA_CONFIG_PATH)
 
 
 def resolve_path(relative: str | Path) -> Path:

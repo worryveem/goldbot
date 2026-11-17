@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import pandas as pd
@@ -59,6 +59,18 @@ ONE_HOUR = pd.Timedelta(hours=1)
 GAP_COLUMNS = ["gap_start", "gap_end", "gap_hours", "missing_bars", "category"]
 
 
+class ServerClock(Protocol):
+    """Anything that maps UTC timestamps to the broker's server wall-clock.
+
+    Implemented by ``mt5_client.BrokerClock`` (kept as a protocol here to avoid an import
+    cycle: ``mt5_client`` depends on this module).
+    """
+
+    def utc_index_to_server(self, utc_times: pd.DatetimeIndex) -> pd.DatetimeIndex:
+        """Return naive server wall-clock times for UTC timestamps."""
+        ...
+
+
 class QualityError(ValueError):
     """Raised when data fails blocking quality checks. Carries the full report."""
 
@@ -74,6 +86,24 @@ def bar_duration(timeframe: str) -> pd.Timedelta:
     except KeyError as exc:
         supported = ", ".join(TIMEFRAME_MINUTES)
         raise ValueError(f"Unsupported timeframe {timeframe!r}; supported: {supported}") from exc
+
+
+def misaligned_to_bar_grid(
+    index: pd.DatetimeIndex, bar: pd.Timedelta, clock: ServerClock | None = None
+) -> np.ndarray:
+    """Boolean mask of open times that are not on the broker's bar grid.
+
+    MT5 bars are aligned on the broker **server** clock: an H4 bar opens at 00/04/08...
+    server time, which is 22:00Z/02:00Z... (UTC+2) or 21:00Z/01:00Z... (UTC+3), so an
+    H4 grid must be checked in server time (ENG-25, DEC-PACK §5). With ``clock`` the
+    check is done in server time for every bar length; without it the UTC grid is used,
+    which is only meaningful for bars of one hour or less (whole-hour broker offsets).
+    """
+    idx = pd.DatetimeIndex(index)
+    if clock is None:
+        return np.asarray(idx != idx.floor(bar))
+    server = clock.utc_index_to_server(idx)
+    return np.asarray(server != server.floor(bar))
 
 
 def empty_candles() -> pd.DataFrame:
@@ -335,6 +365,7 @@ def validate_ohlcv(
     rules: GapRules | None = None,
     max_unexpected_gap_hours: float = 3,
     max_examples: int = 10,
+    grid_clock: ServerClock | None = None,
 ) -> QualityReport:
     """Run all quality checks without modifying ``df`` and return a report.
 
@@ -343,6 +374,10 @@ def validate_ohlcv(
     volume/spread, unclosed candles (when ``now`` is given), timestamps not aligned to
     the bar length. Warnings: unclassified gaps, zero tick volume. ``real_volume == 0``
     is normal for XAUUSD CFDs and only noted.
+
+    The bar-grid check runs in broker server time when ``grid_clock`` is given (needed
+    for H4, see ``misaligned_to_bar_grid``); without it, it runs on the UTC grid for bars
+    of one hour or less and is skipped (with a note) for longer bars.
     """
     report = QualityReport(n_rows=len(df))
     if df.empty:
@@ -408,8 +443,8 @@ def validate_ohlcv(
             report.errors.append(f"{report.n_unclosed} candle(s) not closed yet at {now}")
         row_invalid |= unclosed
 
-    if bar <= pd.Timedelta(hours=1):
-        misaligned = idx != idx.floor(bar)
+    if grid_clock is not None or bar <= pd.Timedelta(hours=1):
+        misaligned = misaligned_to_bar_grid(idx, bar, grid_clock)
         report.n_misaligned = int(misaligned.sum())
         if report.n_misaligned:
             report.errors.append(
@@ -417,6 +452,10 @@ def validate_ohlcv(
                 "(wrong broker time zone offset?)"
             )
         row_invalid |= misaligned
+    else:
+        report.notes.append(
+            f"Bar-grid check skipped for {bar} bars: needs the broker clock (grid_clock)"
+        )
 
     report.valid_ratio = float(1.0 - row_invalid.mean())
 

@@ -152,6 +152,7 @@ Không được tự phê duyệt; không đưa vào STRATEGY_RULES dưới tr�
 | IMPORTANT | Q-026 *(một phần)*, Q-028 *(một phần)* | Dow, Entry (chỉ mô tả) | – |
 | IMPORTANT | Q-072 *(một phần)*, Q-073, Q-074 *(một phần)*, Q-075, Q-077 | Signal, Telegram, Runtime | 08, 09 |
 | IMPORTANT | Q-081 | Vận hành | 11 |
+| IMPORTANT | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy) | Market Data, môi trường | – / 02 DONE |
 | OPTIONAL | Q-005, Q-006 | Mở rộng symbol, đặt tên tài liệu | – |
 | *Đã đóng* | Q-002, Q-008, Q-009, Q-010, Q-012, Q-013, Q-014, Q-016, Q-017, Q-018, Q-020, Q-021, Q-022, Q-023, Q-024, Q-025, Q-027, Q-029, Q-030, Q-031, Q-032, Q-033, Q-040, Q-041, Q-042, Q-043, Q-044, Q-045, Q-046, Q-047, Q-050, Q-051, Q-060, Q-063, Q-064, Q-065, Q-066, Q-076, Q-090, Q-091, Q-092, Q-093, Q-094; một phần (phần còn lại nằm ở các dòng trên): Q-011, Q-015, Q-061, Q-062 | – | – |
 | *Đã giải quyết (Swing)* | SWING-OPEN-01, SWING-OPEN-02, SWING-OPEN-03, SWING-OPEN-04, SWING-OPEN-05 (DEC-SWING-002), SWING-OPEN-06, SWING-OPEN-07 (DEC-AGENT-001) | – | – |
@@ -162,7 +163,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 
 | Context | Câu hỏi/điều kiện còn chặn | Ghi chú |
 |---|---|---|
-| **02 – Market Data** | **Không có câu hỏi mở nào chặn.** | Q-007 (commit Stage 7) là việc của chủ dự án, nên làm trước khi code nhưng không chặn kỹ thuật. Không câu nào thuộc Swing/Dow/Entry được chặn Market Data. |
+| **02 – Market Data** | **Không có câu hỏi mở nào chặn triển khai** (Prompt #03 đã triển khai). Q-095 cần chủ dự án xác nhận; Q-096 chặn việc đánh dấu DONE theo ENG-01. | Q-007 (commit Stage 7) là việc của chủ dự án, nên làm trước khi code nhưng không chặn kỹ thuật. Không câu nào thuộc Swing/Dow/Entry được chặn Market Data. |
 | 03 – Swing | Không câu hỏi mở; live alert cần kiểm thử parity (SWING-017) | Có thể code và test offline. |
 | 04 – Dow, 05 – Trendline, 06 – Entry, 07 – Risk | Không câu hỏi mở | Phụ thuộc thứ tự context. Các diễn giải PROPOSED trong TECHNICAL_SPEC cần chủ dự án xác nhận khi triển khai. |
 | 08 – Signal | Q-004, Q-070, Q-071, Q-074, Q-075 | |
@@ -327,6 +328,9 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 | Q-090 | *(Prompt #01)* `.venv` đang chạy Python **3.13.7**, mục tiêu dự án là 3.11 (ENG-01, `pyproject.toml`). Tạo lại venv 3.11 hay đổi mục tiêu? | 02 |
 | Q-092 | *(DEC-PACK)* Gói quyết định ghi "MT5 market timestamps are UTC". Bằng chứng trong repository: broker hiện tại (MetaQuotes-Demo) trả giờ **server** Europe/Athens (UTC+2/+3), xác minh 2026-11-13; ENG-20/D-006 (LOCKED) yêu cầu chuyển qua `BrokerClock`. Agent **giữ** ENG-20 và không áp dụng câu này. Chủ dự án xác nhận? **→ CLOSED 2026-11-17 (giữ ENG-20/`BrokerClock`, kể cả thời gian tick; câu "UTC" của DEC-PACK không áp dụng; DEC-AGENT-001)** | 02 |
 | Q-091 | *(DEC-ARCH-002)* Kiểm tra parity `iATR` (SWING-002, SWING-OPEN-02) cần giá trị ATR do MT5 tính. Gói Python `MetaTrader5` không cung cấp hàm đọc chỉ báo. Có được dùng **chỉ báo/script MQL5 chỉ đọc** (không chức năng lệnh) để xuất giá trị `iATR` ra file không, hay phải thu thập thủ công (ví dụ Data Window / xuất tay)? ARCH-003 chỉ cấm EA/script **thực hiện giao dịch**; script chỉ đọc chưa được nêu rõ. **→ ĐÓNG MỘT PHẦN 2026-11-17 (DEC-PACK §5 yêu cầu tự hiện thực + kiểm chứng ATR; nguồn giá trị tham chiếu MT5 còn mở; DEC-PACK)** **→ PARTIALLY RESOLVED 2026-11-17 (DEC-SWING-002 / SWING-016, SWING-017: phương pháp SMA của 14 TR, kiểm tra ≥ 500 giá trị, ngưỡng `max(1e-8, 1e-6 × median ATR)`, không đối chiếu được → ATR PARITY UNVERIFIED và không bật live alert). Chưa trả lời: có được dùng chỉ báo/script MQL5 chỉ đọc để xuất giá trị `iATR` hay phải thu thập thủ công.** **→ CLOSED 2026-11-17 (ENG-54 cập nhật: cho phép script MQL5 chỉ đọc xuất `iATR` để kiểm thử parity, có điều kiện; DEC-AGENT-001)** | 03 |
+
+| Q-095 | *(Prompt #03, D-012)* Xác nhận các diễn giải kỹ thuật của Market Data Engine: (a) SWING-023 khi live – "không có nến đóng mới quá `max_unexpected_gap_hours`" được đo bằng **số giờ thị trường mở bị phủ bởi các nến đáng lẽ đã đóng nhưng thiếu** (không tính nến đang hình thành), vì đọc theo chữ sẽ luôn báo cũ với H4 (chu kỳ 4 h > 3 h). Hệ quả: thiếu trọn một nến H4 trong giờ mở → `STALE`; ngày lễ → `STALE` (fail closed). (b) ATR (SWING-016) được đặt ở `market_data/atr.py` (Prompt #03 yêu cầu) thay vì Context 03. (c) Gap là nghỉ hợp lệ chỉ khi **mọi giờ** trong khoảng thuộc lịch nghỉ. Mặc định áp dụng: như mô tả, ghi PROPOSED. | – (không chặn; ảnh hưởng 03, 08) |
+| Q-096 | *(Prompt #03)* `py -3.11` được launcher đăng ký nhưng thư mục cài đặt `Python311` **không tồn tại** trên máy → không tạo được venv 3.11 (ENG-01, Q-090). Cài lại Python 3.11, hay chấp nhận 3.13 làm runtime thực tế? Hiện mọi test chạy trên 3.13.7. | 02 (DONE) |
 
 ## Đã đóng
 

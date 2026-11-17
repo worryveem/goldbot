@@ -328,6 +328,7 @@ def collect(
         now=now,
         rules=settings.gap_rules,
         max_unexpected_gap_hours=settings.max_unexpected_gap_hours,
+        grid_clock=clock,  # H4 grid is aligned on broker server time (ENG-25)
     )
     for line in report.summary_lines():
         logger.info("Quality | %s", line)

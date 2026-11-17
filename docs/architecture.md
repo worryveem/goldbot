@@ -153,6 +153,7 @@ Kết quả khảo sát: repository **không có** module Dow, swing, trendline,
 | Refresh live | `dashboard/refresh_service.py` | Tham khảo cho vòng chạy live | Ghi `data/raw` + `data/live`. |
 | Kiểm định ngoài mẫu | `walk_forward/fold_generator.py`, `statistical_tests.py`, manifest khóa hash | Backtest & Validation | Tham khảo phương pháp. |
 | Mock MT5 | `tests/fakes.py::FakeMT5` | Test | |
+| **Market Data Engine** (Prompt #03) | `market_data/` (`MarketDataService`, `MT5MarketDataSource`, `ReplayMarketDataSource`, `validate_candles`, `calculate_atr`, `synchronize`, `manifest`) | Mọi tầng chiến lược | Đã triển khai 2026-11-17; hướng dẫn: [market_data.md](market_data.md); thiết kế: D-012 (PROPOSED). |
 
 Không dùng cho tín hiệu (GEN-03): `features/` (trừ chỉ báo), `data/targets.py`, `data/splits.py`, `models/`, `evaluation/`.
 
@@ -161,7 +162,7 @@ Không dùng cho tín hiệu (GEN-03): `features/` (trừ chỉ báo), `data/tar
 > Kết quả audit đầy đủ: [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md). Đặc tả thuật toán:
 > [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md). Đối tượng dữ liệu: [DATA_CONTRACTS.md](DATA_CONTRACTS.md).
 > Truy vết rule: [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md). Bổ sung so với mục 5: `data/cleaning.py`
-> hiện kiểm lưới nến trên UTC nên loại toàn bộ nến H4 của broker – phải sửa trước khi dùng H4 (Q-009).
+> từng kiểm lưới nến trên UTC nên loại toàn bộ nến H4 của broker – **đã sửa ở Prompt #03** (lưới theo giờ server, D-012).
 
 ### 6.1. Sơ đồ logic
 

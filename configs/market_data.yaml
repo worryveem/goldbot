@@ -1,0 +1,40 @@
+# Market Data Engine (signal bot, Context 02). MetaTrader 5 is a READ-ONLY data source:
+# no order / position function is ever called (ARCH-001..008, ENG-50, ENG-53).
+# Symbol default, broker clock (data.broker_timezone / broker_time_offset_hours), broker
+# schedule (quality.*) and paths come from configs/base.yaml and are not repeated here.
+
+# Exact broker symbol name. null -> data.symbol of base.yaml. Brokers may use XAUUSDm,
+# XAUUSD.a, GOLD...: a similar name is suggested but never picked automatically.
+symbol: null
+
+# ENTRY-006 / TG-08: H4 = direction filter, H1 = execution analysis. H4 is loaded
+# directly from the broker (DEC-PACK §5, ENG-25), never aggregated from H1.
+timeframes: [H1, H4]
+
+history:
+  # Bars requested by get_latest_closed_candles() per refresh (copy_rates_from_pos). Fetch
+  # size only: it does not choose the analysis anchor (DOW-20 / SWING-015 use the fixed
+  # analysis_start_utc of the manifest) and the terminal may hold less history than this.
+  latest_bars:
+    H1: 1000
+    H4: 1000
+
+connection:
+  # Bounded retries (never infinite) for connect / data calls; a lost terminal link
+  # triggers at most this many reconnect attempts per call.
+  max_attempts: 3
+  retry_delay_seconds: 2.0
+  # Compare the configured broker clock with the latest tick on connect (ENG-20).
+  verify_broker_clock: true
+
+quote:
+  # Maximum age of a Bid/Ask tick before it is STALE (RISK-008). UNRESOLVED (Q-074): no
+  # implicit default (ENG-15). While null every quote is FRESHNESS_UNKNOWN = not valid
+  # (fail closed); live alerts are disabled anyway until the ATR parity test passes.
+  max_age_seconds: null
+
+atr:
+  # SWING-016 (LOCKED): period 14, SMA of the last 14 True Ranges (MT5 iATR compatible).
+  # Wilder RMA is not allowed. Parity with MT5 is UNVERIFIED until SWING-017 is run.
+  period: 14
+  method: sma_true_range

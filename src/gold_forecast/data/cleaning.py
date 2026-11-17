@@ -41,6 +41,7 @@ from gold_forecast.analysis.statistics import (
     robust_zscore,
     rolling_robust_zscore,
 )
+from gold_forecast.data.mt5_client import BrokerClock
 from gold_forecast.data.quality import (
     NON_NEGATIVE_COLUMNS,
     PRICE_COLUMNS,
@@ -50,6 +51,7 @@ from gold_forecast.data.quality import (
     bar_duration,
     detect_gaps,
     empty_candles,
+    misaligned_to_bar_grid,
     normalize_columns,
     validate_ohlcv,
 )
@@ -147,6 +149,9 @@ class CleaningSettings:
     max_unexpected_gap_hours: float = 3.0
     gap_rules: GapRules = field(default_factory=GapRules)
     outliers: OutlierSettings = field(default_factory=OutlierSettings)
+    # Broker server clock used for the bar-grid check (required for bars longer than 1h,
+    # e.g. H4, whose grid is aligned on server time - ENG-25). None = UTC grid.
+    broker_clock: BrokerClock | None = None
 
     def __post_init__(self) -> None:
         if self.duplicate_conflict_policy not in CONFLICT_POLICIES:
@@ -161,7 +166,11 @@ class CleaningSettings:
             )
         if not 0 <= self.max_invalid_row_ratio <= 1:
             raise ValueError("max_invalid_row_ratio must be in [0, 1]")
-        bar_duration(self.timeframe)  # validates the timeframe name
+        if bar_duration(self.timeframe) > pd.Timedelta(hours=1) and self.broker_clock is None:
+            raise ValueError(
+                f"Cleaning {self.timeframe} candles needs the broker clock: their bar grid is "
+                "aligned on server time (set data.broker_timezone in configs/base.yaml)"
+            )
 
     @property
     def bar(self) -> pd.Timedelta:
@@ -189,6 +198,11 @@ class CleaningSettings:
             ),
             gap_rules=GapRules.from_config(quality),
             outliers=OutlierSettings.from_config(cleaning.get("outliers")),
+            broker_clock=(
+                BrokerClock.from_config(config["data"])
+                if config["data"].get("broker_timezone")
+                else None
+            ),
         )
 
 
@@ -413,14 +427,22 @@ def find_duplicates(table: pd.DataFrame, max_examples: int = 10) -> DuplicateFin
     return findings
 
 
-def row_violations(table: pd.DataFrame, bar: pd.Timedelta) -> pd.DataFrame:
-    """One boolean column per rule in ``ROW_RULES`` (True = row breaks the rule)."""
+def row_violations(
+    table: pd.DataFrame, bar: pd.Timedelta, clock: BrokerClock | None = None
+) -> pd.DataFrame:
+    """One boolean column per rule in ``ROW_RULES`` (True = row breaks the rule).
+
+    ``misaligned_timestamp`` is checked on the broker server-time grid when ``clock`` is
+    given (H4 bars open at 00/04/08... server time, not on the UTC 4h grid) and on the
+    UTC grid otherwise (``quality.misaligned_to_bar_grid``).
+    """
     time = table[TIME_COLUMN]
     prices = table[list(PRICE_COLUMNS)].astype("float64")
     vols = table[list(VOLUME_COLUMNS)].astype("float64")
     o, h, lo, c = (prices[col] for col in PRICE_COLUMNS)
     invalid_time = time.isna()
-    misaligned = ~invalid_time & (time != time.dt.floor(bar))
+    off_grid = misaligned_to_bar_grid(pd.DatetimeIndex(time), bar, clock)
+    misaligned = ~invalid_time & pd.Series(off_grid, index=table.index)
     finite_vol = vols.where(np.isfinite(vols))
     flags = pd.DataFrame(
         {
@@ -680,6 +702,7 @@ def clean_candles(
         bar=settings.bar,
         rules=settings.gap_rules,
         max_unexpected_gap_hours=settings.max_unexpected_gap_hours,
+        grid_clock=settings.broker_clock,
     )
     report.final_validation = {"passed": final.passed, "errors": final.errors}
     if not final.passed:  # pragma: no cover - every rule is enforced above
@@ -742,7 +765,7 @@ def _handle_invalid_rows(
     work: pd.DataFrame, settings: CleaningSettings, report: CleaningReport
 ) -> pd.DataFrame:
     """Flag rule violations; drop the rows or record a blocking error."""
-    flags = row_violations(work, settings.bar)
+    flags = row_violations(work, settings.bar, settings.broker_clock)
     invalid = flags.any(axis=1)
     n_invalid = int(invalid.sum())
     ratio = n_invalid / report.original_rows if report.original_rows else 0.0

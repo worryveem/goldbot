@@ -5,11 +5,11 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 
 ## Trạng thái hiện tại
 
-- **Completed Context:** 01 – Repository Audit & Specification · **Completed Prompts:** #01, #02 (2026-11-17). Trạng thái ROADMAP: COMPLETED, chờ chủ dự án nghiệm thu.
-- **Next Context:** 02 – Market Data Engine · **Next Prompt:** #03. **READY**: không còn câu hỏi mở nào chặn Context 02.
-- Code chiến lược: **chưa có**. Prompt #00–#02 và các lần đồng bộ quyết định **không** sửa source code, config hay test.
-- Test hiện trạng (2026-11-17, Prompt #02): `pytest` 553 passed, 2 skipped (`mt5_live`); `ruff check .` sạch; `ruff format --check .` 165 files OK. Chạy trên `.venv` Python 3.13.7 ([TEST_REPORT.md](TEST_REPORT.md)).
-- Git: **chưa commit** gì trong Context 00–01. Vẫn còn thay đổi chưa commit từ trước Prompt #00 (Stage 7 walk-forward và một số sửa dashboard – Q-007). Agent không tự commit.
+- **Current Context:** 02 – Market Data Engine · **Completed Prompt:** #03 (triển khai, 2026-11-17). Trạng thái ROADMAP: IN PROGRESS – chờ **Prompt #04** (kiểm thử, sửa lỗi, bàn giao) và chủ dự án nghiệm thu.
+- **Next Prompt:** #04 (Context 02 B). **Không** chuyển sang Context 03 trước khi #04 xong.
+- Code: package `src/gold_forecast/market_data/` (MT5 read-only, nến H1/H4 đã đóng, kiểm tra chất lượng, ATR SWING-016, quote, replay, manifest) + sửa lưới H4 trong `data/`. Chưa có Swing/Dow/Trendline/Entry/Risk/Signal/Telegram.
+- Test (2026-11-17, Prompt #03): `pytest` 665 passed, 6 skipped (`mt5_live`); `ruff check .` sạch; `ruff format --check .` 184 files OK. `.venv` Python 3.13.7; Python 3.11 không có trên máy (Q-096). Chi tiết: [TEST_REPORT.md](TEST_REPORT.md).
+- Git: chủ dự án đã commit Stage 7 (`b8f3ae3`) và tài liệu Prompt #00–#02 (`600765a`). Thay đổi của Prompt #03 **chưa commit** (Agent không tự commit).
 
 ### Quy tắc đã khóa ([STRATEGY_RULES.md](STRATEGY_RULES.md))
 
@@ -24,52 +24,60 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 | Telegram | TG-01…06, TG-08, TG-09 | D-001, DEC-PACK |
 | Kỹ thuật | ENG-01…57 (ENG-53…57 LOCKED theo DEC-ARCH-002) | ENGINEERING_RULES |
 
-Không rule chiến lược nào ở trạng thái VERIFIED, vì chưa có code. Giá trị số V1.1 là mặc định, chưa được chứng minh tối ưu (STRATEGY_RULES 7.1).
+VERIFIED sau Prompt #03 ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md) mục 4.1): GEN-04, ARCH-001, ARCH-003, ARCH-004, SWING-016 (công thức), ENG-20…25, ENG-50, ENG-51, ENG-53, ENG-54. PARTIAL: SWING-017, SWING-020, SWING-023, DOW-20. Giá trị số V1.1 là mặc định, chưa được chứng minh tối ưu (STRATEGY_RULES 7.1).
 
-### Câu hỏi còn mở ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục J, J.1)
+### Câu hỏi còn mở ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục J, J.1, L)
 
-- **Không chặn Context 02–07.**
-- Signal (Context 08): Q-004 (lưu trữ), Q-070 (vòng đời nội bộ), Q-071 (khóa setup), Q-074 (nhịp quote, máy chạy), Q-075 (tín hiệu lỡ khi dừng).
-- Telegram (Context 09): Q-072 (định dạng hiển thị số), Q-073 (thư viện, chat), Q-077 (at-least-once / at-most-once).
-- Backtest (Context 10): Q-080. Paper run (Context 11): Q-005, Q-081.
-- Quản trị: Q-001 (xác nhận cách sửa CLAUDE.md/architecture.md theo D-001), Q-003 (số phận code ML/dashboard), Q-007 (commit Stage 7), Q-006 (tùy chọn).
-- Decision còn PROPOSED: D-007 (tái sử dụng Market Data – Context 02 vẫn tái sử dụng theo ENG-02), D-008, D-009 (một phần), D-010, D-011 (TECHNICAL_SPEC/DATA_CONTRACTS là đặc tả làm việc).
-- **Cổng live:** ATR PARITY UNVERIFIED → live alert tắt cho tới khi chạy kiểm thử SWING-017. Dữ liệu tham chiếu lấy bằng script MQL5 chỉ đọc (ENG-54).
+- **Mới (Prompt #03):** Q-095 – xác nhận diễn giải D-012 (SWING-023 "dữ liệu không cập nhật" khi live; ATR đặt ở Market Data; gap theo khoảng). Q-096 – Python 3.11 không có trên máy (ENG-01).
+- Signal (Context 08): Q-004, Q-070, Q-071, Q-074 (gồm `quote.max_age_seconds`, hiện `null` → quote không bao giờ VALID), Q-075.
+- Telegram (Context 09): Q-072, Q-073, Q-077. Backtest (Context 10): Q-080. Paper run (Context 11): Q-005, Q-081.
+- Quản trị: Q-001, Q-003, Q-006; Q-007 có thể đóng (Stage 7 đã commit `b8f3ae3`) – chờ chủ dự án xác nhận.
+- Decision PROPOSED: D-007…D-011, **D-012** (thiết kế Market Data).
+- **Cổng live:** ATR PARITY UNVERIFIED → live alert tắt cho tới khi chạy kiểm thử SWING-017.
 
 ### Module bị chặn
 
 | Module | Trạng thái |
 |---|---|
-| Market Data (02) | READY |
-| Swing (03), Dow (04), Trendline (05), Entry (06), Risk (07) | Rule đủ để code và test offline; live alert cần parity ATR. Các diễn giải PROPOSED trong TECHNICAL_SPEC cần xác nhận khi triển khai. |
+| Market Data (02) | IMPLEMENTED (#03); chờ #04 + xác nhận Q-095; terminal thật UNVERIFIED |
+| Swing (03), Dow (04), Trendline (05), Entry (06), Risk (07) | Rule đủ để code và test offline; live alert cần parity ATR |
 | Signal (08), Telegram (09), Backtest (10) | BLOCKED bởi các câu hỏi liệt kê ở trên |
 
 ### Test chưa thể thực hiện
 
-- 2 test `mt5_live` (cần terminal MT5 thật).
-- Parity ATR với MT5 (SWING-017): chưa có code, chưa có dữ liệu xuất từ MT5.
-- Thu thập H4 trực tiếp, quote live, `symbol_info` thật: chưa chạy → UNVERIFIED.
-- Chạy test trên Python 3.11 (Q-090 – tạo lại venv ở Context 02).
+- 6 test `mt5_live` (cần terminal MT5 thật): `tests/integration/test_mt5_live.py`, `tests/integration/test_market_data_live.py`.
+- Parity ATR với MT5 (SWING-017): chưa có dữ liệu `iATR` xuất bằng script MQL5 chỉ đọc.
+- Thu thập H4 trực tiếp, quote live, `symbol_info` thật, `scripts/10_market_data.py` với terminal: UNVERIFIED.
+- Python 3.11 (Q-096).
 
-## Chỉ dẫn cho Context 02 – Market Data Engine (Prompt #03 triển khai, #04 kiểm thử)
+## Chỉ dẫn cho Context 02 – Prompt #04 (kiểm thử, sửa lỗi, bàn giao)
 
-1. Đọc theo [AGENTS.md](../AGENTS.md) mục 1, sau đó đọc [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md) §4, [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §0–1.3, [architecture.md](architecture.md) §6.2, §6.7, §6.8, [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md) §2.1.
-2. Khuyến nghị chủ dự án commit riêng Stage 7 trước (Q-007). Agent không tự commit.
-3. Môi trường (ENG-01): kiểm tra `py -3.11`; nếu có thì tạo lại `.venv` 3.11 và chạy lại toàn bộ test.
-4. Phạm vi Context 02, đặt trong `src/gold_forecast/market_data/` (ENG-10); tái sử dụng `data/*` theo ENG-02:
-   - Thu thập **H4 trực tiếp** từ broker (DEC-PACK §5, ENG-25). Sửa `cleaning.row_violations` để kiểm lưới nến theo **giờ server** của broker (hiện kiểm lưới UTC → loại toàn bộ nến H4). Thêm test H4 cho gap/quality.
-   - Thời gian bar và tick qua `BrokerClock` (ENG-20, Q-092). Không dùng nến đang hình thành.
-   - `SymbolSpecification` (`trade_tick_size`, `point`, `digits`, nguồn giá) đọc bằng `symbol_info` và lưu kèm metadata. `MarketQuote` đọc bằng `symbol_info_tick`.
-   - `AnalysisManifest` (mốc cố định, warm-up 250, snapshot id, `atr_parity_status`) – SWING-015, SWING-022, DOW-20.
-   - Phân loại gap và tín hiệu "dữ liệu không cập nhật" phục vụ SWING-020/SWING-023 (`quality.max_unexpected_gap_hours`).
-   - Test tĩnh toàn repo: không hàm lệnh MT5, không EA/script giao dịch MQL (ENG-50, ENG-53, ENG-54).
-   - Mock MT5 (`FakeMT5`) cho mọi test; tích hợp thật đánh dấu `mt5_live` và ghi UNVERIFIED nếu chưa chạy.
-5. **Không** làm trong Context 02: Swing/Dow/Trendline/Entry/Risk/Signal/Telegram; ATR của Swing thuộc Context 03 (có thể chuẩn bị công cụ xuất dữ liệu parity nếu chủ dự án yêu cầu).
-6. Kết thúc Context: `pytest`, `ruff check .`, `ruff format --check .`; cập nhật TEST_REPORT, ROADMAP, RULE_TRACEABILITY (ENG-20…25, ENG-50, ENG-53, ENG-54), file này.
+1. Đọc theo [AGENTS.md](../AGENTS.md) mục 1, rồi [market_data.md](market_data.md), D-012 trong [DECISIONS.md](DECISIONS.md), mục 4.1 của [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md), mục Prompt #03 của [TEST_REPORT.md](TEST_REPORT.md).
+2. Hỏi chủ dự án: Q-095 (diễn giải D-012), Q-096 (Python 3.11), Q-007 (đóng?), `quote.max_age_seconds` (thuộc Q-074 – không tự chọn số).
+3. Nếu có terminal MT5: `python scripts/10_market_data.py` (không ghi file), `pytest --run-mt5 tests/integration`, rồi `python scripts/10_market_data.py --sync` để có `data/raw/xauusd_h4.*`; ghi kết quả thật vào TEST_REPORT (hiện UNVERIFIED). Không có terminal → giữ UNVERIFIED.
+4. Rà lại code `market_data/` (review), bổ sung test biên nếu thiếu: tuần lệch DST Mỹ/EU, nến thứ Sáu đóng sớm, đổi lịch nghỉ broker tháng 4/2026 trên dữ liệu thật, khôi phục sau mất kết nối giữa chừng `sync_history`.
+5. Tùy chọn nếu chủ dự án yêu cầu: script MQL5 chỉ đọc xuất `iATR` dưới `tools/mql5/` (ENG-54, Q-091) để chuẩn bị parity SWING-017 – test tĩnh đã sẵn sàng quét thư mục này.
+6. **Không** làm: Swing/Dow/Trendline/Entry/Risk/Signal/Telegram; không chọn ngưỡng UNRESOLVED; không gọi hàm lệnh MT5; không coi giờ server là UTC.
+7. Kết thúc: `pytest`, `ruff check .`, `ruff format --check .`; cập nhật TEST_REPORT, ROADMAP (Context 02 DONE chỉ khi đã xác minh + chủ dự án nghiệm thu), RULE_TRACEABILITY, file này.
 
-**Tuyệt đối không tự giả định**: các câu hỏi Signal/Telegram/Backtest còn mở; không coi diễn giải PROPOSED là luật; không gọi hàm lệnh MT5; không coi giờ server là UTC.
+**Interface cho Context 03 (Swing)**: nhận `CandleSeries` (nến đã đóng, UTC, đã kiểm tra) từ `MarketDataService.get_latest_closed_candles` / `get_historical_candles` hoặc `ReplayMarketDataSource`; ATR bằng `market_data.atr.calculate_atr` (SMA-14, NaN trong warm-up, `is_usable_atr` cho SWING-020); `tick_size` từ `get_symbol_info().trade_tick_size` (SWING-009/019); mốc khởi tạo qua `market_data.manifest` (`save_manifest` không ghi đè – DOW-20).
 
 ## Nhật ký
+
+### 2026-11-17 – Context 02, Prompt #03 – Market Data Engine
+
+**Đã làm**
+- Đọc tài liệu bắt buộc theo AGENTS.md; đối chiếu Prompt #03 với rule LOCKED. Mâu thuẫn ghi nhận: Prompt #03 đề xuất ATR Wilder "nếu đặc tả chưa chọn phương pháp khác" – đặc tả đã chọn SMA của 14 TR (SWING-016 LOCKED) → dùng SMA, Wilder bị từ chối. AGENT_HANDOFF cũ xếp ATR vào Context 03, Prompt #03 yêu cầu ATR ở Market Data → đặt ở `market_data/atr.py` (D-012, Q-095).
+- Package `src/gold_forecast/market_data/`: `models` (Timeframe, Candle, CandleSeries, SymbolSpecification, MarketQuote, RawTick, CandleValidationResult), `timeframes` (nến đã đóng, lưới giờ server, đồng bộ H1/H4), `validation` (mã lỗi, gap theo khoảng, dữ liệu cũ SWING-023, quote), `atr` (SWING-016), `adapters` (`MarketDataSource`, `MT5MarketDataSource`, `ReplayMarketDataSource`), `service` (`MarketDataService`, retry có giới hạn, `sync_history`), `settings`, `manifest` (DOW-20).
+- Sửa `data/`: `mt5_client` (`MT5ConnectionLostError` theo mã IPC, `symbol_properties`, `latest_tick`, `fetch_latest_rates` = `copy_rates_from_pos`, `is_alive`, `BrokerClock.utc_index_to_server` / `server_epoch_to_utc`; `resolve_symbol` không báo nhầm "không có symbol" khi mất kết nối), `quality` (`misaligned_to_bar_grid`, `validate_ohlcv(grid_clock=)`), `cleaning` (lưới theo giờ server, `CleaningSettings.broker_clock`, H4 không có clock → lỗi rõ ràng), `collect` (truyền clock cho kiểm tra lưới), `config` (`load_market_data_config`).
+- `configs/market_data.yaml`; `scripts/10_market_data.py`; `docs/market_data.md`.
+- Test: 6 file mới + `tests/md_fixtures.py` + integration `mt5_live`; mở rộng `FakeMT5` (spec, tick, `copy_rates_from_pos`, theo timeframe, mất kết nối); test tĩnh toàn repo `tests/test_trading_safety.py`.
+- Tài liệu: DECISIONS (D-012), OPEN_QUESTIONS (Q-095, Q-096), RULE_TRACEABILITY (4.1), TEST_REPORT, ROADMAP, file này, architecture.md, CLAUDE.md.
+
+**Quyết định áp dụng**: SWING-016 (ATR), SWING-020/023 (phía dữ liệu), ENG-20…25, ENG-50/53/54, DEC-PACK §5 (H4 trực tiếp), Q-092 (tick qua BrokerClock), ENG-15 (`quote.max_age_seconds = null` → fail closed). Đề xuất mới: D-012 (PROPOSED).
+
+**Vấn đề tồn tại**: chưa chạy với terminal thật; parity ATR chưa chạy; Python 3.11 không có (Q-096); không có timeout theo lệnh đọc MT5 (API đồng bộ); ngày lễ broker không có trong lịch → `STALE` khi live (an toàn nhưng có thể chặn tín hiệu cả ngày lễ).
+
 
 ### 2026-11-17 – Context 01, Prompt #02 – Finalize Strategy Specification & Context Handoff
 
@@ -200,6 +208,24 @@ Không rule chiến lược nào ở trạng thái VERIFIED, vì chưa có code.
 ## Lưu trữ – chỉ dẫn cũ (đã thực hiện)
 
 Khôi phục ở Prompt #02 khi viết lại mục "Trạng thái hiện tại", vì file chưa có trong Git. Nội dung dưới đây đã được thực hiện hoặc thay thế; không dùng để định hướng nữa.
+
+### Chỉ dẫn cho Context 02 – Market Data Engine (viết ở Prompt #02; đã thực hiện ở Prompt #03, 2026-11-17)
+
+1. Đọc theo [AGENTS.md](../AGENTS.md) mục 1, sau đó đọc [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md) §4, [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §0–1.3, [architecture.md](architecture.md) §6.2, §6.7, §6.8, [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md) §2.1.
+2. Khuyến nghị chủ dự án commit riêng Stage 7 trước (Q-007). Agent không tự commit.
+3. Môi trường (ENG-01): kiểm tra `py -3.11`; nếu có thì tạo lại `.venv` 3.11 và chạy lại toàn bộ test.
+4. Phạm vi Context 02, đặt trong `src/gold_forecast/market_data/` (ENG-10); tái sử dụng `data/*` theo ENG-02:
+   - Thu thập **H4 trực tiếp** từ broker (DEC-PACK §5, ENG-25). Sửa `cleaning.row_violations` để kiểm lưới nến theo **giờ server** của broker (hiện kiểm lưới UTC → loại toàn bộ nến H4). Thêm test H4 cho gap/quality.
+   - Thời gian bar và tick qua `BrokerClock` (ENG-20, Q-092). Không dùng nến đang hình thành.
+   - `SymbolSpecification` (`trade_tick_size`, `point`, `digits`, nguồn giá) đọc bằng `symbol_info` và lưu kèm metadata. `MarketQuote` đọc bằng `symbol_info_tick`.
+   - `AnalysisManifest` (mốc cố định, warm-up 250, snapshot id, `atr_parity_status`) – SWING-015, SWING-022, DOW-20.
+   - Phân loại gap và tín hiệu "dữ liệu không cập nhật" phục vụ SWING-020/SWING-023 (`quality.max_unexpected_gap_hours`).
+   - Test tĩnh toàn repo: không hàm lệnh MT5, không EA/script giao dịch MQL (ENG-50, ENG-53, ENG-54).
+   - Mock MT5 (`FakeMT5`) cho mọi test; tích hợp thật đánh dấu `mt5_live` và ghi UNVERIFIED nếu chưa chạy.
+5. **Không** làm trong Context 02: Swing/Dow/Trendline/Entry/Risk/Signal/Telegram; ATR của Swing thuộc Context 03 (có thể chuẩn bị công cụ xuất dữ liệu parity nếu chủ dự án yêu cầu).
+6. Kết thúc Context: `pytest`, `ruff check .`, `ruff format --check .`; cập nhật TEST_REPORT, ROADMAP, RULE_TRACEABILITY (ENG-20…25, ENG-50, ENG-53, ENG-54), file này.
+
+**Tuyệt đối không tự giả định**: các câu hỏi Signal/Telegram/Backtest còn mở; không coi diễn giải PROPOSED là luật; không gọi hàm lệnh MT5; không coi giờ server là UTC.
 
 ### Chỉ dẫn cho Prompt #02 (viết ở Prompt #01; đã thực hiện 2026-11-17)
 

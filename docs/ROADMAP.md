@@ -12,7 +12,7 @@ Trạng thái: `TODO` · `IN PROGRESS` · `BLOCKED` (chờ câu hỏi mở) · `
 |---|---|---|---|---|
 | 00 | Project Initialization & Governance | #00 | IN PROGRESS – chờ chủ dự án duyệt tài liệu | Q-001 |
 | 01 | Repository Audit & Specification | #01, #02 | COMPLETED (#01, #02) – chờ chủ dự án nghiệm thu | Q-001, Q-003, Q-007 còn mở (quản trị, không chặn) |
-| 02 | Market Data Engine | #03, #04 | **TODO – READY** | Không (Q-008, Q-009, Q-090, Q-092 đã chốt); nên commit Stage 7 trước (Q-007) |
+| 02 | Market Data Engine | #03, #04 | **IN PROGRESS** – #03 triển khai xong (2026-11-17), chờ #04 kiểm thử/bàn giao | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy – ENG-01); test `mt5_live` chưa chạy |
 | 03 | Swing Detection Engine | #05, #06 | TODO – rule đã LOCKED (SWING-001…023) | Không câu hỏi mở; live alert cần chạy parity ATR (SWING-017) |
 | 04 | Dow Structure Engine | #07, #08 | TODO – rule đã LOCKED (DOW-01…06, 11…22) | Phụ thuộc Context 03; thứ tự pivot/Close cùng nến ở tầng Dow là PROPOSED (TECHNICAL_SPEC §6.2) |
 | 05 | Trendline Engine | #09, #10 | TODO – rule đã LOCKED (TREND-001…007) | Không |
@@ -66,6 +66,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
 | 2026-11-17 | #00 | Khởi tạo roadmap. |
+| 2026-11-17 | #03 | Context 02 → IN PROGRESS: `market_data/` (MT5 read-only, nến đã đóng H1/H4, kiểm tra chất lượng, ATR SWING-016, quote, replay), sửa lưới H4, test tĩnh ENG-50/53/54. Chờ #04. |
 | 2026-11-17 | #02 | Context 01 COMPLETED (chờ nghiệm thu); Context 02 READY; Context 03–07 TODO (không còn câu hỏi mở chặn); 08–10 còn câu hỏi mở. |
 | 2026-11-17 | DEC-SWING-002 | SWING-OPEN-01…05 đã giải quyết; Context 03 còn chặn bởi SWING-OPEN-06, 07. |
 | 2026-11-17 | DEC-PACK | Rule V1.1 Dow/Trendline/Entry/Risk LOCKED; cột chặn của Context 02–08 thu hẹp. |

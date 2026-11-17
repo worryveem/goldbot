@@ -5,6 +5,28 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-17 – Context 02, Prompt #03 – Market Data Engine
+
+Môi trường: Windows 11, `.venv` Python **3.13.7**, không có terminal MT5 (mọi test MT5 dùng `tests/fakes.py::FakeMT5`). Python 3.11 **không chạy được**: `py -0p` liệt kê 3.11 nhưng thư mục cài đặt `Python311` không tồn tại → `py -3.11 -m venv` lỗi "Unable to create process" (Q-096).
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Toàn bộ test | `pytest` | **PASS** – 665 passed, 6 skipped (`mt5_live`: 2 cũ + 4 mới), 118 warnings (cùng số với trước, đến từ test cũ) |
+| Test mới + test bị ảnh hưởng, warning = lỗi | `pytest tests/test_market_data_*.py tests/test_trading_safety.py tests/test_cleaning.py tests/test_quality.py tests/test_collect.py tests/test_mt5_client.py -W error` | **PASS** – 200 passed, 0 warning |
+| Lint | `ruff check .` | **PASS** – All checks passed |
+| Format | `ruff format --check .` | **PASS** – 184 files already formatted (gồm khối code trong `docs/market_data.md`) |
+| Script | `python scripts/10_market_data.py --help` | **PASS** (chưa chạy với terminal thật) |
+
+Test mới (112): `test_market_data_validation.py` (OHLC hợp lệ/sai, trùng y hệt/mâu thuẫn, sai thứ tự, gap H1/H4 gồm nến H4 00:00 thứ Hai, naive/non-UTC, lưới H4 giờ server đông/hè, cleaning H4, nến chưa đóng/tương lai, thiếu nến, rỗng, dữ liệu cũ, quote hợp lệ/sai/thiếu/cũ/lệch giờ/chưa cấu hình tuổi), `test_market_data_timeframes.py` (ranh giới đóng H1, H4 không đóng khi có H1 mới, lưới H4, đồng bộ H1/H4, ánh xạ vector, cắt dữ liệu ENG-31), `test_market_data_atr.py` (số tính tay, so với bản port độc lập `ATR.mq5`, thiếu dữ liệu, gap, không look-ahead, độc lập điểm bắt đầu, từ chối Wilder/dữ liệu lỗi, giữ timeframe), `test_market_data_service.py` (kết nối, symbol suffix, không tự chọn symbol, symbol ẩn, spec lỗi, initialize lỗi có giới hạn, bỏ nến đang hình thành, H4 chờ ranh giới, UTC, thiếu lịch sử, MT5 rỗng, `None` không IPC, mất kết nối có/không phục hồi, dữ liệu cũ, OHLC lỗi từ MT5, quote, live = replay, replay không trả nến tương lai, multi-timeframe + ATR), `test_market_data_config.py` (config, spec, manifest), `test_trading_safety.py` (quét AST toàn repo + notebook, allowlist ENG-53, MQL ENG-54, tự kiểm tra bộ quét). Đối chiếu 15 trường hợp tối thiểu của Prompt #03 §14: đủ.
+
+**Chưa kiểm chứng / giới hạn**
+- 6 test `mt5_live` (2 cũ + `tests/integration/test_market_data_live.py`) chưa chạy: kết nối thật, `symbol_info` thật, H4 trực tiếp từ broker, quote thật → **UNVERIFIED**.
+- Parity ATR với MT5 (SWING-017): chưa chạy → **ATR PARITY UNVERIFIED**, live alert tắt. Test ATR hiện so với số tính tay và một bản port độc lập của `ATR.mq5`, không phải dữ liệu xuất từ terminal.
+- Chạy trên Python 3.11: không thực hiện được (Q-096).
+- Timeout theo từng lệnh đọc MT5: không có (API đồng bộ) – chỉ `initialize(timeout)` + retry có giới hạn.
+
+---
+
 ## 2026-11-17 – Context 01, Prompt #02 – Finalize Strategy Specification & Context Handoff
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (mục tiêu 3.11 – Context 02 tạo lại venv), không dùng terminal MT5. Prompt chỉ sửa tài liệu.

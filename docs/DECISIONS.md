@@ -144,3 +144,21 @@ Mẫu một mục mới:
 - Đóng: Q-091, Q-092, Q-093, Q-094, SWING-OPEN-06, SWING-OPEN-07, Q-008, Q-090.
 - **Không** quyết định ở đây (vẫn mở, không chặn Context 02): Q-001, Q-003, Q-004, Q-005, Q-006, Q-007, Q-073, Q-075, Q-077, Q-081 và phần còn lại của Q-026, Q-028, Q-070, Q-071, Q-072, Q-074, Q-080. Các decision D-007…D-011 vẫn PROPOSED. Context 02 tái sử dụng hạ tầng dữ liệu theo ENG-02.
 - Ảnh hưởng: chỉ tài liệu; không sửa source code.
+
+## D-012 – Thiết kế kỹ thuật Market Data Engine (Context 02, Prompt #03)
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED** (chờ chủ dự án duyệt ở Prompt #04 / nghiệm thu Context 02)
+- Rule ID ảnh hưởng: ENG-02, ENG-10…ENG-15, ENG-20…ENG-25, ENG-50, ENG-53, ENG-54, SWING-016, SWING-017, SWING-020, SWING-023, DOW-20, RISK-008. Không rule chiến lược nào bị sửa.
+- Nội dung (chi tiết: [market_data.md](market_data.md)):
+  1. Package `src/gold_forecast/market_data/` (ENG-10) bọc `data/*` hiện có; interface `MarketDataSource` với hai nguồn: `MT5MarketDataSource` (read-only) và `ReplayMarketDataSource` (chỉ trả nến đã đóng tại `now` mô phỏng). Cấu hình mới `configs/market_data.yaml`.
+  2. **ATR (SWING-016) đặt ở Market Data** (`market_data/atr.py`) theo yêu cầu Prompt #03, thay vì Context 03 như AGENT_HANDOFF dự kiến. Công thức đúng SWING-016 (SMA của 14 TR, TR đầu tiên không xác định giống `ATR.mq5`), mỗi cửa sổ tính độc lập. Prompt #03 đề xuất Wilder smoothing "nếu đặc tả chưa chọn" – đặc tả **đã chọn** SMA (SWING-016 LOCKED) nên Wilder bị từ chối khi load config. Parity MT5 vẫn UNVERIFIED (SWING-017).
+  3. Kiểm lưới nến theo **giờ server** (`quality.misaligned_to_bar_grid`, tham số `grid_clock` của `validate_ohlcv`, `clock` của `cleaning.row_violations`, `CleaningSettings.broker_clock`) → sửa lỗi đã biết: `cleaning` loại toàn bộ nến H4 của broker. Với H1 và offset nguyên giờ, kết quả không đổi.
+  4. Phân loại gap theo **toàn bộ khoảng** giữa giờ đóng nến trước và giờ mở nến sau (từng giờ phải thuộc lịch nghỉ) – đúng cho cả H4; với H1 trùng cách cũ.
+  5. **Diễn giải SWING-023 "dữ liệu không cập nhật" khi live**: đếm số giờ thị trường mở (theo lịch broker) bị phủ bởi các nến *đáng lẽ đã đóng* nhưng thiếu, từ giờ đóng nến cuối tới giờ mở nến đang hình thành; `> quality.max_unexpected_gap_hours` → `STALE`, fail closed. Lý do: đọc theo chữ "không có nến đóng mới quá 3 h" sẽ luôn báo cũ với H4 (chu kỳ 4 h). Hệ quả: một nến H4 thiếu trọn 4 giờ mở → `STALE`; ngày lễ → `STALE`.
+  6. Retry có giới hạn: `connection.max_attempts` (3) và `retry_delay_seconds` (2 s); lỗi IPC `-10001…-10005` = mất kết nối → đánh dấu ngắt, kết nối lại trong giới hạn. Không có timeout theo lệnh cho các hàm đọc đồng bộ của MetaTrader5 (chỉ `initialize(timeout)`).
+  7. `quote.max_age_seconds = null` (Q-074 chưa chốt) → quote `FRESHNESS_UNKNOWN`, không hợp lệ (ENG-15). Không chọn ngưỡng thay chủ dự án.
+  8. Tên trường: `Candle.open_time` (alias `timestamp_utc` theo Prompt #03), `Candle.spread_points` (= cột `spread` của DataFrame, đơn vị point) để tách khỏi `MarketQuote.spread` (giá). DATA_CONTRACTS §1 cho phép đổi tên khi giữ ngữ nghĩa.
+  9. `AnalysisManifest`: chỉ mô hình + lưu/đọc, `save_manifest` từ chối ghi đè (DOW-20); chọn mốc và replay thuộc Context 03+.
+  10. Test tĩnh toàn repo `tests/test_trading_safety.py` (AST, cả notebook; allowlist ENG-53 cho các wrapper MT5; file MQL chỉ được ở `tools/mql5/`, không lệnh giao dịch).
+- Lý do: hoàn thành Context 02 theo TECHNICAL_SPEC §4 mà không thêm quy tắc giao dịch; các điểm 2, 5 là diễn giải cần chủ dự án xác nhận.
+- Ảnh hưởng: code (`market_data/`, `data/mt5_client.py`, `data/quality.py`, `data/cleaning.py`, `data/collect.py`, `config.py`), test, tài liệu. Pipeline nghiên cứu H1 không đổi hành vi (toàn bộ test cũ pass).
+- Phê duyệt: (chủ dự án) – để trống khi PROPOSED

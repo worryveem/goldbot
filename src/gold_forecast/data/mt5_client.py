@@ -44,6 +44,28 @@ logger = logging.getLogger(__name__)
 
 # account_info().trade_mode values
 _ACCOUNT_TYPES = {0: "demo", 1: "contest", 2: "real"}
+# last_error() codes of the MetaTrader5 package meaning the terminal link is broken:
+# -10001 IPC send failed, -10002 IPC receive failed, -10003 IPC init failed,
+# -10004 no IPC connection, -10005 IPC timeout.
+IPC_ERROR_CODES: frozenset[int] = frozenset({-10001, -10002, -10003, -10004, -10005})
+# symbol_info() attributes copied by ``symbol_properties`` (read-only metadata).
+SYMBOL_PROPERTY_FIELDS: tuple[str, ...] = (
+    "name",
+    "visible",
+    "select",
+    "digits",
+    "point",
+    "trade_tick_size",
+    "trade_tick_value",
+    "trade_contract_size",
+    "currency_base",
+    "currency_profit",
+    "spread",
+    "spread_float",
+    "chart_mode",
+    "path",
+    "description",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +83,10 @@ class MT5NotInstalledError(MT5Error):
 
 class MT5ConnectionError(MT5Error):
     """``initialize()`` failed or the client is not connected."""
+
+
+class MT5ConnectionLostError(MT5ConnectionError):
+    """The terminal stopped answering (IPC error) after a successful ``connect()``."""
 
 
 class SymbolNotFoundError(MT5Error):
@@ -183,6 +209,19 @@ class BrokerClock:
                 "Check data.broker_timezone / broker_time_offset_hours."
             ) from exc
         return localized.tz_convert("UTC").as_unit("ns").rename(TIME_COLUMN)
+
+    def utc_index_to_server(self, utc_times: pd.DatetimeIndex) -> pd.DatetimeIndex:
+        """Vectorised UTC -> naive server wall-clock conversion (for bar-grid checks)."""
+        idx = pd.DatetimeIndex(utc_times)
+        if idx.tz is None:
+            raise ValueError("Expected timezone-aware (UTC) timestamps")
+        local = idx.tz_convert(self.timezone).tz_localize(None)
+        return local + pd.Timedelta(hours=self.offset_hours)
+
+    def server_epoch_to_utc(self, server_epoch: float) -> pd.Timestamp:
+        """Convert MT5 "server wall-clock seconds since 1970" (bar/tick time) to UTC."""
+        naive = pd.DatetimeIndex([pd.Timestamp(float(server_epoch), unit="s")])
+        return self.server_to_utc(naive)[0]
 
 
 @dataclass(frozen=True)
@@ -333,6 +372,35 @@ class MT5Client:
             raise MT5ConnectionError("Not connected to MT5; call connect() first")
         return self.api
 
+    def _raise_for_none(self, what: str) -> None:
+        """Raise the right error after an API call returned ``None``.
+
+        IPC error codes mean the terminal link is gone: the client is marked disconnected
+        (a later ``connect()`` is required) and ``MT5ConnectionLostError`` is raised.
+        Anything else is a data error for this request only.
+        """
+        error = self.api.last_error()
+        code = error[0] if isinstance(error, tuple) and error else None
+        if code in IPC_ERROR_CODES:
+            self._connected = False
+            raise MT5ConnectionLostError(
+                f"{what} failed: connection to the MT5 terminal lost, last_error={error}. "
+                "Check that the terminal is running; reconnect before requesting data again."
+            )
+        raise MT5DataError(f"{what} returned None, last_error={error}")
+
+    def is_alive(self) -> bool:
+        """True when connected and the terminal answers ``terminal_info()``."""
+        if not self._connected:
+            return False
+        info = self.api.terminal_info()
+        if info is None:
+            error = self.api.last_error()
+            if isinstance(error, tuple) and error and error[0] in IPC_ERROR_CODES:
+                self._connected = False
+            return False
+        return True
+
     def _broker_info(self) -> BrokerInfo:
         api = self.api
         account = api.account_info()
@@ -367,6 +435,9 @@ class MT5Client:
         api = self._require_connection()
         info = api.symbol_info(symbol)
         if info is None:
+            error = api.last_error()
+            if isinstance(error, tuple) and error and error[0] in IPC_ERROR_CODES:
+                self._raise_for_none(f"symbol_info({symbol!r})")  # lost link, not a bad name
             raise SymbolNotFoundError(symbol, self.find_similar_symbols(symbol))
         if not info.visible:
             logger.info("Symbol %s is not in Market Watch, selecting it", symbol)
@@ -374,6 +445,35 @@ class MT5Client:
                 raise MT5Error(f"symbol_select({symbol!r}) failed, last_error={api.last_error()}")
         logger.info("Using broker symbol %s", info.name)
         return str(info.name)
+
+    def symbol_properties(self, symbol: str) -> dict[str, Any]:
+        """Read-only symbol metadata (digits, point, tick size, chart price basis...).
+
+        Only the attributes in ``SYMBOL_PROPERTY_FIELDS`` are copied; missing ones are None.
+        """
+        api = self._require_connection()
+        info = api.symbol_info(symbol)
+        if info is None:
+            error = api.last_error()
+            if isinstance(error, tuple) and error and error[0] in IPC_ERROR_CODES:
+                self._raise_for_none(f"symbol_info({symbol!r})")
+            raise SymbolNotFoundError(symbol, self.find_similar_symbols(symbol))
+        return {name: getattr(info, name, None) for name in SYMBOL_PROPERTY_FIELDS}
+
+    def latest_tick(self, symbol: str) -> Any | None:
+        """Last tick of ``symbol`` (``symbol_info_tick``) or None when there is none.
+
+        Tick times are broker *server* clock (Q-092), never UTC: convert with
+        ``BrokerClock``. A broken terminal link raises ``MT5ConnectionLostError``.
+        """
+        api = self._require_connection()
+        tick = api.symbol_info_tick(symbol)
+        if tick is None:
+            error = api.last_error()
+            if isinstance(error, tuple) and error and error[0] in IPC_ERROR_CODES:
+                self._raise_for_none(f"symbol_info_tick({symbol!r})")
+            return None
+        return tick
 
     def estimate_server_utc_offset(
         self, symbol: str, now: datetime | None = None, wait_seconds: float = 3.0
@@ -443,9 +543,9 @@ class MT5Client:
                 clock.to_mt5_request(chunk_end - timedelta(seconds=1)),
             )
             if rates is None:
-                raise MT5DataError(
+                self._raise_for_none(
                     f"copy_rates_range({symbol}, {tf}, {chunk_start:%Y-%m-%d %H:%M}Z -> "
-                    f"{chunk_end:%Y-%m-%d %H:%M}Z) returned None, last_error={api.last_error()}"
+                    f"{chunk_end:%Y-%m-%d %H:%M}Z)"
                 )
             logger.debug("Chunk %s -> %s: %d candles", chunk_start, chunk_end, len(rates))
             if len(rates):
@@ -458,3 +558,26 @@ class MT5Client:
         df = df[(df.index >= start) & (df.index < end)]
         logger.info("Downloaded %d candles in %d chunk(s)", len(df), n_chunks)
         return df
+
+    def fetch_latest_rates(
+        self, symbol: str, timeframe: str, count: int, clock: BrokerClock
+    ) -> pd.DataFrame:
+        """The ``count`` most recent bars (``copy_rates_from_pos(symbol, tf, 0, count)``).
+
+        The result usually **includes the bar that is still forming** (position 0): callers
+        must drop unclosed bars before any analysis. Fewer rows than ``count`` are returned
+        when the terminal does not have that much history (never assumed to be complete).
+        """
+        api = self._require_connection()
+        if count <= 0:
+            raise ValueError("count must be positive")
+        tf = timeframe.upper()
+        if tf not in TIMEFRAME_MINUTES:
+            raise ValueError(f"Unsupported timeframe {timeframe!r}")
+        rates = api.copy_rates_from_pos(symbol, getattr(api, f"TIMEFRAME_{tf}"), 0, int(count))
+        if rates is None:
+            self._raise_for_none(f"copy_rates_from_pos({symbol}, {tf}, 0, {count})")
+        if not len(rates):
+            logger.warning("MT5 returned no %s %s candles", symbol, tf)
+            return empty_candles()
+        return ensure_utc_index(rates_to_frame(rates, clock))
