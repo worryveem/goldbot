@@ -27,7 +27,9 @@ from gold_forecast.data.quality import GapRules
 from gold_forecast.models.deep_learning.settings import DLSettings
 from gold_forecast.models.inputs import ModelSettings
 
-MODEL_CHOICES: tuple[str, ...] = ("best_validation", "xgb_return", "xgb_direct", "lstm", "gru")
+# XGBoost Direct is deliberately absent: it is not offered for forecasting (fails by
+# extrapolation, validation MAE ~500 USD); it stays visible in the model comparison.
+MODEL_CHOICES: tuple[str, ...] = ("best_validation", "xgb_return", "lstm", "gru")
 MODEL_CHOICES_WITH_NAIVE: tuple[str, ...] = (*MODEL_CHOICES, "naive")
 HISTORY_FILE = "prediction_history.csv"
 

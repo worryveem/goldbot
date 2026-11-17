@@ -7,7 +7,8 @@ dashboard:
   title: Gold Price Prediction
 
   # Model pre-selected on the prediction page:
-  # best_validation | xgb_return | xgb_direct | lstm | gru | naive
+  # best_validation | xgb_return | lstm | gru | naive
+  # (XGBoost Direct is not offered for forecasting; see docs/dashboard.md)
   default_model: best_validation
   # 1 | 4 | both
   default_horizon: both

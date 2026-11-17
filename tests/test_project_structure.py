@@ -41,7 +41,9 @@ REQUIRED_FILES = [
     "configs/features.yaml",
     "configs/deep_learning.yaml",
     "configs/dashboard.yaml",
+    "configs/walk_forward.yaml",
     "docs/architecture.md",
+    "docs/walk_forward_validation.md",
     "docs/dashboard.md",
     "app/streamlit_app.py",
 ]
@@ -94,6 +96,18 @@ CORE_MODULES = [
     "gold_forecast.dashboard.history_service",
     "gold_forecast.dashboard.comparison_service",
     "gold_forecast.dashboard.refresh_service",
+    "gold_forecast.walk_forward",
+    "gold_forecast.walk_forward.config",
+    "gold_forecast.walk_forward.fold_generator",
+    "gold_forecast.walk_forward.data_preparation",
+    "gold_forecast.walk_forward.model_factory",
+    "gold_forecast.walk_forward.metrics",
+    "gold_forecast.walk_forward.statistical_tests",
+    "gold_forecast.walk_forward.decision_rules",
+    "gold_forecast.walk_forward.optimizer",
+    "gold_forecast.walk_forward.runner",
+    "gold_forecast.walk_forward.visualization",
+    "gold_forecast.walk_forward.report",
 ]
 
 
@@ -175,6 +189,19 @@ TORCH_FREE_MODULES = [
     "gold_forecast.dashboard.history_service",
     "gold_forecast.dashboard.comparison_service",
     "gold_forecast.dashboard.refresh_service",
+    # Walk-forward: torch is imported only inside the recurrent fit function.
+    "gold_forecast.walk_forward",
+    "gold_forecast.walk_forward.config",
+    "gold_forecast.walk_forward.fold_generator",
+    "gold_forecast.walk_forward.data_preparation",
+    "gold_forecast.walk_forward.model_factory",
+    "gold_forecast.walk_forward.metrics",
+    "gold_forecast.walk_forward.statistical_tests",
+    "gold_forecast.walk_forward.decision_rules",
+    "gold_forecast.walk_forward.optimizer",
+    "gold_forecast.walk_forward.runner",
+    "gold_forecast.walk_forward.visualization",
+    "gold_forecast.walk_forward.report",
 ]
 
 

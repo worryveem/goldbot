@@ -102,3 +102,13 @@ def test_dashboard_never_accepts_model_paths_from_users() -> None:
         p.name for p in ROOT.joinpath("app").rglob("*.py") if pattern.search(p.read_text("utf-8"))
     ]
     assert not hits, hits
+
+
+def test_xgboost_direct_is_not_offered_for_forecasting(tmp_path) -> None:
+    """Direct close model fails by extrapolation: not a default, not on the prediction page."""
+    from fakes import make_dashboard_settings
+
+    with pytest.raises(ValueError, match="default_model"):
+        make_dashboard_settings(tmp_path, default_model="xgb_direct")
+    text = ROOT.joinpath("app", "views", "prediction.py").read_text("utf-8")
+    assert '"xgb_direct"' not in text  # never a selectable family on the prediction page

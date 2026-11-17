@@ -1,6 +1,6 @@
 # Streamlit Dashboard
 
-Dashboard dùng các model đã huấn luyện ở Prompt #5 và #6 (Naive, XGBoost Direct/Return, LSTM, GRU) để dự báo giá đóng cửa XAUUSD H1 tại T+1H và T+4H, đồng thời hiển thị dữ liệu, kết quả đánh giá và lịch sử dự báo.
+Dashboard dùng các model đã huấn luyện ở Prompt #5 và #6 (Naive, XGBoost Return, LSTM, GRU; XGBoost Direct chỉ hiển thị để so sánh) để dự báo giá đóng cửa XAUUSD H1 tại T+1H và T+4H, đồng thời hiển thị dữ liệu, kết quả đánh giá và lịch sử dự báo.
 
 > Chỉ phục vụ nghiên cứu: **không** có tín hiệu BUY/SELL, **không** đặt lệnh (`order_send()` không bao giờ được gọi), **không** train lại model.
 
@@ -102,7 +102,7 @@ Model chỉ được lấy từ đường dẫn ghi trong registry. Giao diện 
 
 ## 5. Chọn model
 
-- **XGBoost** có hai variant: *Return model* (dự báo return, `close = current_close × (1 + return)`) và *Direct close model*. Variant Direct thất bại trên Validation vì phải ngoại suy ra ngoài vùng giá đã thấy lúc train (MAE ≈ 500 USD); dashboard vẫn cho chọn để minh bạch, kèm cảnh báo.
+- **XGBoost** trên trang Prediction chỉ có *Return model* (dự báo return, `close = current_close × (1 + return)`). *Direct close model* không được đưa ra để dự báo: nó thất bại trên Validation vì phải ngoại suy ra ngoài vùng giá đã thấy lúc train (MAE ≈ 500 USD). Model này vẫn hiện trong bảng Model Status và trang Model Comparison để minh bạch, và `dashboard.default_model: xgb_direct` sẽ bị từ chối khi load cấu hình.
 - **LSTM**, **GRU**, **Naive Baseline**.
 - **Best Validation Model**: lấy từ kết quả chọn model trên **Validation** đã được ghi lại, cho từng horizon riêng. Nguồn ưu tiên là `deep_learning_registry.json` (so sánh Naive + XGBoost + LSTM + GRU trên giao các sample của Validation); nếu chưa có thì dùng `model_registry.json` của XGBoost. Test không bao giờ được dùng ở bước này (có test kiểm tra). Kết quả hiện tại là GRU cho cả 1H và 4H.
 - **Both**: mỗi horizon dùng model riêng của horizon đó (`gru_1h`, `gru_4h`), không giả định một checkpoint dùng được cho cả hai.

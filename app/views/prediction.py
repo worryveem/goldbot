@@ -21,12 +21,15 @@ logger = logging.getLogger("gold_forecast.dashboard.app")
 UI_CHOICES = ["best_validation", "xgboost", "lstm", "gru", "naive"]
 UI_LABELS = {
     "best_validation": "Best Validation Model",
-    "xgboost": "XGBoost",
+    "xgboost": "XGBoost (Return)",
     "lstm": "LSTM",
     "gru": "GRU",
     "naive": "Naive Baseline",
 }
-XGB_VARIANTS = {"xgb_return": "Return model", "xgb_direct": "Direct close model"}
+# XGBoost Direct is not offered for forecasting: it predicts the close level itself and fails
+# by extrapolating outside the training price range (validation MAE ~500 USD). It stays
+# visible in Model Status and Model Comparison.
+UI_TO_FAMILY = {"xgboost": "xgb_return"}
 HORIZON_OPTIONS = {"1H": [1], "4H": [4], "Both": [1, 4]}
 
 app = state.app_state()
@@ -61,22 +64,13 @@ with st.container(border=True):
             horizontal=True,
             key="pred_ui_choice",
         )
-        choice = ui_choice
+        choice = UI_TO_FAMILY.get(ui_choice, ui_choice)
         if ui_choice == "xgboost":
-            variant = st.segmented_control(
-                "XGBoost variant",
-                list(XGB_VARIANTS),
-                default=default if default in XGB_VARIANTS else "xgb_return",
-                format_func=XGB_VARIANTS.get,
-                required=True,
-                key="pred_xgb_variant",
-            )
-            choice = variant or "xgb_return"
             st.caption(
                 "Return model: predicts the future return, close = current close × (1 + return). "
-                "Direct model: predicts the close itself; it fails on validation by "
-                "extrapolating outside the training price range (MAE ≈ 500 USD) and is shown "
-                "for transparency only."
+                "XGBoost Direct (predicts the close level) is not offered here: it fails on "
+                "validation by extrapolating outside the training price range (MAE ≈ 500 USD). "
+                "Its results remain visible in Model Comparison."
             )
     with c2:
         default_h = {"both": "Both", "1": "1H", "4": "4H"}.get(settings.default_horizon, "Both")

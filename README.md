@@ -263,12 +263,33 @@ python -m streamlit run app/streamlit_app.py            # chạy từ thư mục
 ```
 
 - 5 trang: Overview, Price Prediction, Model Comparison, Historical Analysis, Prediction History.
-- Dự báo T+1H/T+4H bằng chính các model đã lưu (Naive, XGBoost Direct/Return, LSTM, GRU, hoặc *Best Validation Model* = model được chọn trên Validation); không train lại, không dùng Test để chọn model.
+- Dự báo T+1H/T+4H bằng chính các model đã lưu (Naive, XGBoost Return, LSTM, GRU, hoặc *Best Validation Model* = model được chọn trên Validation; XGBoost Direct chỉ hiển thị trong trang so sánh vì ngoại suy sai); không train lại, không dùng Test để chọn model.
 - Cảnh báo **Stale Data** theo lịch thị trường; dự báo từ dữ liệu cũ được ghi rõ là *historical* và không được log.
 - *Refresh XAUUSD Data* (cần MT5, Windows): incremental bước 01 → làm sạch → feature, ghi vào `data/live/`; không động tới `data/processed` / split / model. Không có MT5 thì dashboard chạy ở chế độ chỉ đọc.
 - Lịch sử dự báo forward: `artifacts/predictions/live/prediction_history.csv`, đối chiếu actual theo đúng timestamp và đúng broker.
 
-## 13. Cấu trúc thư mục
+## 13. Walk-forward validation và kiểm định thống kê
+
+Hướng dẫn đầy đủ (expanding window, purge, Diebold–Mariano/HAC, quy tắc quyết định đăng ký trước, cổng optimization, final holdout, giới hạn): **[docs/walk_forward_validation.md](docs/walk_forward_validation.md)**.
+
+```powershell
+python scripts/07_walk_forward.py --check-only     # dữ liệu, 14 fold, cấu hình cố định, isolation; không ghi gì
+python scripts/07_walk_forward.py --dry-run        # in toàn bộ kế hoạch (fold, nguồn hyperparameter, primary, rules)
+python scripts/07_walk_forward.py --run            # khoá manifest (SHA-256) rồi train/predict từng fold
+python scripts/07_walk_forward.py --resume         # tiếp tục, bỏ qua unit đã hoàn thành
+python scripts/07_walk_forward.py --report-only    # tạo lại bảng, 10 biểu đồ, báo cáo
+python scripts/08_optimize_models.py               # CHỈ chạy khi decision = PASS, ngược lại từ chối
+jupyter lab notebooks/05_walk_forward_analysis.ipynb
+```
+
+- Expanding window từ 2020-01, 14 fold test × 2 tháng (2022-01 → 2026-06), purge 4 giờ theo thời gian UTC thực; Naive, XGBoost Return, GRU (LSTM tùy chọn, chỉ exploratory) được **train lại ở mỗi fold** với hyperparameter **cố định** đọc từ registry Prompt #5/#6 (không tuning, seed 42). GRU early stopping trên internal validation (6 tháng cuối của history), không bao giờ trên fold test.
+- Metric chốt trước: MAE vs Naive trên cùng timestamp, MAE improvement, return correlation, fold win rate, Diebold–Mariano một phía (HAC Newey–West, không tính covariance qua khoảng trống giữa các fold).
+- Quyết định chỉ dựa trên primary candidate 4H chọn từ Validation có sẵn (GRU 4H): PASS khi win rate ≥ 70 %, DM p < 0.05 và pooled improvement > 0; FAIL/INCONCLUSIVE thì không optimization.
+- Không có untouched final holdout (test split của Prompt #4 đã được đánh giá); walk-forward là nghiên cứu out-of-sample lịch sử.
+- **Kết quả `wf_v1`: FAIL** – GRU 4H thắng Naive 3/14 fold, pooled MAE improvement −0,69 %, DM p > 0,999; XGBoost Return và horizon 1H cũng không thắng Naive. Không optimization (xem docs).
+- Mọi output ở `artifacts/walk_forward/`; model/registry/scaler production và lựa chọn model của Dashboard không bị thay đổi (SHA-256 kiểm tra trước/sau mỗi lần chạy).
+
+## 14. Cấu trúc thư mục
 
 ```text
 .
@@ -335,6 +356,7 @@ python -m streamlit run app/streamlit_app.py            # chạy từ thư mục
 │       │       ├── checkpoints.py
 │       │       ├── pipeline.py
 │       │       └── inference.py
+│       ├── walk_forward/          # Prompt #8 (fold, DM test, decision gate, runner)
 │       ├── evaluation/
 │       │   ├── metrics.py
 │       │   ├── compare.py
@@ -350,7 +372,9 @@ python -m streamlit run app/streamlit_app.py            # chạy từ thư mục
 │   ├── 03_train.py
 │   ├── 04_evaluate.py
 │   ├── 05_train_dl.py
-│   └── 06_evaluate_dl.py
+│   ├── 06_evaluate_dl.py
+│   ├── 07_walk_forward.py
+│   └── 08_optimize_models.py
 ├── tests/
 │   ├── conftest.py
 │   ├── fakes.py
@@ -377,6 +401,10 @@ python -m streamlit run app/streamlit_app.py            # chạy từ thư mục
 │   ├── test_dl_training.py
 │   ├── test_dl_inference.py
 │   ├── test_dl_leakage.py
+│   ├── wf_fixtures.py             # dữ liệu tổng hợp cho test walk-forward
+│   ├── test_wf_folds.py, test_wf_purge.py, test_wf_models.py, test_wf_metrics.py
+│   ├── test_diebold_mariano.py, test_wf_decision_rules.py, test_wf_leakage.py
+│   ├── test_wf_artifact_isolation.py
 │   └── integration/
 │       └── test_mt5_live.py
 ├── artifacts/
@@ -384,7 +412,8 @@ python -m streamlit run app/streamlit_app.py            # chạy từ thư mục
 │   ├── metrics/
 │   ├── predictions/
 │   ├── figures/
-│   └── reports/
+│   ├── reports/
+│   └── walk_forward/             # Prompt #8: experiments/, figures/, reports/
 ├── app/
 │   ├── streamlit_app.py           # entry point + st.navigation
 │   ├── views/                     # 5 trang dashboard
@@ -397,10 +426,11 @@ python -m streamlit run app/streamlit_app.py            # chạy từ thư mục
     ├── feature_engineering.md
     ├── xgboost_training.md
     ├── deep_learning.md
-    └── dashboard.md
+    ├── dashboard.md
+    └── walk_forward_validation.md
 ```
 
-## 14. Chức năng từng folder và module
+## 15. Chức năng từng folder và module
 
 ### Folder
 
@@ -465,10 +495,20 @@ python -m streamlit run app/streamlit_app.py            # chạy từ thư mục
 | `dashboard/history_service.py` | Log dự báo forward (idempotent), đối chiếu actual, MAE/RMSE/DA | Đã triển khai |
 | `dashboard/comparison_service.py` | So sánh model trên common samples từ file dự đoán đã lưu | Đã triển khai |
 | `dashboard/refresh_service.py` | Refresh thủ công: MT5 → raw → cleaned → feature (`data/live/`) | Đã triển khai |
+| `walk_forward/config.py` | Cấu hình `walk_forward.yaml`, chặn mọi thiết lập vi phạm protocol (tuning, ghi đè model, purge < horizon) | Đã triển khai |
+| `walk_forward/fold_generator.py` | Lịch fold expanding, ranh giới purge theo thời gian UTC | Đã triển khai |
+| `walk_forward/data_preparation.py` | Load dữ liệu read-only, cắt vai trò train/internal validation/test theo fold, kiểm tra label leakage | Đã triển khai |
+| `walk_forward/model_factory.py` | Đọc hyperparameter đã chọn (read-only), chọn primary candidate từ Validation, fit/predict mỗi fold | Đã triển khai |
+| `walk_forward/metrics.py` | Align với Naive, MAE improvement, win rate (phân số chính xác), correlation, pooled | Đã triển khai |
+| `walk_forward/statistical_tests.py` | Diebold–Mariano một phía, HAC Newey–West theo từng fold, Holm | Đã triển khai |
+| `walk_forward/decision_rules.py` | Cổng PASS / FAIL / INCONCLUSIVE đăng ký trước | Đã triển khai |
+| `walk_forward/runner.py` | Khoá manifest, snapshot SHA-256 file được bảo vệ, chạy fold có resume, guard ghi file | Đã triển khai |
+| `walk_forward/report.py`, `visualization.py` | Bảng tổng hợp, quyết định, 10 biểu đồ, báo cáo markdown | Đã triển khai |
+| `walk_forward/optimizer.py` | Cổng optimization (chỉ sau PASS, không dùng holdout) | Cổng đã triển khai; phần tìm kiếm chỉ xây sau PASS |
 
 Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md).
 
-## 15. Roadmap
+## 16. Roadmap
 
 - [x] **Giai đoạn 1** – Khởi tạo cấu trúc project, cấu hình, tài liệu.
 - [x] **Giai đoạn 2** – Thu thập dữ liệu XAUUSD H1 từ MT5, xác minh múi giờ broker, kiểm tra chất lượng dữ liệu.
@@ -477,4 +517,5 @@ Chi tiết luồng dữ liệu: xem [docs/architecture.md](docs/architecture.md)
 - [x] **Giai đoạn 4** – Naive Baseline + XGBoost (direct/return), tuning chống leakage, đánh giá Validation/Test ([docs/xgboost_training.md](docs/xgboost_training.md)).
 - [x] **Giai đoạn 5** – LSTM và GRU bằng PyTorch, so sánh công bằng với Naive và XGBoost ([docs/deep_learning.md](docs/deep_learning.md)).
 - [x] **Giai đoạn 6** – Streamlit Dashboard: dự báo bằng model thật, so sánh, lịch sử dự báo forward, refresh dữ liệu ([docs/dashboard.md](docs/dashboard.md)).
+- [x] **Giai đoạn 7** – Walk-forward validation, Diebold–Mariano, quy tắc quyết định đăng ký trước, cổng optimization ([docs/walk_forward_validation.md](docs/walk_forward_validation.md)).
 - [ ] **Tương lai** – Nghiên cứu phân tích Dow Theory / Trendline (chưa bao gồm giao dịch tự động).

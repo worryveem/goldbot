@@ -42,11 +42,13 @@ artifacts/metrics/*
 artifacts/figures/*
 artifacts/reports/*
 artifacts/predictions/*
+artifacts/walk_forward/*
 !artifacts/models/.gitkeep
 !artifacts/metrics/.gitkeep
 !artifacts/figures/.gitkeep
 !artifacts/reports/.gitkeep
 !artifacts/predictions/.gitkeep
+!artifacts/walk_forward/.gitkeep
 *.pt
 *.pth
 *.ckpt

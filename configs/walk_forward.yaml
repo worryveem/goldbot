@@ -1,0 +1,149 @@
+# Walk-forward validation (step 07) and the conditional optimization gate (step 08).
+#
+# Pre-registration: every value below is copied into the experiment manifest
+# (artifacts/walk_forward/experiments/<experiment_id>/manifest.json) and locked with a SHA-256
+# BEFORE any fold is trained. A later run with a different content for the same experiment_id
+# is refused: a methodological change needs a NEW experiment_id and is reported as an
+# additional (not pre-registered) study.
+#
+# Single source of truth (not repeated here):
+#   - random seed            -> configs/base.yaml `project.random_seed`
+#   - feature schema / data  -> data/processed/ (step 02b, read-only)
+#   - XGBoost hyper-params   -> artifacts/models/xgboost/model_registry.json (Prompt #5, read-only)
+#   - GRU / LSTM hyper-params-> artifacts/models/deep_learning_registry.json + checkpoint
+#                               metadata (Prompt #6, read-only)
+
+walk_forward:
+  experiment_id: "wf_v1"
+  type: "expanding"            # only expanding windows are implemented (train always starts at train_start)
+
+  train_start: "2020-01-01"    # inclusive (UTC); the first labelled sample is 2020-01-14
+  evaluation_start: "2022-01-01"
+  evaluation_end: "2026-07-01" # EXCLUSIVE: no fold test window may reach it
+
+  fold_test_months: 2          # calendar months per fold test window
+  # Fixed schedule, chosen before any result (spread over market phases). A fold that the data
+  # cannot support is reported as unavailable and never replaced by another period.
+  test_start_months:
+    - "2022-01"
+    - "2022-05"
+    - "2022-09"
+    - "2023-01"
+    - "2023-05"
+    - "2023-09"
+    - "2024-01"
+    - "2024-05"
+    - "2024-09"
+    - "2025-01"
+    - "2025-05"
+    - "2025-09"
+    - "2026-01"
+    - "2026-05"
+
+  # Purge by real UTC time: a training sample needs prediction_origin < boundary - purge_hours,
+  # so with purge_hours >= max(horizons) every training label (target_time) is strictly before
+  # the boundary. Applied before the fold test window AND before the internal validation window.
+  purge_hours: 4
+  # Internal validation = the last N calendar months of history before the fold test window
+  # (minus the purge). GRU early stopping uses it; the fold test window is never used for it.
+  internal_validation_months: 6
+  # Data availability check of the schedule (done before training): a fold with fewer labelled
+  # test samples than this for a horizon is "unavailable" for that horizon.
+  min_test_samples_per_horizon: 200
+  timezone: "UTC"
+
+  models:
+    naive: true
+    xgboost_return: true
+    gru: true
+    lstm: false                # optional, exploratory only; never part of the decision rule
+
+  horizons: [1, 4]
+
+  hyperparameters:
+    mode: "fixed"
+    source: "existing_selected_configs"
+    allow_tuning_during_wf: false   # must stay false (enforced)
+
+  primary_candidate:
+    # Chosen from the EXISTING validation results (Prompt #5/#6 registries) between
+    # xgboost_return and gru at `horizon`; never from walk-forward results.
+    selection: "existing_validation"
+    candidates: ["xgboost_return", "gru"]
+    fallback: "xgboost_return"
+    horizon: 4
+
+  # Final untouched holdout. "auto" = derived from the recorded test evaluations: if the
+  # Prompt #4 test split (already evaluated in Prompt #5/#6) covers holdout_start, the period
+  # is NOT untouched and is not presented as an independent holdout.
+  final_holdout:
+    start: "2026-07-01"
+    status: "auto"
+
+  metrics:
+    - mae
+    - mae_improvement
+    - return_correlation
+    - fold_win_rate
+    - diebold_mariano
+
+  return_correlation:
+    method: "pearson"
+    secondary: "spearman"
+    min_samples: 30
+
+  statistical_test:
+    name: "diebold_mariano"
+    loss: "absolute_error"     # d_t = |e_naive_t| - |e_model_t|
+    alternative: "model_better_than_naive"   # one-sided, H1: E[d_t] > 0
+    alpha: 0.05
+    variance_estimator: "hac"
+    hac_kernel: "bartlett"     # Newey-West weights 1 - k/(L+1)
+    hac_lag_rule: "fixed"
+    hac_lags: 24               # observations; must be >= max(horizons) - 1 (overlapping 4h errors)
+    # Autocovariances are computed inside each fold's test window only: no covariance is
+    # created across the months that separate two folds.
+    handle_fold_boundaries: true
+    min_samples: 100
+    p_value_distribution: "student_t"   # t with n-1 df (normal p-value is reported too)
+    # One confirmatory test (primary candidate, primary horizon). Every other model/horizon is
+    # exploratory: Holm-adjusted p-values are reported for them but never used for the decision.
+    multiple_comparison: "single_primary_test_holm_for_secondary"
+
+  decision_rules:
+    minimum_valid_folds: 10
+    min_fold_samples: 100      # a fold with fewer aligned samples is not valid for that model
+    primary_horizon: 4
+    minimum_fold_win_rate: 0.70   # wins / valid folds, compared exactly (no rounding)
+    maximum_p_value: 0.05         # strict: p < 0.05
+    require_positive_mae_improvement: true
+    lock_rules_before_run: true
+
+  gru:
+    device: "auto"             # auto (cuda > cpu) | cuda | cpu ; runtime only, not a method choice
+
+  optimization:
+    enabled_only_if_pass: true
+    use_final_holdout: false
+    max_trials_per_model: 12
+    experiment_id: "optimization_v1"
+
+  output:
+    root: "artifacts/walk_forward"
+    overwrite_existing_models: false   # must stay false (enforced)
+    update_dashboard_registry: false   # must stay false (enforced)
+
+  # Files that must be byte-identical before and after a run (SHA-256 verified).
+  protected_paths:
+    - "artifacts/models"
+    - "artifacts/metrics/xgboost/test_evaluation_record.json"
+    - "artifacts/metrics/deep_learning/test_evaluation_record.json"
+    - "artifacts/metrics/xgboost/validation_metrics.json"
+    - "artifacts/metrics/deep_learning/validation_metrics.json"
+    - "artifacts/predictions/baseline"
+    - "artifacts/predictions/xgboost"
+    - "artifacts/predictions/deep_learning"
+    - "configs/dashboard.yaml"
+    - "data/raw"
+    - "data/interim"
+    - "data/processed"
