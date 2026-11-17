@@ -114,6 +114,8 @@ Một đỉnh/đáy swing do Swing Engine tạo. **Không** chứa nhãn HH/HL/L
 
 Bất biến: khi `status = CONFIRMED`, mọi trường là cố định vĩnh viễn (SWG-04). Swing `TENTATIVE` có thể biến mất hoặc bị thay; việc đó **không** được tính là repaint vì nó chưa từng được dùng.
 
+*Hiện thực (Prompt #05, 2026-11-17, D-013 PROPOSED):* `strategy.swing.models.SwingPivot` (chỉ CONFIRMED) và `SwingCandidate` (status `PENDING` – tương ứng `TENTATIVE` ở trên, kiểu riêng, không có `confirmed_time`). Tên trường: `kind` (alias `type`), `confirmed_time` (alias `confirmed_at`), `confirmation_bar_time`, `pivot_bar_index` / `confirmation_bar_index` (số nguyên, đếm nến thực từ `analysis_start_utc`) thay cho `pivot_bar_id` / `confirmation_bar_id`; thêm `threshold`, `confirmation_close`, `k`, `sequence`, `bootstrap`, `in_warmup`, `crosses_long_unclassified_gap`, `atr_parity_status`. `detected_at` không lưu. `swing_id` theo đúng khóa tự nhiên ở trên. Ngữ nghĩa không đổi.
+
 ---
 
 ## 3. MarketStructure
@@ -292,6 +294,28 @@ Không có trường nến xác nhận (ENTRY-007).
 | `reject_reasons` | `tuple[str, ...]` | R | Mã theo RISK-008 (quote cũ, SL > 4 ATR, spread > 0.15 ATR, cản trước 2R, hết hạn, trùng...). |
 | `computed_at` | `datetime` UTC | R | Thời điểm chốt (quote touch). |
 
+### 8.1. FuturesLeverage (LEV-001…004 – DEC-LEV-001)
+
+Đòn bẩy **lý thuyết** cho hợp đồng Binance Futures tham chiếu (mặc định `XAUUSDT`), tính từ Entry/SL của tín hiệu. Chỉ để hiển thị; **không** chứa trường hay hành động đặt/sửa/đóng lệnh (ARCH-001…008). Không phải điều kiện lọc tín hiệu. Tên lớp/trường: PROPOSED (Context 07 chốt).
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `exchange`, `contract` | `str` | R | Mặc định `"binance_futures"`, `"XAUUSDT"` – từ config, không hardcode (GEN-02). Chỉ là nhãn tham chiếu. |
+| `side` | `Side` | R | BUY = LONG, SELL = SHORT; cùng công thức (LEV-003). |
+| `entry_price` | `float` | R | Giá Entry dùng trong công thức – lấy từ tín hiệu; giá nào trong vùng: [UNRESOLVED → Q-099]. |
+| `sl_price` | `float` | R | SL của tín hiệu (`RiskPlan.sl_price`; đã làm tròn hay chưa: Q-099). Phải khác `entry_price` (khoảng cách = 0 → không tính, không tạo số giả). |
+| `margin_usdt` | `float` | R | Mặc định 5 (LEV-002, config), > 0. |
+| `target_loss_usdt` | `float` | R | Mặc định 5 (LEV-002, config), > 0. |
+| `distance_ratio` | `float` | R (tính) | `abs(entry_price − sl_price) / entry_price`. |
+| `leverage_theoretical` | `float` | R (tính) | `target_loss_usdt / (margin_usdt × distance_ratio)` – không làm tròn (LEV-002). |
+| `leverage_display` | `str` \| `int` \| `None` | O | Giá trị hiển thị; làm tròn / giới hạn của sàn: [UNRESOLVED → Q-100]. |
+| `notional_usdt` | `float` | O (tính) | `margin_usdt × leverage_theoretical` (= `target_loss_usdt / distance_ratio`). Thông tin, không phải lệnh. |
+| `includes_costs` | `bool` | R | Luôn `False`: chưa gồm phí, funding, trượt giá (LEV-004). |
+| `computed_at` | `datetime` UTC | R | = `RiskPlan.computed_at`. |
+| `formula_version` | `str` | R | Ví dụ `"LEV-002/v1"`. |
+
+Không có trường liquidation hay margin mode (LEV-004).
+
 ---
 
 ## 9. TradeSignal
@@ -305,6 +329,8 @@ Tạo khi quote live chạm lần đầu một ứng viên đủ điều kiện 
 | `symbol`, `side` | | R | Hiển thị. |
 | `trend_label` | `{"UPTREND","DOWNTREND"}` | R | Hiển thị; từ `UP`/`DOWN` của H1 (khớp H4). |
 | `entry_low`, `entry_high`, `sl_price`, `tp_price` | `float` | R | Hiển thị; giá đã làm tròn theo `trade_tick_size` (RISK-010); định dạng hiển thị: Q-072. |
+| `rr` | `float` | R | Hiển thị (TG-10). Mặc định = `RiskPlan.rr_net` (R:R net, RISK-004) – xác nhận: Q-100 (c). |
+| `leverage` | `FuturesLeverage` | R | Hiển thị (TG-10, LEV-001…004); tính ở Context 07, gắn vào tín hiệu ở Context 08. |
 | `timeframe` | `"H1"` | R | **Chỉ nội bộ** (TG-03, TG-08). |
 | `sources`, `candidate_id`, `plan_id` | | R | Nội bộ (TG-04, TG-09). |
 | `setup_created_at` | `datetime` UTC | R | = `EntryCandidate.created_at` (nến đã đóng). |
@@ -315,7 +341,9 @@ Tạo khi quote live chạm lần đầu một ứng viên đủ điều kiện 
 
 `NotificationRecord`: `channel`, `message_id`, `first_attempt_at`, `sent_at`, `attempts`, `last_error` (đã che bí mật – ENG-41).
 
-### 9.1. Thông điệp Telegram (LOCKED – TG-02, TG-03, DEC-PACK §4)
+### 9.1. Thông điệp Telegram (LOCKED – TG-02, TG-03, DEC-PACK §4; bổ sung TG-10 – DEC-LEV-001)
+
+*Mẫu gốc (giữ để lưu vết):*
 
 ```text
 {symbol} — {side}
@@ -325,7 +353,19 @@ SL: {sl_price}
 TP: {tp_price}
 ```
 
-Không có trường nào khác (không lý do, trạng thái, timeframe). Định dạng hiển thị số: [UNRESOLVED → Q-072].
+*(Câu gốc)* Không có trường nào khác (không lý do, trạng thái, timeframe). Định dạng hiển thị số: [UNRESOLVED → Q-072].
+
+*Mẫu hiện hành từ DEC-LEV-001 (TG-10):* thêm R:R và leverage; vẫn **không** có lý do, trạng thái chờ, timeframe (TG-03). Nhãn, thứ tự và định dạng số chưa chốt (Q-072, Q-100).
+
+```text
+{symbol} — {side}
+Xu hướng: {trend_label}
+Entry: {entry_low} - {entry_high}
+SL: {sl_price}
+TP: {tp_price}
+R:R: {rr}
+Leverage ({leverage.contract}): {leverage.leverage_display}x
+```
 
 ---
 
@@ -345,6 +385,7 @@ Không có trường nào khác (không lý do, trạng thái, timeframe). Đị
 | CorrectionZone | `created_at` | `created_at <= T` |
 | EntryCandidate | `created_at` | `created_at <= T` (setup chỉ dùng nến H1/H4 đã đóng – ENTRY-007) |
 | RiskPlan | `computed_at` (quote touch) | `computed_at <= T` |
+| FuturesLeverage | `computed_at` (= RiskPlan) | Cùng thời điểm với RiskPlan; không dùng để dựng setup |
 | TradeSignal | `touched_at` | `touched_at <= T`; không phát tín hiệu hồi tố (TREND-006) |
 
 Test bắt buộc cho mọi tầng (ENG-31): chạy trên dữ liệu cắt tại `T` và trên toàn bộ dữ liệu → mọi đối tượng có thời điểm sẵn có `<= T` phải giống hệt nhau (kể cả ID).

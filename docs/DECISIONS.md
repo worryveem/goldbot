@@ -162,3 +162,34 @@ Mẫu một mục mới:
 - Lý do: hoàn thành Context 02 theo TECHNICAL_SPEC §4 mà không thêm quy tắc giao dịch; các điểm 2, 5 là diễn giải cần chủ dự án xác nhận.
 - Ảnh hưởng: code (`market_data/`, `data/mt5_client.py`, `data/quality.py`, `data/cleaning.py`, `data/collect.py`, `config.py`), test, tài liệu. Pipeline nghiên cứu H1 không đổi hành vi (toàn bộ test cũ pass).
 - Phê duyệt: (chủ dự án) – để trống khi PROPOSED
+
+## D-013 – Thiết kế kỹ thuật Swing Engine (Context 03, Prompt #05)
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED** (chờ chủ dự án duyệt ở Prompt #06 / nghiệm thu Context 03; câu hỏi xác nhận: Q-098)
+- Rule ID ảnh hưởng: SWG-01…04, SWING-001…023, DOW-20, ENG-10…16, ENG-30…33. **Không** rule chiến lược nào bị sửa; giá trị LOCKED (k 1.5/3.0, ATR 14 SMA, epsilon 2 tick / 0.02 ATR) được kiểm tra khi load, không được chọn lại.
+- Nội dung (chi tiết: [swing_engine.md](swing_engine.md)):
+  1. Package `src/gold_forecast/strategy/swing/` (ENG-10, DEC-AGENT-001 Q-008); cấu hình `configs/strategy.yaml` mục `swing` (TECHNICAL_SPEC §13) – giá trị khác LOCKED bị từ chối; chỉ `warmup_bars` cấu hình được (SWING-015).
+  2. **Outside bar trong SEEK_HIGH/SEEK_LOW**: nến tạo/cập nhật cực trị không bao giờ xác nhận (SWING-018), nên không có trường hợp cần suy đoán thứ tự High/Low; hoãn tường minh chỉ xảy ra ở BOOTSTRAP khi cả hai phía cùng đạt (SWING-021). Đây là diễn giải PROPOSED đã ghi ở TECHNICAL_SPEC §5.2, nay được hiện thực. Nến chứa sự kiện bị hoãn được ghi log (`CONFIRMATION_DEFERRED`).
+  3. **ATR chỉ tính trên nến từ mốc** `analysis_start_utc` (nến trước mốc bị bỏ qua) → bootstrap bắt đầu ở nến thứ 15 sau mốc. Lý do: kết quả chỉ phụ thuộc dữ liệu đã neo trong manifest (DOW-20, SWING-015).
+  4. **Tạm dừng khi ATR không dùng được** (SWING-020) = bỏ qua trọn nến ở mọi cấp (không cập nhật ứng viên, không xác nhận), gắn `paused`, kết quả `PAUSED` (không đủ điều kiện tín hiệu).
+  5. **Manifest**: `data_snapshot_id` = hash của **khối warm-up** (`warmup_bars` nến đầu tiên từ mốc, không đổi khi mốc cố định); `algorithm_versions` phải chứa `swing`, `swing_params`, `atr`, `swing_snapshot_scope`; mọi sai khác (kể cả `warmup_bars` của config ≠ manifest) → `BLOCKED`. Mốc do người vận hành chọn (`provision_swing_manifest`), không tự suy ra.
+  6. **Snapshot** (`SwingSnapshot`, JSON chính xác): trạng thái từng cấp, toàn bộ pivot, log sự kiện, **hash chain** trên mọi nến đã xử lý. Resume chỉ khi danh tính khớp và chain khớp; lịch sử đã xử lý bị thay đổi → `BLOCKED` (`history_changed_since_snapshot`), **không** tự replay lại (tránh repaint pivot đã phát – SWING-008). Replay lại từ mốc là thao tác tường minh (chạy không snapshot).
+  7. **Chế độ `LIVE` (tạm thời cho Q-097)**: gap `unclassified` nằm trong phần dữ liệu mới (sau checkpoint) có số giờ thị trường mở bị thiếu > `quality.max_unexpected_gap_hours` → `BLOCKED` (`unverified_unclassified_gap`). Đo theo giờ thị trường mở (cùng thước đo với D-012 (a)), nên thứ Sáu đóng sớm ≤ 3 giờ không bị chặn, còn một nến H4 thiếu giữa phiên (4 giờ) hay ngày lễ thì bị chặn. Chế độ `HISTORICAL` giữ đúng SWING-023 (chấp nhận + ghi report).
+  8. Pivot có cờ `crosses_long_unclassified_gap` (gap `unclassified` với `gap_hours > max_unexpected_gap_hours` – cùng tiêu chí `long_unclassified_gap` của Market Data – nằm giữa nến pivot và nến xác nhận); chỉ là thông tin cho Entry (SWING-023), không đổi hành vi swing.
+  9. Equal (SWING-009/019): `|Δ| <= epsilon` (bao gồm biên) → `EQUAL`; `compare_pivots` chỉ trả `ABOVE/BELOW/EQUAL`, nhãn HH/HL/LH/LL/EH/EL thuộc Dow (DOW-11).
+  10. Kết quả `BLOCKED` không xuất pivot nào và không đổi snapshot. Pivot trong warm-up được giữ, gắn `in_warmup`; trạng thái `WARMING_UP` tới khi đủ `warmup_bars` nến (SWING-022).
+  11. Tên trường: `kind` (alias `type`), `confirmed_time` (alias `confirmed_at`), `pivot_bar_index` / `confirmation_bar_index` (đếm nến thực từ mốc) thay cho `pivot_bar_id` / `confirmation_bar_id` dạng chuỗi của DATA_CONTRACTS §2; `swing_id` theo khóa tự nhiên của DATA_CONTRACTS §2. `detected_at` của DATA_CONTRACTS không lưu (ứng viên không phải swing).
+  12. *Bổ sung Prompt #06 (review, 2026-11-17):* `mode` (`HISTORICAL`/`LIVE`) **bắt buộc**, không còn mặc định `HISTORICAL` (một runtime quên khai báo sẽ chấp nhận gap live chưa xác minh – trái fail closed, Q-097).
+  13. *Bổ sung Prompt #06:* manifest ghi thêm `algorithm_versions["symbol_spec"] = SymbolSpecification.spec_hash`; spec khác (tick size, point, digits, nguồn giá, broker) → `BLOCKED` (`manifest_symbol_spec_mismatch`), kể cả khi chạy không snapshot.
+  14. *Bổ sung Prompt #06:* phân loại equal so sánh chênh lệch giá ở **độ chính xác giá chuẩn hóa** (cách nói của DOW-17): chênh lệch là số nguyên tick tới sai số float (`1e-6` tick) được thay bằng `n * tick_size`; nếu không thì giữ nguyên. Sửa lỗi `100.2 − 100.0 = 0.20000000000000284 > 0.2`. Không làm tròn giá lưu trữ, không thêm ngưỡng chiến lược.
+- Lý do: hiện thực đúng văn bản LOCKED, fail closed ở mọi điểm không xác minh được, tái lập giống hệt giữa batch / replay / live.
+- Ảnh hưởng: code (`strategy/swing/`, `config.py`), `configs/strategy.yaml`, test (`tests/test_swing_*.py`, `tests/swing_fixtures.py`), tài liệu. Market Data không đổi.
+- Phê duyệt: (chủ dự án) – để trống khi PROPOSED
+
+## DEC-LEV-001 – Binance Futures leverage XAUUSDT (tính và hiển thị đòn bẩy lý thuyết)
+- Ngày: 2026-11-17 · Loại: S · Trạng thái: **APPROVED / LOCKED** (yêu cầu trực tiếp của chủ dự án, gửi sau Context 03 – Prompt #06)
+- Bản ghi đầy đủ (nguyên văn yêu cầu + ghi chú đối chiếu): [docs/decisions/DEC-LEV-001.md](decisions/DEC-LEV-001.md)
+- Rule mới ([STRATEGY_RULES.md](STRATEGY_RULES.md)): LEV-001…LEV-004 (mục 7.2), TG-10 (mục 8). Công thức `leverage = target_loss_usdt / (margin_usdt × abs(entry − SL) / entry)`, mặc định margin 5 USDT, lỗ mục tiêu 5 USDT; LONG/SHORT; chỉ lý thuyết, không gồm phí/funding/trượt giá, không liquidation.
+- **Xung đột đã ghi nhận** (không âm thầm chọn): mẫu tin Telegram LOCKED (DEC-PACK §4, STRATEGY_RULES §8, DATA_CONTRACTS §9.1 "không có trường nào khác") nay có thêm Leverage và R:R. Xử lý theo quyết định mới hơn của chủ dự án → TG-10; văn bản TG-02/TG-03 giữ nguyên, mẫu gốc giữ để lưu vết.
+- Signal-only giữ nguyên (DEC-ARCH-002): không API Binance, không API key, không kênh chuyển lệnh, không giao dịch trên Binance/MT5. Leverage không phải điều kiện lọc tín hiệu.
+- Câu hỏi mở: Q-099 (giá Entry dùng trong công thức, phía giá, chênh lệch giá MT5 XAUUSD và Binance XAUUSDT), Q-100 (làm tròn/giới hạn hiển thị leverage, định dạng R:R).
+- Triển khai: Context 07 (hàm), 08 (Signal Engine), 09 (Telegram). Lúc ghi nhận: chỉ tài liệu, không sửa code; Swing Engine (Context 03) không bị ảnh hưởng.

@@ -1,6 +1,6 @@
 # RULE TRACEABILITY – Gold Trading Signal Bot
 
-- Cập nhật: **2026-11-17** (Prompt #01). Bộ luật: [STRATEGY_RULES.md](STRATEGY_RULES.md) V1.
+- Cập nhật: **2026-11-17** (Prompt #01; Swing hiện thực ở Prompt #05 – mục 1.2b, 4.3). Bộ luật: [STRATEGY_RULES.md](STRATEGY_RULES.md) V1.
 - Mục đích: liên kết mỗi quy tắc với nguồn quyết định, module chịu trách nhiệm, file triển khai, test và trạng thái tuân thủ. Agent cập nhật file này **mỗi khi** hiện thực hoặc kiểm thử một rule (ENG-16, ENG-61).
 - File này **không** định nghĩa luật. Nội dung rule ở đây là tóm tắt; văn bản chính thức nằm trong STRATEGY_RULES / ENGINEERING_RULES.
 
@@ -63,6 +63,8 @@ Không nhầm với `ARC-xx` (mục 3 – yêu cầu kiến trúc Prompt #01, ch
 
 ### 1.2. SWG – Swing
 
+> *Prompt #05 (2026-11-17):* trạng thái hiện hành của SWG-01…04 xem **mục 1.2b**; bảng dưới giữ để lưu vết.
+
 | ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
 | SWG-01 | Một thuật toán nhất quán cho backtest/paper/live | LOCKED | Prompt #00 | Swing | – | – | NOT IMPLEMENTED (cơ sở: SWING-015, SWING-018; cơ sở: SWING-021, SWING-022) |
@@ -72,6 +74,8 @@ Không nhầm với `ARC-xx` (mục 3 – yêu cầu kiến trúc Prompt #01, ch
 | SWG-05 | Thuật toán, tham số, equal H/L, ATR, thời điểm xác nhận | SUPERSEDED by SWING-001…014 | DEC-SWING-001 | Swing | – | – | N/A |
 
 ### 1.2a. SWING – Swing V1.0 (DEC-SWING-001)
+
+> *Prompt #05 (2026-11-17):* Swing Engine đã được hiện thực; file, test thật và trạng thái tuân thủ hiện hành xem **mục 1.2b**. Bảng dưới (test dự kiến, trạng thái trước Prompt #05) giữ để lưu vết.
 
 Module dự kiến: `strategy/swing/` (vị trí package: Q-008). Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Tên test đề xuất mang rule ID (ENG-61). Các test số (1)…(10) tương ứng "Các bất biến cần kiểm thử" trong [DEC-SWING-001](decisions/DEC-SWING-001.md) §4.
 
@@ -85,7 +89,7 @@ Module dự kiến: `strategy/swing/` (vị trí package: Q-008). Chưa có code
 | SWING-006 | Pivot xác nhận xen kẽ HIGH/LOW trong từng cấp | LOCKED | DEC-SWING-001 | Swing | – | `test_swing_006_confirmed_pivots_alternate` (5) | NOT IMPLEMENTED |
 | SWING-007 | ATR đóng băng tại nến cực trị ứng viên; cập nhật cùng cực trị | LOCKED | DEC-SWING-001 | Swing | – | `test_swing_007_candidate_update_moves_reference_atr` (3) | NOT IMPLEMENTED |
 | SWING-008 | Ứng viên được cập nhật; pivot xác nhận bất biến, không repaint | LOCKED | DEC-SWING-001 | Swing | – | `test_swing_008_confirmed_pivot_immutable` (3), test cắt dữ liệu ENG-31 | NOT IMPLEMENTED |
-| SWING-009 | Lưu giá thực; `epsilon = max(2 * tick_size, 0.02 * ATR)` chỉ để phân loại; equal không tự thành HH/LL | LOCKED | DEC-SWING-001 | Swing (lưu giá), Dow (phân loại) | – | `test_swing_009_equal_high_not_labelled_hh` (8) | NOT IMPLEMENTED (cần `tick_size` – Context 02; cơ sở: SWING-019) |
+| SWING-009 | Lưu giá thực; `epsilon = max(2 * tick_size, 0.02 * ATR)` chỉ để phân loại; equal không tự thành HH/LL | LOCKED | DEC-SWING-001 | Swing (lưu giá), Dow (phân loại) | – | `test_swing_009_equal_high_not_labelled_hh` (8) | NOT IMPLEMENTED (`tick_size` đã có: `SymbolSpecification.trade_tick_size`, MT5 thật = 0.01 – Prompt #04; cơ sở: SWING-019) |
 | SWING-010 | Outside bar: không suy trình tự H/L; tối đa một chuyển trạng thái mỗi cấp mỗi nến; hoãn nếu mơ hồ | LOCKED | DEC-SWING-001 | Swing | – | `test_swing_010_one_transition_per_bar`, `test_swing_010_outside_bar_defers` (2, 5) | NOT IMPLEMENTED (cơ sở: SWING-018) |
 | SWING-011 | Không tạo nến giả qua cuối tuần/giờ nghỉ | LOCKED | DEC-SWING-001 | Swing, Market Data | – | `test_swing_011_no_event_from_weekend_gap` (9) | NOT IMPLEMENTED |
 | SWING-012 | Lưu `pivot_time` + `confirmed_time`; Dow/Entry chỉ dùng pivot từ `confirmed_time` | LOCKED | DEC-SWING-001 | Swing, Dow, Entry | – | `test_swing_012_confirmed_time_not_before_pivot_time`, `test_swing_012_dow_ignores_unconfirmed` (6) | NOT IMPLEMENTED |
@@ -100,9 +104,45 @@ Module dự kiến: `strategy/swing/` (vị trí package: Q-008). Chưa có code
 | SWING-020 | Dữ liệu lỗi: ATR ≤ 0 tạm dừng; OHLC sai từ chối; trùng mâu thuẫn báo lỗi; phân biệt nghỉ hợp lệ / mất dữ liệu; fail closed; replay từ checkpoint/mốc | LOCKED | DEC-SWING-002 | Swing, Market Data | `market_data/validation.py`, `atr.py` (`is_usable_atr`, `AtrCalculationError`) | `test_market_data_validation.py` (OHLC sai, trùng mâu thuẫn), `test_market_data_atr.py::test_invalid_candles_refused_swing_020`, `test_zero_atr_is_not_usable` | PARTIAL EVIDENCE – phía dữ liệu xong; tạm dừng swing khi ATR ≤ 0 thuộc Context 03 |
 | SWING-021 | Bootstrap run_high/run_low, pivot đầu tiên trên nến không cập nhật phía tương ứng; cả hai cùng nến → hoãn | LOCKED (delegation) | DEC-AGENT-001 | Swing | – | `test_swing_021_bootstrap_does_not_default_side`, `test_swing_021_both_sides_same_bar_defers` | NOT IMPLEMENTED |
 | SWING-022 | Warm-up = 250 nến thực đầu tiên sau mốc manifest; không ứng viên/tín hiệu trong warm-up; H1 phát chỉ khi H1 và H4 qua warm-up | LOCKED (delegation) | DEC-AGENT-001 | Swing, Signal, Runtime | – | `test_swing_022_no_candidates_during_warmup` | NOT IMPLEMENTED |
-| SWING-023 | Gap unclassified: không nến giả/không reset; lịch sử chấp nhận + ghi report; ứng viên cắt gap > `max_unexpected_gap_hours` bị hủy; live fail closed | LOCKED (delegation) | DEC-AGENT-001 | Swing, Market Data, Entry, Runtime | `market_data/validation.py` (gap theo khoảng, `stale_data`), `atr.py` (prevClose nến thực) | `test_market_data_validation.py::test_stale_data_while_market_open_fails_closed`, `test_missing_h1_bar_in_session_is_unclassified_warning`, `test_market_data_atr.py::test_true_range_uses_previous_real_bar_across_gap_swing_023` | PARTIAL EVIDENCE – phía dữ liệu xong (diễn giải live: D-012/Q-095); hủy ứng viên thuộc Context 06 |
+| SWING-023 | Gap unclassified: không nến giả/không reset; lịch sử chấp nhận + ghi report; ứng viên cắt gap > `max_unexpected_gap_hours` bị hủy; live fail closed | LOCKED (delegation) | DEC-AGENT-001 | Swing, Market Data, Entry, Runtime | `market_data/validation.py` (gap theo khoảng, `stale_data`), `atr.py` (prevClose nến thực) | `test_market_data_validation.py::test_stale_data_while_market_open_fails_closed`, `test_missing_h1_bar_in_session_is_unclassified_warning`, `test_market_data_atr.py::test_true_range_uses_previous_real_bar_across_gap_swing_023` | PARTIAL EVIDENCE – phía dữ liệu xong (diễn giải live: D-012/Q-095; Prompt #04: ngày lễ/thứ Sáu đóng sớm/cuối tuần DST trong `test_market_data_boundaries.py`; lịch sử chưa đồng bộ lúc khởi động: Q-097); hủy ứng viên thuộc Context 06 |
 
 *(Ghi chú gốc)* Chi tiết còn mở, không có trong bảng rule vì **không phải luật**: SWING-OPEN-01…05. *Cập nhật: SWING-OPEN-01…05 đã giải quyết bởi DEC-SWING-002 (SWING-015…020); còn SWING-OPEN-06, SWING-OPEN-07.* ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục B.1).
+
+### 1.2b. Swing – hiện thực và bằng chứng (Context 03, Prompt #05, 2026-11-17)
+
+Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một cấp, `engine.py` = `SwingEngine`/`detect_swings`/`provision_swing_manifest`, `models.py`, `settings.py`, `snapshot.py`, `equality.py`); config `configs/strategy.yaml` (`swing`). Test: `tests/test_swing_zigzag.py` (Z), `test_swing_engine.py` (E), `test_swing_replay.py` (R), `test_swing_data_quality.py` (Q), `test_swing_equality_config.py` (C), `test_swing_safety.py` (S), `test_swing_review.py` (V – Prompt #06). Kết quả chạy: [TEST_REPORT.md](TEST_REPORT.md) mục Prompt #05. Lựa chọn kỹ thuật PROPOSED: D-013 / Q-098. "VERIFIED (tầng Swing)" = phần thuộc Swing đã có code + test mang rule ID + pass; phần của tầng sau ghi rõ.
+
+| ID | Hiện thực (file / hàm) | Test chính | Tuân thủ |
+|---|---|---|---|
+| SWG-01 | Một đường code `SwingEngine.update` cho batch/replay/`LIVE`; `ALGORITHM_ID`, `params_hash` ghi trong manifest và kiểm tra | R `test_swing_014_018_batch_equals_bar_by_bar_replay_without_repaint`, E `test_warmup_policy_and_algorithm_mismatch_block` | VERIFIED (tầng Swing; backtest/paper chưa có – Context 10/11) |
+| SWG-02 | Chỉ nến đóng của `CandleSeries`; mỗi nến chỉ dùng dữ liệu tới nó | R `test_eng_31_cut_at_t_keeps_exactly_the_pivots_confirmed_by_t`, R replay (`confirmed_time <= T`) | VERIFIED |
+| SWG-03 | `SwingCandidate` (PENDING, không `confirmed_time`) tách khỏi `SwingPivot` (CONFIRMED) | E `test_swing_003_005_018_021_hand_case_both_levels` (`pending()`) | VERIFIED |
+| SWG-04 | `SwingPivot` frozen; snapshot + hash chain, lịch sử đổi → BLOCKED | R replay (tiền tố không đổi), R `test_resume_refuses_changed_history_and_does_not_advance` | VERIFIED |
+| SWING-001 | `zigzag.step` (ZigZag theo ngưỡng `k·ATR`), không fractal | Z (toàn bộ), E hand case | VERIFIED |
+| SWING-002 | ATR lấy từ `market_data.atr.calculate_atr` (SMA), không Wilder | E `test_swing_016_atr_at_pivot_is_market_data_atr_of_the_pivot_bar` | PARTIAL EVIDENCE – **ATR PARITY UNVERIFIED** (SWING-017) |
+| SWING-003 | Hai `LevelResult` độc lập, `SwingSettings.k(level)` 1.5/3.0 (LOCKED, kiểm tra khi load) | Z `test_swing_003_levels_with_different_k_are_independent`, E hand case (LOW xác nhận ở nến 15 vs 16), V `test_swing_003_structural_pivot_that_minor_never_has` | VERIFIED |
+| SWING-004 | `Extreme.price` = High/Low của nến | E `test_swing_004_pivot_price_is_the_real_wick_not_the_close`, R `test_zigzag_invariants_hold_for_every_pivot` | VERIFIED |
+| SWING-005 | `confirmation_threshold`, `_reaches` (`<=` / `>=`) | Z `test_swing_005_close_exactly_at_threshold_confirms_high_and_low`, `..._close_one_tick_short_does_not_confirm`, `..._wick_beyond_threshold_with_close_short_is_not_a_confirmation`, V `test_swing_005_structural_close_at_threshold_with_real_atr` (ATR thật của Market Data) | VERIFIED |
+| SWING-006 | Chuyển pha sau xác nhận + kiểm tra chặn trong engine | Z `test_swing_006_pivots_alternate_and_switch_resets_candidate`, R invariants | VERIFIED |
+| SWING-007 | `Extreme.atr` đóng băng tại nến cực trị, cập nhật cùng cực trị | Z `test_swing_007_atr_frozen_at_candidate_and_updated_with_it`, E hand case (`atr_at_pivot` 2.0/2.5) | VERIFIED |
+| SWING-008 | Pivot bất biến; ứng viên cập nhật được | R replay tiền tố, R snapshot/history | VERIFIED |
+| SWING-009 | Giá thật không làm tròn; `equal_tolerance`, `compare_pivots` | C `test_swing_009_epsilon_is_max_of_two_ticks_and_two_percent_atr`, `test_swing_009_equal_boundary_with_quarter_tick`, V `test_r2_swing_009_equal_boundary_is_exact_on_the_tick_grid` (8 ca: đúng epsilon, ±1 tick, tick 0.1 / 0.01) | VERIFIED (tầng Swing; nhãn EH/EL – Dow, Context 04; lỗi float biên sửa ở Prompt #06) |
+| SWING-010 | Nến cập nhật cực trị không xác nhận; BOOTSTRAP hai phía → hoãn | Z `test_swing_021_swing_010_both_sides_on_one_bar_are_deferred`, Z `test_swing_018_no_confirmation_on_the_bar_that_moves_the_extreme`, R invariants (≥ 2 nến giữa hai xác nhận) | VERIFIED (diễn giải SEEK: D-013 #2) |
+| SWING-011 | Chỉ nến thực, không nến giả | Q `test_q097_h4_hole_is_warning_data_that_live_mode_refuses` (`bars_processed`), Q weekend/DST | VERIFIED |
+| SWING-012 | `pivot_time`, `confirmed_time` (= đóng nến xác nhận), `confirmed_pivots(as_of)` | E `test_swing_012_pivots_available_only_from_confirmed_time`, R invariants | VERIFIED (tầng Swing; Dow/Entry dùng đúng: Context 04/06) |
+| SWING-013 | Trường `level` trên mọi pivot | – (thực thi ở Dow) | PARTIAL EVIDENCE – Context 04 |
+| SWING-014 | Cùng code cho batch / replay / live | R batch = từng nến = từng khối có restart JSON; kiểm chứng 3 000 nến thật H1/H4 | VERIFIED |
+| SWING-015 | `provision_swing_manifest` (≥ warm-up nến, không ghi đè), warm-up mặc định 250 cấu hình được, snapshot restore | E `test_swing_015_default_warmup_is_250_and_counts_real_bars_after_anchor`, E `test_provisioning_needs_warmup_bars_and_a_real_bar_anchor`, R `test_swing_015_chunked_replay_with_json_restarts_equals_batch` | VERIFIED (tầng Swing; điều phối restart – runtime Context 08) |
+| SWING-016 | `calculate_atr` trên nến từ mốc; engine không tự tính ATR | E `test_hand_case_atr_matches_swing_016_by_hand`, E `test_swing_016_atr_at_pivot_is_market_data_atr_of_the_pivot_bar` | VERIFIED (công thức) |
+| SWING-017 | `atr_parity_status` mang theo pivot/kết quả; `live_alerts_allowed` cần `PASSED` | E `test_swing_016_...` (`not live_alerts_allowed`) | PARTIAL EVIDENCE – **ATR PARITY UNVERIFIED**, live alert tắt |
+| SWING-018 | `zigzag.step` / `_seek` / `_bootstrap` | Z `test_swing_018_*`, E hand case, R invariants | VERIFIED |
+| SWING-019 | So sánh strict khi cập nhật; epsilon theo ATR pivot mới hơn | Z `test_swing_019_*`, C `test_swing_019_epsilon_uses_atr_of_the_newer_pivot` | VERIFIED |
+| SWING-020 | ATR không dùng được → `paused`/`PAUSED`; OHLC sai → `invalid_ohlc`; dữ liệu trùng/stale không vào được `CandleSeries`; không xác minh được → `BLOCKED`; phục hồi bằng snapshot/mốc | Z `test_swing_020_unusable_atr_pauses_updates_without_changing_state`, E `test_swing_020_zero_atr_pauses_both_levels`, Q `test_invalid_ohlc_*`, `test_stale_*`, `test_conflicting_duplicate_*` | VERIFIED (tầng Swing; diễn giải D-013 #4) |
+| SWING-021 | `_bootstrap` (run_high/run_low, không mặc định phía) | Z `test_swing_021_*` (4 test), E hand case | VERIFIED |
+| SWING-022 | Xử lý đầy đủ từ mốc, `in_warmup`, `WARMING_UP` | E `test_swing_022_warmup_pivots_kept_but_not_signal_eligible`, E `test_swing_015_default_warmup_*` | PARTIAL EVIDENCE – điều kiện H1 + H4 cùng qua warm-up thuộc Signal (Context 08) |
+| SWING-023 | Không reset/không nến giả; prevClose nến thực; lịch sử chấp nhận + `gaps`; cờ `crosses_long_unclassified_gap`; `LIVE` chặn gap mới chưa xác minh | Q `test_swing_023_*` (2), Q `test_q097_*`, Q `test_holiday_*`, Q `test_friday_early_close_*`, Q `test_live_accepts_gaps_already_verified_in_the_snapshot` | PARTIAL EVIDENCE – hủy ứng viên `data_gap` (Context 06), mở lại live (Context 08, Q-097); diễn giải D-013 #7 |
+| DOW-20 | Manifest swing: mốc cố định, snapshot khối warm-up, không ghi đè, thiếu → BLOCKED | E `test_dow_20_missing_manifest_blocks`, E `test_changed_warmup_block_does_not_match_manifest_snapshot`, E `test_anchor_absent_from_data_blocks` | PARTIAL EVIDENCE – phần Dow (UNDETERMINED) thuộc Context 04 |
+| ENG-12/13, ARCH-001/004, ENG-55 | Swing không import MT5/service/adapters/Telegram/mạng/tầng sau; không ghi file khi chạy | S (4 test) | VERIFIED (tầng Swing) |
 
 ### 1.3. DOW – Dow Theory V1
 
@@ -193,7 +233,7 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 | DOW-17 | Bằng đúng mốc không phải phá; so strict theo độ chính xác chuẩn hóa | LOCKED | DEC-PACK | Dow | – | `test_dow_17_close_equal_to_protected_is_not_break` | NOT IMPLEMENTED |
 | DOW-18 | Cấu trúc dùng Close nến broker; BUY Ask / SELL Bid | LOCKED | DEC-PACK | Dow, Risk, Backtest | – | `test_dow_18_structure_uses_candle_close` | NOT IMPLEMENTED |
 | DOW-19 | 1/3–2/3 chỉ tham khảo, không là điều kiện hiệu lực xu hướng | LOCKED | DEC-PACK | Dow | – | `test_dow_19_shallow_pullback_keeps_trend` | NOT IMPLEMENTED |
-| DOW-20 | Lưu `analysis_start_utc` + metadata; không reseed; thiếu → UNDETERMINED | LOCKED | DEC-PACK | Dow, Runtime, Backtest | `market_data/manifest.py` (mô hình, lưu/đọc, không ghi đè) | `test_market_data_config.py::test_manifest_roundtrip_and_no_silent_reseed` | PARTIAL EVIDENCE – chọn mốc + replay/UNDETERMINED thuộc Context 03/04 |
+| DOW-20 | Lưu `analysis_start_utc` + metadata; không reseed; thiếu → UNDETERMINED | LOCKED | DEC-PACK | Dow, Runtime, Backtest | `market_data/manifest.py` (mô hình, lưu/đọc, không ghi đè) | `test_market_data_config.py::test_manifest_roundtrip_and_no_silent_reseed`, `test_manifest_default_warmup_is_250_real_bars`, `test_market_data_sync.py::test_sync_that_never_recovers_writes_nothing_and_is_bounded` (manifest không bị chạm) | PARTIAL EVIDENCE – chọn mốc + replay/UNDETERMINED thuộc Context 03/04 |
 | DOW-21 | FSM UNDETERMINED/UP/DOWN/TRANSITION; xử lý theo thời điểm xác nhận | LOCKED | DEC-PACK | Dow | – | `test_dow_21_events_ordered_by_confirmation_time` | NOT IMPLEMENTED |
 | DOW-22 | Chỉ Dow quyết định hướng; trendline không đổi trạng thái Dow | LOCKED | DEC-PACK | Dow, Trendline | – | `test_dow_22_trendline_break_does_not_change_state` | NOT IMPLEMENTED |
 
@@ -255,6 +295,18 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 | TG-08 | Chỉ H1 phát cảnh báo; H4 là bộ lọc hướng | LOCKED | DEC-PACK | Signal | – | `test_tg_08_only_h1_emits_alerts` | NOT IMPLEMENTED |
 | TG-09 | Một cảnh báo cho mỗi setup identity ổn định; storage có thể lưu status/source/timeframe | LOCKED | DEC-PACK | Signal, Store | – | `test_tg_09_one_alert_per_setup_identity` | BLOCKED (Q-004, Q-071 một phần) |
 
+### 1.14. LEV – Binance Futures leverage, TG-10 (DEC-LEV-001)
+
+Chưa có code (chỉ tài liệu, 2026-11-17); test là **test dự kiến**. Văn bản: [STRATEGY_RULES.md](STRATEGY_RULES.md) mục 7.2, 8.
+
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test dự kiến | Tuân thủ |
+|---|---|---|---|---|---|---|---|
+| LEV-001 | Tính + hiển thị đòn bẩy lý thuyết Binance Futures XAUUSDT; không giao dịch Binance/MT5 | LOCKED | DEC-LEV-001 | Risk (Context 07), Signal, Telegram | – | `test_lev_001_no_binance_client_or_order_function` (tĩnh), `test_lev_001_leverage_attached_to_signal` | NOT IMPLEMENTED |
+| LEV-002 | `leverage = target_loss_usdt / (margin_usdt × abs(entry − SL) / entry)`; mặc định 5 / 5 USDT từ config | LOCKED | DEC-LEV-001 | Risk | – | `test_lev_002_formula_hand_example` (3002 / 2996 → 3002/6), `test_lev_002_margin_and_loss_from_config` | NOT IMPLEMENTED (hiển thị: Q-100) |
+| LEV-003 | Entry/SL từ tín hiệu đã có; LONG và SHORT cùng công thức | LOCKED | DEC-LEV-001 | Risk, Signal | – | `test_lev_003_long_and_short_symmetric`, `test_lev_003_entry_equals_sl_is_error` | NOT IMPLEMENTED (giá Entry: Q-099) |
+| LEV-004 | Chỉ lý thuyết: không phí, funding, trượt giá; không liquidation; không lọc tín hiệu theo leverage | LOCKED | DEC-LEV-001 | Risk, Signal | – | `test_lev_004_includes_costs_false`, `test_lev_004_leverage_never_rejects_signal` | NOT IMPLEMENTED |
+| TG-10 | Tin Telegram hiển thị thêm leverage và R:R cùng Entry/SL/TP; TG-02/TG-03 giữ nguyên | LOCKED | DEC-LEV-001 | Telegram (Context 09) | – | `test_tg_10_message_has_rr_and_leverage_but_no_reason_state_timeframe` | NOT IMPLEMENTED (định dạng: Q-072, Q-100) |
+
 ## 2. Quy tắc kỹ thuật (ENGINEERING_RULES) liên quan trực tiếp tới tín hiệu
 
 | ID | Tóm tắt | Module | Bằng chứng hiện có | Tuân thủ |
@@ -265,10 +317,10 @@ Chưa có code; test là **test dự kiến** (chưa viết, chưa chạy). Văn
 | ENG-13 | Phụ thuộc một chiều; Telegram không tính chiến lược | Mọi tầng | – | NOT IMPLEMENTED (đề xuất test import-graph) |
 | ENG-14, ENG-15 | Tham số trong YAML, kiểm tra khi load; UNRESOLVED không có mặc định | Config | `config.load_yaml` không kiểm schema | NOT IMPLEMENTED |
 | ENG-16 | Rule ID trong docstring | Mọi tầng | – | NOT IMPLEMENTED |
-| ENG-20…ENG-24 | UTC, giờ mở nến, nến đã đóng, không ffill, kiểm tra dữ liệu | Market Data | `market_data/` + `test_market_data_validation.py`, `test_market_data_timeframes.py`, `test_market_data_service.py` (cùng các test H1 cũ) | VERIFIED cho **H1 và H4** (Prompt #03, dữ liệu mock); terminal thật: UNVERIFIED |
-| ENG-25 | Quyết định nguồn H4 trước khi dùng | Market Data | H4 trực tiếp từ broker; lưới giờ server: `quality.misaligned_to_bar_grid`, `cleaning.row_violations(clock)`; `test_cleaning_checks_h4_grid_in_server_time`, `test_h4_on_utc_grid_is_off_the_broker_grid` | VERIFIED (Prompt #03, mock); thu thập H4 thật: UNVERIFIED |
+| ENG-20…ENG-24 | UTC, giờ mở nến, nến đã đóng, không ffill, kiểm tra dữ liệu | Market Data | `market_data/` + `test_market_data_validation.py`, `test_market_data_timeframes.py`, `test_market_data_service.py` (cùng các test H1 cũ) | VERIFIED cho **H1 và H4** (Prompt #03 mock; Prompt #04: terminal thật MetaQuotes-Demo – nến đang hình thành bị bỏ, tick/bar giờ server → UTC, DST lệch Mỹ/EU `test_market_data_boundaries.py`) |
+| ENG-25 | Quyết định nguồn H4 trước khi dùng | Market Data | H4 trực tiếp từ broker; lưới giờ server: `quality.misaligned_to_bar_grid`, `cleaning.row_violations(clock)`; `test_cleaning_checks_h4_grid_in_server_time`, `test_h4_on_utc_grid_is_off_the_broker_grid` | VERIFIED (Prompt #03 mock; Prompt #04: H4 thu thập trực tiếp từ broker, 10 637 nến, 0 lỗi lưới, H1 gom theo khối 4h giờ server = H4 broker 100%) |
 | ENG-26 | Cửa sổ đếm theo số nến | Swing, Trendline | Áp dụng ở `features/` (ML) | NOT IMPLEMENTED cho bot |
-| ENG-30…ENG-32 | `confirmed_at`, test cắt dữ liệu, bất biến | Swing…Signal | [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §0, §10 (thiết kế); kinh nghiệm `test_dl_leakage.py`, `test_wf_leakage.py` (ML) | NOT IMPLEMENTED cho bot |
+| ENG-30…ENG-32 | `confirmed_at`, test cắt dữ liệu, bất biến | Swing…Signal | [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §0, §10 (thiết kế); kinh nghiệm `test_dl_leakage.py`, `test_wf_leakage.py` (ML) | NOT IMPLEMENTED cho bot (phía dữ liệu: `test_no_look_ahead_truncated_equals_full`, `test_replay_across_dst_weekend_never_exposes_unclosed_h4`) |
 | ENG-33 | Backtest dùng đúng code live | Backtest | – | NOT IMPLEMENTED |
 | ENG-34 | Không chọn tham số trên OOS | Backtest | Cơ chế `--retrain-after-test`, manifest khóa hash (ML) | N/A cho bot tới Context 10 |
 | ENG-40, ENG-41 | Bí mật trong `.env`; không log bí mật | Telegram, Market Data | `test_env_example_contains_no_values_for_secrets` (MT5) | PARTIAL EVIDENCE |
@@ -308,3 +360,28 @@ Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository
 - **PARTIAL EVIDENCE** (phần dữ liệu xong, phần engine thuộc context sau): SWING-017, SWING-020, SWING-023, DOW-20.
 - Diễn giải chờ xác nhận: D-012 / Q-095 (SWING-023 khi live, vị trí ATR, phân loại gap theo khoảng).
 - Chưa kiểm chứng trên terminal MT5 thật (test `mt5_live` chưa chạy).
+
+### 4.2. Cập nhật 2026-11-17 – Context 02, Prompt #04 (Validation, Hardening & Handoff)
+
+- **Xác minh thêm trên terminal MT5 thật** (MetaQuotes-Demo, build 6320): ENG-20…ENG-25 (nến đóng, giờ server → UTC cho bar và tick, H4 trực tiếp từ broker – H1 gom theo khối 4h giờ server trùng 100% với H4 broker trên 10 637 nến), ENG-53 (chỉ hàm đọc), `pytest --run-mt5` 6/6.
+- **Boundary tests mới** (`test_market_data_boundaries.py`, `test_market_data_sync.py`): DST lệch Mỹ/EU, thứ Sáu đóng sớm, Good Friday, mất kết nối giữa `sync_history` (retry có giới hạn, không mất/trùng nến, không ghi khi chưa xong), đồng bộ H1/H4 qua cuối tuần DST, ATR H1/H4 độc lập.
+- **Hợp đồng Context 03**: `CandleSeries` tự kiểm tra UTC, tăng dần, không trùng, kết quả kiểm tra dùng được và đúng symbol/timeframe; `new_manifest` mặc định warm-up 250 (SWING-015, DATA_CONTRACTS §1.3).
+- Trạng thái không đổi: **SWING-017 PARTIAL – ATR PARITY UNVERIFIED** (chưa có `iATR` từ terminal); SWING-020, SWING-023, DOW-20 PARTIAL (phần engine thuộc Context 03+); D-012 vẫn PROPOSED (Q-095). Mới: Q-097 (CRITICAL cho live).
+
+### 4.3. Cập nhật 2026-11-17 – Context 03, Prompt #05 (Swing Engine)
+
+- **VERIFIED** (code + test mang rule ID + pass, mục 1.2b): SWG-01…04, SWING-001, 003…012, 014…016, 018…021 (một số ghi "tầng Swing" – phần tiêu thụ ở Dow/Entry/Signal chưa có).
+- **PARTIAL EVIDENCE**: SWING-002, SWING-017 (**ATR PARITY UNVERIFIED**), SWING-013 (thực thi ở Dow), SWING-022 (điều kiện H1+H4 ở Signal), SWING-023 (hủy ứng viên ở Entry, mở lại live ở runtime), DOW-20 (phần Dow).
+- Diễn giải chờ xác nhận: D-013 / Q-098. Không rule LOCKED nào bị sửa.
+
+### 4.4. Cập nhật 2026-11-17 – Context 03, Prompt #06 (Review & kiểm thử Swing)
+
+- Review toàn bộ `strategy/swing/` theo SWING-001…023. **Lỗi đã sửa** (có test hồi quy trong `tests/test_swing_review.py`): R1 `mode` có mặc định `HISTORICAL` (trái fail closed với Q-097) → bắt buộc; R2 sai số float ở biên equal (SWING-009/019) → so ở độ chính xác tick chuẩn hóa; R3 manifest không gắn spec symbol (tick size) → `symbol_spec` + `manifest_symbol_spec_mismatch`. Không rule LOCKED nào bị sửa; D-013 bổ sung #12–14 (PROPOSED).
+- Bằng chứng thêm: SWING-003 (pivot STRUCTURAL không có trong MINOR), SWING-005 (ngưỡng đúng biên với ATR thật), SWING-007 (kiểm tra không rỗng: ATR lúc xác nhận khác ATR đóng băng), SWING-015 (chưa đủ nến → BOOTSTRAP, không pivot), SWING-020/Q-097 (H4 thủng: ATR khác thật, `LIVE` không xuất pivot/ứng viên, không snapshot), dữ liệu không UTC bị từ chối.
+- Trạng thái mục 1.2b không đổi về phân loại: VERIFIED như 4.3; PARTIAL: SWING-002, **SWING-017 (ATR PARITY UNVERIFIED)**, SWING-013, SWING-022, SWING-023, DOW-20.
+
+### 4.5. Cập nhật 2026-11-17 – DEC-LEV-001 (Binance Futures leverage, chỉ tài liệu)
+
+- Rule mới LOCKED: LEV-001…LEV-004, TG-10 (mục 1.14) – đều `NOT IMPLEMENTED`; triển khai ở Context 07 (hàm), 08 (Signal), 09 (Telegram). Câu hỏi mở: Q-099, Q-100.
+- Không rule nào của Swing (mục 1.2b) đổi trạng thái; không sửa code.
+

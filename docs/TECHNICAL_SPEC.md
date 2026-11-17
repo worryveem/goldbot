@@ -19,6 +19,7 @@ Ký hiệu:
 3. Thông báo Telegram tối giản (TG-02, TG-03), chỉ H1 phát cảnh báo (TG-08), một cảnh báo mỗi setup (TG-09).
 4. Backtest tuần tự dùng chung code với live (ENG-33), **chỉ mô phỏng** (ARCH-007), đánh giá ngoài mẫu trước khi dựa vào cảnh báo (GEN-05, DEC-PACK §4).
 5. Lưu trữ nội bộ tín hiệu, lý do, trạng thái, nguồn, timeframe (TG-04, TG-09).
+6. *(DEC-LEV-001)* Đòn bẩy **lý thuyết** Binance Futures XAUUSDT (LEV-001…004) tính từ Entry/SL của tín hiệu, hiển thị trong tin cùng R:R (TG-10). Chỉ hiển thị – không kết nối Binance, không đặt lệnh, không liquidation.
 
 **Ngoài phạm vi**: đặt/sửa/hủy/đóng lệnh dưới mọi hình thức, EA/script giao dịch trong MT5, tự động gửi giao dịch tới broker (GEN-04, TG-06, ARCH-001…008, ENG-50…57); ML làm điều kiện tín hiệu (GEN-03); tối ưu SL/TP theo kết quả backtest (TP-06); Docker/FastAPI/React/DB server (ENG-05); tin hủy/trạng thái trên Telegram trong V1.1 (ENTRY-005).
 
@@ -124,6 +125,8 @@ Cực trị bằng tuyệt đối với ứng viên hiện tại: **không** c�
 ### 5.3. Giao diện (PROPOSED)
 
 `detect_swings(candles, swing_config, level, anchor) -> SwingSeries`; `SwingSeries.confirmed(as_of=T)`; `SwingSeries.tentative(as_of=T)` chỉ để hiển thị/log; `SwingState` có thể snapshot/khôi phục (SWING-015).
+
+*Hiện thực (Prompt #05, 2026-11-17 – [swing_engine.md](swing_engine.md), D-013 PROPOSED):* `detect_swings(series, *, manifest, settings, spec, gap_policy, mode)` / `SwingEngine(...).update(series) -> SwingRunResult` (cả hai cấp trong một lần chạy, trạng thái độc lập); `LevelResult.confirmed(as_of)`; ứng viên là `LevelResult.pending()` → `SwingCandidate` (PENDING); checkpoint `SwingSnapshot` (`save_snapshot` / `load_snapshot`); mốc qua `provision_swing_manifest`. Diễn giải outside bar ở §5.2 được hiện thực như ghi (D-013 #2, chờ xác nhận Q-098). *Prompt #06:* `mode` (`HISTORICAL`/`LIVE`) là tham số bắt buộc; manifest gắn `symbol_spec` (D-013 #12–14).
 
 ### 5.4. Edge cases phải có test
 
@@ -233,6 +236,26 @@ Thời điểm tính: kế hoạch sơ bộ khi tạo ứng viên (để biết 
 
 Validation hình học (PROPOSED): BUY `sl < entry_low <= entry_high < tp`; SELL `tp < entry_low <= entry_high < sl`. Vi phạm → loại, không sửa giá.
 
+### 9.1. Đòn bẩy Binance Futures (Context 07 – LEV-001…004, DEC-LEV-001)
+
+Hàm thuần (ENG-12), đặt trong tầng Risk (vị trí đề xuất `strategy/risk/leverage.py` – PROPOSED), **không** import client Binance/MT5, không I/O:
+
+```text
+compute_futures_leverage(side, entry_price, sl_price, *, margin_usdt, target_loss_usdt, contract) -> FuturesLeverage
+  distance_ratio       = abs(entry_price - sl_price) / entry_price
+  leverage_theoretical = target_loss_usdt / (margin_usdt * distance_ratio)        # LEV-002, không làm tròn
+```
+
+| Hạng mục | Đặc tả | Rule / câu hỏi |
+|---|---|---|
+| Công thức | Như trên; LONG (BUY) và SHORT (SELL) cùng công thức | LEV-002, LEV-003 |
+| Tham số | `margin_usdt = 5`, `target_loss_usdt = 5`, `contract = "XAUUSDT"` từ config (`futures_leverage`, §13) | LEV-002, ENG-14, GEN-02 |
+| Đầu vào | Giá do Signal Engine truyền vào; hàm không tự chọn giá trong vùng | LEV-003; chọn giá: Q-099 |
+| Đầu vào lỗi | Giá không hữu hạn/≤ 0, `entry == SL`, tham số ≤ 0 → lỗi rõ ràng, không tạo số giả. Hướng SL sai phía đã bị RISK-008 loại trước đó | ENG-15, RISK-008 |
+| Phạm vi | Không phí, funding, trượt giá; không liquidation, không margin mode; không lọc tín hiệu theo leverage | LEV-004 |
+| Hiển thị | Làm tròn / giới hạn sàn / leverage < 1: chưa chốt → hàm trả số lý thuyết, định dạng ở Context 09 | Q-100 |
+| Test (ENG-60/61) | Ví dụ tính tay: entry 3002, SL 2996, margin 5, loss 5 → `d = 6/3002`, leverage = 3002/6 ≈ 500.33; SHORT đối xứng; margin ≠ loss (ví dụ 10 / 5 → một nửa); `entry == SL` → lỗi; test tĩnh không có import Binance/hàm lệnh | LEV-001…004 |
+
 ---
 
 ## 10. Signal Engine (Context 08)
@@ -241,6 +264,7 @@ Validation hình học (PROPOSED): BUY `sl < entry_low <= entry_high < tp`; SELL
 - Chỉ H1 phát cảnh báo; H4 là bộ lọc hướng (TG-08). Một cảnh báo cho mỗi setup identity ổn định (TG-09); thành phần khóa: [UNRESOLVED → Q-071 một phần – PROPOSED: symbol + side + chân cấu trúc (ID pivot) + nguồn/nguồn giao đã sắp xếp].
 - Tín hiệu đã gửi bất biến (ARC-06); V1.1 không gửi tin hủy/trạng thái (ENTRY-005); vòng đời nội bộ: [UNRESOLVED → Q-070 một phần].
 - Khởi động lại: Store là nguồn sự thật; không gửi lại setup đã cảnh báo; tín hiệu lỡ trong lúc dừng: [UNRESOLVED → Q-075]. Lưu trữ: [UNRESOLVED → Q-004].
+- *(DEC-LEV-001, Context 08)* Khi chốt tín hiệu: gọi `compute_futures_leverage` với Entry/SL của `RiskPlan` (giá nào: [UNRESOLVED → Q-099]); gắn `FuturesLeverage` và `rr` (= `rr_net`, xác nhận Q-100 c) vào `TradeSignal`; lưu cả hai trong Store. Leverage không làm đổi trạng thái hợp lệ của tín hiệu (LEV-004).
 
 ---
 
@@ -248,7 +272,7 @@ Validation hình học (PROPOSED): BUY `sl < entry_low <= entry_high < tp`; SELL
 
 ### 11.1. Yêu cầu LOCKED
 
-TG-01…06, TG-08, TG-09, ARCH-006. Mẫu:
+TG-01…06, TG-08, TG-09, **TG-10**, ARCH-006. Mẫu gốc (giữ để lưu vết):
 
 ```text
 XAUUSD — BUY
@@ -256,6 +280,18 @@ Xu hướng: UPTREND
 Entry: 3000 - 3002
 SL: 2996
 TP: 3014
+```
+
+Mẫu hiện hành (TG-10, DEC-LEV-001) – thêm R:R và leverage; nhãn/định dạng chưa chốt (Q-072, Q-100):
+
+```text
+XAUUSD — BUY
+Xu hướng: UPTREND
+Entry: 3000 - 3002
+SL: 2996
+TP: 3014
+R:R: {rr}
+Leverage (Binance XAUUSDT): {leverage}x
 ```
 
 ### 11.2. Chi tiết kỹ thuật (PROPOSED trừ khi ghi khác)
@@ -268,7 +304,8 @@ TP: 3014
 | Retry | Có giới hạn, backoff cho mạng/5xx/429; 4xx khác → `NOTIFY_FAILED` | – |
 | Ngữ nghĩa giao nhận | at-least-once hay at-most-once | Q-077 |
 | Số trong tin | Giá đã làm tròn theo `trade_tick_size` (RISK-010); định dạng hiển thị | Q-072 |
-| Test | Mock HTTP; tin chỉ 6 trường, không timeframe/lý do/trạng thái | – |
+| Test | Mock HTTP; tin gồm 6 trường TG-02 + R:R + leverage (TG-10), không timeframe/lý do/trạng thái | – |
+| Leverage | Hiển thị `FuturesLeverage.leverage_display`; làm tròn / giới hạn sàn / leverage < 1 | Q-100 |
 
 ---
 
@@ -318,6 +355,14 @@ risk:
   max_sl_atr: 4.0               # RISK-008
   max_spread_atr: 0.15          # RISK-008
   sr_lookback_h1_bars: 300      # RISK-009
+futures_leverage:               # LEV-001…004, DEC-LEV-001 (display only, no trading)
+  exchange: binance_futures
+  contract: XAUUSDT             # GEN-02: not hardcoded in logic
+  margin_usdt: 5.0              # LEV-002 default
+  target_loss_usdt: 5.0         # LEV-002 default
+  entry_price_source: null      # Q-099 (PROPOSED: worst_entry of RiskPlan)
+  display_rounding: null        # Q-100
+  max_exchange_leverage: null   # Q-100 (from config, never from an API call)
 signal:
   setup_identity: null          # TG-09 / Q-071
   stale_quote_seconds: null     # RISK-008 "stale" (Q-074)
@@ -352,7 +397,7 @@ signal:
 | Dow | FSM DOW-11…22 trên pivot viết tay | Phụ thuộc Swing; thứ tự pivot/Close cùng nến ở tầng Dow (PROPOSED §6.2) |
 | Trendline | TREND-001…007 trên pivot viết tay | Dải dung sai chạm = `h` (PROPOSED, cần xác nhận khi triển khai) |
 | Entry | ENTRY-001…008 | ATR14 theo RISK-013; live alert cần parity |
-| Risk | RISK-001…013 | `trade_tick_size` (Context 02); live cần parity ATR |
-| Signal | Khung, TG-08 | Q-004, Q-071, Q-070, Q-074, Q-075 |
-| Telegram | Định dạng 6 trường | Q-072, Q-073, Q-077 |
+| Risk | RISK-001…013; LEV-001…004 (hàm leverage nhận giá làm tham số) | `trade_tick_size` (Context 02); live cần parity ATR |
+| Signal | Khung, TG-08; gắn leverage + R:R | Q-004, Q-071, Q-070, Q-074, Q-075, Q-099 |
+| Telegram | 6 trường + R:R + leverage (TG-10) | Q-072, Q-073, Q-077, Q-100 |
 | Backtest | – | Q-080 |

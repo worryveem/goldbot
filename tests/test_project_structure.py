@@ -43,6 +43,7 @@ REQUIRED_FILES = [
     "configs/dashboard.yaml",
     "configs/walk_forward.yaml",
     "configs/market_data.yaml",
+    "configs/strategy.yaml",
     "docs/architecture.md",
     "docs/walk_forward_validation.md",
     "docs/dashboard.md",
@@ -118,6 +119,14 @@ CORE_MODULES = [
     "gold_forecast.market_data.settings",
     "gold_forecast.market_data.service",
     "gold_forecast.market_data.manifest",
+    "gold_forecast.strategy",
+    "gold_forecast.strategy.swing",
+    "gold_forecast.strategy.swing.models",
+    "gold_forecast.strategy.swing.settings",
+    "gold_forecast.strategy.swing.zigzag",
+    "gold_forecast.strategy.swing.equality",
+    "gold_forecast.strategy.swing.snapshot",
+    "gold_forecast.strategy.swing.engine",
 ]
 
 

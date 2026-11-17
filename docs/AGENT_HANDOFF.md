@@ -5,11 +5,12 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 
 ## Trạng thái hiện tại
 
-- **Current Context:** 02 – Market Data Engine · **Completed Prompt:** #03 (triển khai, 2026-11-17). Trạng thái ROADMAP: IN PROGRESS – chờ **Prompt #04** (kiểm thử, sửa lỗi, bàn giao) và chủ dự án nghiệm thu.
-- **Next Prompt:** #04 (Context 02 B). **Không** chuyển sang Context 03 trước khi #04 xong.
-- Code: package `src/gold_forecast/market_data/` (MT5 read-only, nến H1/H4 đã đóng, kiểm tra chất lượng, ATR SWING-016, quote, replay, manifest) + sửa lưới H4 trong `data/`. Chưa có Swing/Dow/Trendline/Entry/Risk/Signal/Telegram.
-- Test (2026-11-17, Prompt #03): `pytest` 665 passed, 6 skipped (`mt5_live`); `ruff check .` sạch; `ruff format --check .` 184 files OK. `.venv` Python 3.13.7; Python 3.11 không có trên máy (Q-096). Chi tiết: [TEST_REPORT.md](TEST_REPORT.md).
-- Git: chủ dự án đã commit Stage 7 (`b8f3ae3`) và tài liệu Prompt #00–#02 (`600765a`). Thay đổi của Prompt #03 **chưa commit** (Agent không tự commit).
+- **Current Context:** 03 – Swing Detection Engine · **Completed Prompt:** #06 (review, sửa lỗi, kiểm thử biên – 2026-11-17). Trạng thái ROADMAP: **READY FOR OWNER ACCEPTANCE** – đề xuất **DONE về offline**; **live alert / Telegram vẫn DISABLED**.
+- **Next Prompt:** #07 (Context 04 A – Dow Structure Engine) – sau khi chủ dự án nghiệm thu Context 03 (và trả lời hoặc chấp nhận mặc định Q-098).
+- Code: `src/gold_forecast/market_data/` (Context 02) + **`src/gold_forecast/strategy/swing/`** (Context 03: ZigZag ATR hai cấp độc lập, bootstrap, warm-up, manifest, snapshot hash chain, fail closed). Config `configs/strategy.yaml` (`swing`). Hướng dẫn: [swing_engine.md](swing_engine.md). Chưa có Dow/Trendline/Entry/Risk/Signal/Telegram.
+- Test (2026-11-17, Prompt #06, Python 3.13.7): `pytest` **801 passed, 6 skipped** (`mt5_live`); Swing `-W error` **103 passed**; `ruff check .` / `ruff format --check .` PASS. MT5 live không chạy lại (6/6 ở Prompt #04 là lịch sử). Chi tiết: [TEST_REPORT.md](TEST_REPORT.md).
+- Dữ liệu: `data/raw` không bị sửa (Swing chỉ đọc qua script tạm ngoài repo).
+- Git: commit mới nhất `9385dfd` (Prompt #03). Thay đổi của Prompt #04, #05, #06 **chưa commit** (Agent không tự commit).
 
 ### Quy tắc đã khóa ([STRATEGY_RULES.md](STRATEGY_RULES.md))
 
@@ -22,47 +23,105 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 | Entry | ENT-01…06, ENT-08, ENTRY-001…008 | Prompt #00, DEC-PACK |
 | SL/TP/Risk | SL-04, TP-01…04, TP-06, RISK-001…010, RISK-011…013 (delegation) | Prompt #00, DEC-PACK, DEC-AGENT-001 |
 | Telegram | TG-01…06, TG-08, TG-09 | D-001, DEC-PACK |
-| Kỹ thuật | ENG-01…57 (ENG-53…57 LOCKED theo DEC-ARCH-002) | ENGINEERING_RULES |
+| Leverage (hiển thị) | LEV-001…004, TG-10 | DEC-LEV-001 |
+| Kỹ thuật | ENG-01…57 | ENGINEERING_RULES |
 
-VERIFIED sau Prompt #03 ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md) mục 4.1): GEN-04, ARCH-001, ARCH-003, ARCH-004, SWING-016 (công thức), ENG-20…25, ENG-50, ENG-51, ENG-53, ENG-54. PARTIAL: SWING-017, SWING-020, SWING-023, DOW-20. Giá trị số V1.1 là mặc định, chưa được chứng minh tối ưu (STRATEGY_RULES 7.1).
+Truy vết Swing: [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md) mục 1.2b, 4.3, 4.4 – VERIFIED: SWG-01…04, SWING-001, 003…012, 014…016, 018…021 (một số "tầng Swing"); PARTIAL: SWING-002, **SWING-017 (ATR PARITY UNVERIFIED)**, SWING-013, SWING-022, SWING-023, DOW-20.
 
-### Câu hỏi còn mở ([OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) mục J, J.1, L)
+### Câu hỏi còn mở / live blockers
 
-- **Mới (Prompt #03):** Q-095 – xác nhận diễn giải D-012 (SWING-023 "dữ liệu không cập nhật" khi live; ATR đặt ở Market Data; gap theo khoảng). Q-096 – Python 3.11 không có trên máy (ENG-01).
-- Signal (Context 08): Q-004, Q-070, Q-071, Q-074 (gồm `quote.max_age_seconds`, hiện `null` → quote không bao giờ VALID), Q-075.
-- Telegram (Context 09): Q-072, Q-073, Q-077. Backtest (Context 10): Q-080. Paper run (Context 11): Q-005, Q-081.
-- Quản trị: Q-001, Q-003, Q-006; Q-007 có thể đóng (Stage 7 đã commit `b8f3ae3`) – chờ chủ dự án xác nhận.
-- Decision PROPOSED: D-007…D-011, **D-012** (thiết kế Market Data).
-- **Cổng live:** ATR PARITY UNVERIFIED → live alert tắt cho tới khi chạy kiểm thử SWING-017.
+- **Mới:** Q-098 – xác nhận D-013 (thiết kế Swing: ATR từ mốc, tạm dừng ATR, snapshot khối warm-up, lịch sử đổi → BLOCKED, chặn `LIVE` theo giờ mở bị thiếu, equal tính biên + chuẩn hóa tick, cờ gap theo `gap_hours`, `mode` bắt buộc, `symbol_spec`).
+- **Live blockers (không che giấu):** SWING-017 ATR parity **UNVERIFIED**; Q-097 (lịch sử chưa đồng bộ khi terminal khởi động – runtime Context 08; Swing chỉ chặn ở `LIVE`); Q-074 (`quote.max_age_seconds = null` → `FRESHNESS_UNKNOWN`); Q-096 (Python 3.11 không có – ENG-01 chưa VERIFIED); Q-095 / D-012 PROPOSED.
+- Signal (08): Q-004, Q-070, Q-071, Q-074, Q-075. Telegram (09): Q-072, Q-073, Q-077. Backtest (10): Q-080. Paper run (11): Q-005, Q-081. Quản trị: Q-001, Q-003, Q-006, Q-007.
+- Decision PROPOSED: D-007…D-012, **D-013**. Decision mới đã duyệt: DEC-LEV-001.
+- **Đã ghi nhận (2026-11-17, chỉ tài liệu):** [DEC-LEV-001](decisions/DEC-LEV-001.md) – đòn bẩy lý thuyết Binance Futures XAUUSDT, rule LEV-001…004 + TG-10 (LOCKED). Context 07 viết hàm, 08 gắn vào Signal, 09 hiển thị Telegram. Câu hỏi mở: **Q-099** (giá Entry trong vùng dùng cho công thức, phía giá, chênh MT5/Binance), **Q-100** (làm tròn/giới hạn sàn khi hiển thị leverage, định dạng R:R). Chưa có code; Context 04 **không** làm gì với leverage.
 
 ### Module bị chặn
 
 | Module | Trạng thái |
 |---|---|
-| Market Data (02) | IMPLEMENTED (#03); chờ #04 + xác nhận Q-095; terminal thật UNVERIFIED |
-| Swing (03), Dow (04), Trendline (05), Entry (06), Risk (07) | Rule đủ để code và test offline; live alert cần parity ATR |
-| Signal (08), Telegram (09), Backtest (10) | BLOCKED bởi các câu hỏi liệt kê ở trên |
+| Market Data (02) | IMPLEMENTED + VALIDATED (MT5 thật); chấp nhận làm nền offline; live chưa |
+| Swing (03) | IMPLEMENTED (#05) + REVIEWED/TESTED (#06); chờ nghiệm thu + Q-098; live cần parity ATR |
+| Dow (04), Trendline (05), Entry (06), Risk (07) | Rule đủ để code và test offline; Dow sẵn sàng sau nghiệm thu 03; Risk (07) thêm hàm leverage LEV-002 |
+| Signal (08), Telegram (09), Backtest (10) | BLOCKED bởi các câu hỏi ở trên |
 
-### Test chưa thể thực hiện
+## Chỉ dẫn cho Context 04 – Prompt #07 (Dow Structure Engine) – sau khi chủ dự án nghiệm thu Context 03
 
-- 6 test `mt5_live` (cần terminal MT5 thật): `tests/integration/test_mt5_live.py`, `tests/integration/test_market_data_live.py`.
-- Parity ATR với MT5 (SWING-017): chưa có dữ liệu `iATR` xuất bằng script MQL5 chỉ đọc.
-- Thu thập H4 trực tiếp, quote live, `symbol_info` thật, `scripts/10_market_data.py` với terminal: UNVERIFIED.
-- Python 3.11 (Q-096).
+1. Đọc theo [AGENTS.md](../AGENTS.md) §1; rule DOW-01…06, DOW-11…22, SWING-009/012/013/019; [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md) §6; [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §3–4, §10; [swing_engine.md](swing_engine.md) §4–6. Hỏi/ghi Q-098 nếu chưa trả lời (không chặn code offline).
+2. **Chỉ Dow**, đặt ở `src/gold_forecast/strategy/dow/` (ENG-10); không sửa thuật toán Swing, không gộp logic Dow vào `strategy/swing/`. Không Trendline/Entry/Risk/Signal/Telegram; **không** làm leverage (DEC-LEV-001 thuộc Context 07–09).
+3. Đầu vào thực tế đã xác minh (không đọc MT5, không tính lại swing):
+   - `SwingRunResult` từ `SwingEngine(manifest=…, settings=load_swing_settings(), spec=…, gap_policy=GapPolicy.from_market_data_settings(md), mode=InputMode.HISTORICAL | LIVE, snapshot=…)`.update(series)` – một lần chạy cho mỗi (symbol, timeframe); H1 và H4 độc lập.
+   - Chỉ dùng khi `result.status` ∈ {`READY`, `WARMING_UP`} (warm-up: tính cấu trúc nhưng không tín hiệu – SWING-022); `BLOCKED` → Dow `UNDETERMINED`, không tín hiệu; `PAUSED` → không tín hiệu.
+   - Pivot: `result.structural.confirmed(as_of=T)` (đã sắp theo `confirmed_time`; mỗi `SwingPivot` có `kind`, `price` thật, `pivot_time`, `confirmed_time`, `pivot_bar_index`/`confirmation_bar_index` từ mốc, `atr_at_pivot`, `swing_id`, `sequence`, `in_warmup`, `crosses_long_unclassified_gap`). Xử lý sự kiện theo `confirmed_time` (DOW-21), không theo `pivot_time`. MINOR (`result.minor`) **không** được đổi trạng thái Dow (SWING-013). Không dùng `pending()` (ứng viên PENDING) cho bất kỳ quyết định nào.
+   - HH/HL/LH/LL/EH/EL (DOW-11): `compare_pivots(older, newer, result.tick_size, settings)` → `ABOVE/BELOW/EQUAL` (epsilon theo ATR pivot mới hơn, đã chuẩn hóa tick); `EQUAL` → EH/EL, không bao giờ HH/LL.
+   - Phá mốc (DOW-14/15/17): Close **strict** của nến đã đóng so với giá pivot Protected, so ở độ chính xác giá chuẩn hóa, không thêm đệm ATR. Close lấy từ `CandleSeries`, chỉ nến có `close_time <= T`.
+   - Một pivot STRUCTURAL không nhất thiết là pivot MINOR (test `test_swing_003_structural_pivot_that_minor_never_has`).
+4. Trạng thái/restart Dow: theo cùng mốc manifest (DOW-20); tái lập batch = replay; nếu cần checkpoint Dow, gắn với `SwingSnapshot` (không reseed).
+5. Test bắt buộc: FSM DOW-21 trên pivot viết tay (có thể dựng `SwingPivot` trực tiếp như `tests/test_swing_equality_config.py::pivot`) và trên kết quả Swing thật từ fixture; râu xuyên mốc không phá; Close bằng mốc không phá; phá → TRANSITION; MINOR không đổi trạng thái; batch = replay; ENG-31.
+6. Kết thúc: `pytest`, `ruff check .`, `ruff format --check .`, Dow `-W error`; cập nhật TEST_REPORT, RULE_TRACEABILITY, ROADMAP, file này. Live alert vẫn tắt (SWING-017).
 
-## Chỉ dẫn cho Context 02 – Prompt #04 (kiểm thử, sửa lỗi, bàn giao)
-
-1. Đọc theo [AGENTS.md](../AGENTS.md) mục 1, rồi [market_data.md](market_data.md), D-012 trong [DECISIONS.md](DECISIONS.md), mục 4.1 của [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md), mục Prompt #03 của [TEST_REPORT.md](TEST_REPORT.md).
-2. Hỏi chủ dự án: Q-095 (diễn giải D-012), Q-096 (Python 3.11), Q-007 (đóng?), `quote.max_age_seconds` (thuộc Q-074 – không tự chọn số).
-3. Nếu có terminal MT5: `python scripts/10_market_data.py` (không ghi file), `pytest --run-mt5 tests/integration`, rồi `python scripts/10_market_data.py --sync` để có `data/raw/xauusd_h4.*`; ghi kết quả thật vào TEST_REPORT (hiện UNVERIFIED). Không có terminal → giữ UNVERIFIED.
-4. Rà lại code `market_data/` (review), bổ sung test biên nếu thiếu: tuần lệch DST Mỹ/EU, nến thứ Sáu đóng sớm, đổi lịch nghỉ broker tháng 4/2026 trên dữ liệu thật, khôi phục sau mất kết nối giữa chừng `sync_history`.
-5. Tùy chọn nếu chủ dự án yêu cầu: script MQL5 chỉ đọc xuất `iATR` dưới `tools/mql5/` (ENG-54, Q-091) để chuẩn bị parity SWING-017 – test tĩnh đã sẵn sàng quét thư mục này.
-6. **Không** làm: Swing/Dow/Trendline/Entry/Risk/Signal/Telegram; không chọn ngưỡng UNRESOLVED; không gọi hàm lệnh MT5; không coi giờ server là UTC.
-7. Kết thúc: `pytest`, `ruff check .`, `ruff format --check .`; cập nhật TEST_REPORT, ROADMAP (Context 02 DONE chỉ khi đã xác minh + chủ dự án nghiệm thu), RULE_TRACEABILITY, file này.
-
-**Interface cho Context 03 (Swing)**: nhận `CandleSeries` (nến đã đóng, UTC, đã kiểm tra) từ `MarketDataService.get_latest_closed_candles` / `get_historical_candles` hoặc `ReplayMarketDataSource`; ATR bằng `market_data.atr.calculate_atr` (SMA-14, NaN trong warm-up, `is_usable_atr` cho SWING-020); `tick_size` từ `get_symbol_info().trade_tick_size` (SWING-009/019); mốc khởi tạo qua `market_data.manifest` (`save_manifest` không ghi đè – DOW-20).
+**Interface Market Data cho các context sau**: [market_data.md](market_data.md) mục 8.
 
 ## Nhật ký
+
+### 2026-11-17 – Ghi nhận DEC-LEV-001 – Binance Futures leverage (chỉ tài liệu)
+
+**Đã làm**
+- Lưu nguyên văn yêu cầu của chủ dự án thành [docs/decisions/DEC-LEV-001.md](decisions/DEC-LEV-001.md) (kèm ghi chú đối chiếu: ý nghĩa công thức, signal-only, xung đột mẫu tin).
+- STRATEGY_RULES: mục 7.2 LEV-001…LEV-004 và TG-10 (LOCKED), mẫu tin bổ sung (mẫu gốc giữ để lưu vết), lịch sử phiên bản. Không đổi rule LOCKED nào khác; TG-02/TG-03 giữ nguyên văn.
+- DECISIONS (DEC-LEV-001), OPEN_QUESTIONS (G.1: Q-099, Q-100; bảng J, J.1), DATA_CONTRACTS (§8.1 `FuturesLeverage`, trường `rr`/`leverage` của `TradeSignal`, mẫu §9.1, ma trận §10), TECHNICAL_SPEC (§1, §9.1 hàm leverage + ví dụ tính tay, §10, §11, §13 config `futures_leverage`, §15), ROADMAP (Context 07/08/09), RULE_TRACEABILITY (1.14, 4.5), AGENTS.md (danh sách bản ghi quyết định), CLAUDE.md, file này.
+- **Không** sửa code, config, test; Swing Engine (Context 03) không bị ảnh hưởng.
+
+**Xung đột đã ghi**: mẫu tin Telegram LOCKED 6 trường ("không có trường nào khác") ↔ yêu cầu hiển thị thêm Leverage và R:R → xử lý theo quyết định mới hơn của chủ dự án (TG-10).
+
+**Lưu ý cho Context 07–09**: với SL hẹp, leverage lý thuyết rất lớn (ví dụ entry 3002, SL 2996 → ≈ 500x), có thể vượt mức tối đa sàn cho phép → Q-100. Giá Entry trong vùng → Q-099.
+
+
+### 2026-11-17 – Context 03, Prompt #06 – Review, kiểm thử & nghiệm thu Swing Engine
+
+**Đã làm**
+- Đầu phiên: hoàn tất phần tài liệu còn dở của Prompt #05 (TEST_REPORT, nhật ký #05), chạy lại `pytest` (782 passed, 6 skipped).
+- Review toàn bộ `strategy/swing/` đối chiếu SWING-001…023, DEC-SWING-001/002, DEC-AGENT-001. Xác nhận: hai máy trạng thái độc lập (k 1.5/3.0 kiểm tra từ config LOCKED), High/Low thật + xác nhận bằng Close, ATR SMA-14 từ Market Data, không xác nhận trên nến cập nhật cực trị, ứng viên đối diện từ nến sau, PENDING tách khỏi CONFIRMED, pivot bất biến, không phụ thuộc MT5/Telegram/tầng sau.
+- **Sửa 3 lỗi** (test hồi quy fail → pass): R1 `mode` mặc định `HISTORICAL` → bắt buộc (fail closed, Q-097); R2 sai số float ở biên equal (`100.2 − 100.0 > 0.2`) → so ở độ chính xác tick chuẩn hóa; R3 manifest gắn `symbol_spec` (tick size) → `manifest_symbol_spec_mismatch`.
+- Test mới `tests/test_swing_review.py` (19) + tăng cường bất biến SWING-007 và cấm `binance`/`ccxt` trong Swing. Kiểm chứng lại 3 000 nến thật H1/H4: replay = batch, 0 repaint, 0 look-ahead.
+- Tài liệu: TEST_REPORT, RULE_TRACEABILITY (1.2b, 4.4), ROADMAP (03 READY FOR OWNER ACCEPTANCE), DECISIONS (D-013 #12–14), OPEN_QUESTIONS (Q-098 g, h), TECHNICAL_SPEC §5.3, swing_engine.md, CLAUDE.md, file này (trạng thái, chỉ dẫn Context 04).
+
+**Khác biệt so với mô tả prompt** (rule LOCKED thắng): Prompt #06 yêu cầu "đoạn H4 thiếu nến kể cả WARNING không được đưa vào quyết định ATR/swing". SWING-023 (LOCKED) lại chấp nhận gap `unclassified` trong lịch sử **đã qua kiểm tra chất lượng**. Cách xử lý: `LIVE` → `BLOCKED` (fail closed), `HISTORICAL` → chấp nhận + ghi `gaps` + cờ trên pivot; `mode` nay bắt buộc nên không thể vô tình dùng đường lịch sử cho dữ liệu live.
+
+**Test**: `pytest` 801 passed, 6 skipped; Swing `-W error` 103 passed; ruff PASS.
+
+**Vấn đề tồn tại**: SWING-017 ATR parity UNVERIFIED; Q-097 tại nguồn; Q-098; Q-095, Q-096, Q-074 không đổi.
+
+
+### 2026-11-17 – Context 03, Prompt #05 – Swing Engine V1.1 (triển khai)
+
+**Đã làm**
+- Đọc tài liệu theo AGENTS.md §1 (STRATEGY_RULES SWG/SWING-001…023, DEC-SWING-001/002, DEC-AGENT-001, DECISIONS, OPEN_QUESTIONS, TECHNICAL_SPEC §5/§13, DATA_CONTRACTS §1–2, market_data.md §8) và code `market_data/`. Chủ dự án cho phép bắt đầu Context 03 trên dữ liệu offline/replay; Context 02 chưa đủ điều kiện live.
+- Package `src/gold_forecast/strategy/swing/` (vị trí theo DEC-AGENT-001 Q-008): `zigzag.py` (state machine thuần một cấp: BOOTSTRAP run_high/run_low → SEEK_HIGH/SEEK_LOW, xác nhận bằng Close, không xác nhận trên nến cập nhật cực trị, ứng viên đối diện từ nến sau, tạm dừng khi ATR không dùng được), `engine.py` (`SwingEngine.update`, `detect_swings`, `provision_swing_manifest`, `GapPolicy`, chế độ `HISTORICAL`/`LIVE`), `models.py` (`SwingPivot` vs `SwingCandidate`), `settings.py` (kiểm tra giá trị LOCKED), `snapshot.py` (checkpoint JSON + hash chain), `equality.py` (SWING-009/019).
+- `configs/strategy.yaml` (mục `swing`), `config.load_strategy_config`; `docs/swing_engine.md`; D-013 (PROPOSED), Q-098.
+- Test: 6 file `tests/test_swing_*.py` + `tests/swing_fixtures.py` (84 test), `test_project_structure.py` (+9).
+- Tài liệu: RULE_TRACEABILITY (1.2b, 4.3), TEST_REPORT, ROADMAP (Context 03 IN PROGRESS), DECISIONS (D-013), OPEN_QUESTIONS (B.2 Q-098, J, J.1), TECHNICAL_SPEC §5.3, DATA_CONTRACTS §2, CLAUDE.md, file này.
+
+**Quyết định áp dụng**: SWG-01…04, SWING-001…023, DOW-20 (phía Swing). Không rule LOCKED nào bị sửa; giá trị LOCKED được kiểm tra khi load config. Thiết kế mới: D-013 (PROPOSED).
+
+**Test**: `pytest` 782 passed, 6 skipped; Swing `-W error` 84 passed; ruff PASS. Replay = batch trên 3 000 nến thật H1/H4 (script tạm). Chi tiết: TEST_REPORT.
+
+**Vấn đề tồn tại**: ATR PARITY UNVERIFIED (SWING-017); Q-097 tại nguồn (runtime 08); Q-098 chờ xác nhận; Q-095, Q-096 không đổi. Prompt #05 bị ngắt giữa chừng do giới hạn phiên; phần tài liệu cuối (TEST_REPORT, file này) được hoàn tất ở đầu phiên Prompt #06.
+
+
+### 2026-11-17 – Context 02, Prompt #04 – Market Data Validation, Hardening & Handoff
+
+**Đã làm**
+- Review toàn bộ `market_data/` theo rule LOCKED (read-only, nến đóng, H4 trực tiếp, `BrokerClock`, không look-ahead, không ffill, retry có giới hạn, fail closed). Không viết lại module đúng.
+- Sửa / làm chắc: (1) `service.sync_history` – lỗi mất kết nối giữa chừng nay được thử lại trong `connection.max_attempts` với kết nối lại (trước đó là đường lấy dữ liệu duy nhất không có retry); lỗi dữ liệu không thử lại; không ghi gì khi chưa xong. (2) `models.CandleSeries` – kiểm tra hợp đồng khi tạo (UTC, tăng dần, không trùng, `quality` dùng được và đúng symbol/timeframe). (3) `manifest.new_manifest` – `warmup_bars` mặc định `DEFAULT_WARMUP_BARS = 250` (SWING-015, DATA_CONTRACTS §1.3). (4) `market_data/__init__` export `is_usable_atr`, API manifest, `SymbolSpecificationMismatchError`. (5) Comment `configs/base.yaml`: lịch nghỉ mới của broker có hiệu lực từ 2026-03-30 (dữ liệu thật), không phải "April".
+- MT5 thật (MetaQuotes-Demo): `scripts/10_market_data.py` (2 lần), `pytest --run-mt5 tests/integration` 6/6, `--sync` H1 + H4. Phân tích chỉ đọc trên `data/raw`: H4 broker = H1 gom theo khối 4h giờ server (10 637/10 637, 0 sai khác); tuần DST lệch; Good Friday; các thứ Sáu đóng sớm thật.
+- Test mới: `test_market_data_boundaries.py` (14: DST Mỹ/EU, thứ Sáu đóng sớm, ngày lễ, đồng bộ H1/H4, ATR H1/H4 độc lập – lịch dựng tay theo dữ liệu thật), `test_market_data_sync.py` (8: mất kết nối giữa `sync_history`), + 2 test hợp đồng (CandleSeries, warm-up 250).
+- Tài liệu: TEST_REPORT, RULE_TRACEABILITY (4.2 + dòng ENG-20…25, ENG-30…32, SWING-009, SWING-023, DOW-20), OPEN_QUESTIONS (Q-097; ghi chú Q-095, Q-096), ROADMAP, market_data.md (mục 8 interface Context 03), CLAUDE.md, file này. DECISIONS không đổi (không có quyết định mới được phê duyệt; D-012 vẫn PROPOSED).
+
+**Quyết định áp dụng**: không quyết định mới. Giữ `quote.max_age_seconds = null` (Q-074) → quote `FRESHNESS_UNKNOWN`, không bao giờ `VALID`. ATR PARITY UNVERIFIED → live alert tắt. Không tạo script MQL5 (chủ dự án chưa yêu cầu).
+
+**Vấn đề tồn tại**: Q-097 (lịch sử chưa đồng bộ lúc terminal khởi động – quan sát thật, chưa có test tái hiện); parity ATR (SWING-017); Python 3.11 (Q-096); ngày lễ broker → `STALE` khi live; không có timeout theo lệnh đọc MT5. Terminal MT5 do lần chạy đầu khởi động vẫn đang mở.
+
 
 ### 2026-11-17 – Context 02, Prompt #03 – Market Data Engine
 
@@ -208,6 +267,33 @@ VERIFIED sau Prompt #03 ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md) mục 4.1)
 ## Lưu trữ – chỉ dẫn cũ (đã thực hiện)
 
 Khôi phục ở Prompt #02 khi viết lại mục "Trạng thái hiện tại", vì file chưa có trong Git. Nội dung dưới đây đã được thực hiện hoặc thay thế; không dùng để định hướng nữa.
+
+### Chỉ dẫn cho Context 03 – Prompt #05 (viết ở Prompt #04; đã thực hiện ở Prompt #05, 2026-11-17)
+
+1. Trước khi code: chủ dự án nghiệm thu Context 02 và trả lời (hoặc chấp nhận mặc định) Q-095, Q-096; Q-097 có thể để tới Context 08 (không ảnh hưởng replay offline). Nếu chưa nghiệm thu → dừng, không mở Context 03.
+2. Đọc theo [AGENTS.md](../AGENTS.md) mục 1; rule: SWING-001…023 (LOCKED), DOW-20; [TECHNICAL_SPEC.md](TECHNICAL_SPEC.md) phần Swing; [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §1–2; [market_data.md](market_data.md) mục 8.
+3. Đầu vào duy nhất từ Market Data (không đọc MT5 trực tiếp – ENG-12, ENG-55):
+   - `CandleSeries` (đã đóng, UTC, tăng dần, không trùng, đã kiểm tra; tự kiểm tra khi tạo) từ `MarketDataService` hoặc `ReplayMarketDataSource` (+ `set_now`); H1 và H4 là hai pipeline độc lập.
+   - ATR: `calculate_atr(series, 14)` (SMA của 14 TR, NaN trong warm-up, nến đầu không có TR) và `is_usable_atr` (NaN/≤ 0 → tạm dừng, SWING-020). Không tính lại ATR kiểu khác, không dùng `features/indicators.atr` (Wilder).
+   - `tick_size`: `get_symbol_info().trade_tick_size` (MT5 thật 0.01) cho epsilon SWING-009/019; replay cần spec lưu trong `data/raw/<symbol>_<tf>.symbol.json`.
+   - Mốc: `new_manifest` (warm-up mặc định 250 – SWING-015/022), `save_manifest` không ghi đè (DOW-20), `load_manifest` = None → UNDETERMINED; `live_alerts_allowed` False khi parity UNVERIFIED.
+   - Dữ liệu thật cho test offline: `data/raw/xauusd_{h1,h4}.parquet` (đọc bằng `storage.load_candles`; dữ liệu sinh ra, gitignored – test không được phụ thuộc vào file này).
+4. Giới hạn đã xác minh để Swing tuân theo: gap `unclassified` (ngày lễ) giữ nguyên, không nến giả, TR qua gap dùng close nến thực trước (SWING-023); nến thứ Sáu đóng sớm chỉ đóng ở giờ danh nghĩa; H4 đóng ở ranh giới giờ server.
+5. **Không** làm: Dow/Trendline/Entry/Risk/Signal/Telegram; không bật live alert (ATR PARITY UNVERIFIED); không sửa rule LOCKED; không gọi hàm lệnh MT5.
+
+**Interface cho Context 03 (Swing)**: xem bảng [market_data.md](market_data.md) mục 8 (mọi thứ export từ `gold_forecast.market_data`).
+
+### Chỉ dẫn cho Context 02 – Prompt #04 (viết ở Prompt #03; đã thực hiện ở Prompt #04, 2026-11-17)
+
+1. Đọc theo [AGENTS.md](../AGENTS.md) mục 1, rồi [market_data.md](market_data.md), D-012 trong [DECISIONS.md](DECISIONS.md), mục 4.1 của [RULE_TRACEABILITY.md](RULE_TRACEABILITY.md), mục Prompt #03 của [TEST_REPORT.md](TEST_REPORT.md).
+2. Hỏi chủ dự án: Q-095 (diễn giải D-012), Q-096 (Python 3.11), Q-007 (đóng?), `quote.max_age_seconds` (thuộc Q-074 – không tự chọn số).
+3. Nếu có terminal MT5: `python scripts/10_market_data.py` (không ghi file), `pytest --run-mt5 tests/integration`, rồi `python scripts/10_market_data.py --sync` để có `data/raw/xauusd_h4.*`; ghi kết quả thật vào TEST_REPORT (hiện UNVERIFIED). Không có terminal → giữ UNVERIFIED.
+4. Rà lại code `market_data/` (review), bổ sung test biên nếu thiếu: tuần lệch DST Mỹ/EU, nến thứ Sáu đóng sớm, đổi lịch nghỉ broker tháng 4/2026 trên dữ liệu thật, khôi phục sau mất kết nối giữa chừng `sync_history`.
+5. Tùy chọn nếu chủ dự án yêu cầu: script MQL5 chỉ đọc xuất `iATR` dưới `tools/mql5/` (ENG-54, Q-091) để chuẩn bị parity SWING-017 – test tĩnh đã sẵn sàng quét thư mục này.
+6. **Không** làm: Swing/Dow/Trendline/Entry/Risk/Signal/Telegram; không chọn ngưỡng UNRESOLVED; không gọi hàm lệnh MT5; không coi giờ server là UTC.
+7. Kết thúc: `pytest`, `ruff check .`, `ruff format --check .`; cập nhật TEST_REPORT, ROADMAP (Context 02 DONE chỉ khi đã xác minh + chủ dự án nghiệm thu), RULE_TRACEABILITY, file này.
+
+**Interface cho Context 03 (Swing)**: nhận `CandleSeries` (nến đã đóng, UTC, đã kiểm tra) từ `MarketDataService.get_latest_closed_candles` / `get_historical_candles` hoặc `ReplayMarketDataSource`; ATR bằng `market_data.atr.calculate_atr` (SMA-14, NaN trong warm-up, `is_usable_atr` cho SWING-020); `tick_size` từ `get_symbol_info().trade_tick_size` (SWING-009/019); mốc khởi tạo qua `market_data.manifest` (`save_manifest` không ghi đè – DOW-20).
 
 ### Chỉ dẫn cho Context 02 – Market Data Engine (viết ở Prompt #02; đã thực hiện ở Prompt #03, 2026-11-17)
 

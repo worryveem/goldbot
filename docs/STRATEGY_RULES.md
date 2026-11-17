@@ -4,7 +4,7 @@
 > Code, test, tài liệu khác và Agent phải tuân theo file này. Nếu có mâu thuẫn, file này thắng;
 > ghi xung đột vào [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) thay vì tự chọn.
 
-- Phiên bản bộ luật: **V1** (khởi tạo ngày 2026-11-17, Prompt #00, quyết định [D-001](DECISIONS.md)); **Swing V1.0** bổ sung cùng ngày ([DEC-SWING-001](decisions/DEC-SWING-001.md), mục 2.1); **V1.1** (Dow, Trendline, Entry, Risk) cùng ngày ([DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md), mục 3.1, 4.1, 5.1, 7.1).
+- Phiên bản bộ luật: **V1** (khởi tạo ngày 2026-11-17, Prompt #00, quyết định [D-001](DECISIONS.md)); **LEV** (đòn bẩy Binance Futures hiển thị, mục 7.2, TG-10 – [DEC-LEV-001](decisions/DEC-LEV-001.md)); **Swing V1.0** bổ sung cùng ngày ([DEC-SWING-001](decisions/DEC-SWING-001.md), mục 2.1); **V1.1** (Dow, Trendline, Entry, Risk) cùng ngày ([DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md), mục 3.1, 4.1, 5.1, 7.1).
 - Chủ sở hữu: chủ dự án. Chỉ chủ dự án mới chuyển một quy tắc sang `LOCKED`.
 
 ## 0. Trạng thái và cách đọc
@@ -261,6 +261,21 @@ Nguồn: [DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md) (`DEC-PACK-
 
 **Giá trị mặc định V1.1:** các tham số số trong ENTRY-003, ENTRY-005, RISK-001, RISK-006…RISK-009, RISK-012 (0.10/0.25 ATR, 4 ATR, 0.15 ATR, 300 nến, 12 nến, 1 tick, 2R/2.5R/4R) là **giá trị mặc định V1.1** được khóa trong luật và phải đọc từ config có ghi xuất xứ (ENG-14). Chúng **chưa được chứng minh tối ưu**, không được tối ưu theo backtest (TP-06), và không được dùng để tuyên bố lợi nhuận (GEN-05).
 
+### 7.2. Binance Futures leverage – hiển thị (LEV) — LOCKED
+
+Nguồn: [DEC-LEV-001](decisions/DEC-LEV-001.md), yêu cầu trực tiếp của chủ dự án ngày 2026-11-17 (sau Context 03 – Prompt #06). Chỉ tính và hiển thị; **không** giao dịch (ARCH-001…008 giữ nguyên). Không thay đổi RISK-001…013 hay bất kỳ rule LOCKED nào khác.
+
+| ID | Trạng thái | Quy tắc | Câu hỏi |
+|---|---|---|---|
+| LEV-001 | LOCKED | Tính và hiển thị **đòn bẩy lý thuyết** cho hợp đồng **Binance Futures XAUUSDT** kèm mỗi tín hiệu. Không tự động giao dịch trên Binance hoặc MT5, không kết nối/gửi lệnh tới Binance. | – |
+| LEV-002 | LOCKED | `leverage = target_loss_usdt / (margin_usdt × abs(entry − SL) / entry)`. Mặc định `margin_usdt = 5` USDT, `target_loss_usdt = 5` USDT (đọc từ config có ghi xuất xứ – ENG-14). | Q-100 (làm tròn/giới hạn hiển thị) |
+| LEV-003 | LOCKED | Entry và SL lấy từ tín hiệu chiến lược đã có (không tính lại swing/SL). Hỗ trợ LONG (BUY) và SHORT (SELL) bằng cùng công thức. | Q-099 (giá nào trong vùng Entry, phía Ask/Bid) |
+| LEV-004 | LOCKED | Leverage chỉ là kết quả lý thuyết, chưa bao gồm phí, funding và trượt giá; không bảo đảm mức lỗ thực tế đúng mục tiêu. Không yêu cầu tính liquidation hoặc xây dựng Risk Management Futures phức tạp. | – |
+
+Phân chia triển khai (DEC-LEV-001): Context 07 viết hàm tính leverage; Context 08 tích hợp vào Signal Engine; Context 09 hiển thị trên Telegram (TG-10).
+
+Ghi chú đối chiếu (không thêm điều kiện): với mặc định margin = target_loss, công thức rút gọn thành `entry / |entry − SL|`. Leverage **không** là điều kiện lọc tín hiệu: không rule nào cho phép loại tín hiệu theo leverage. Tên hợp đồng `XAUUSDT` nằm trong config, không hardcode (GEN-02).
+
 ## 8. Telegram Signal Bot (TG)
 
 | ID | Trạng thái | Quy tắc |
@@ -274,8 +289,9 @@ Nguồn: [DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md) (`DEC-PACK-
 | TG-07 | UNRESOLVED (thu hẹp 2026-11-17) | Cập nhật sau khi đã phát tín hiệu; định dạng số / làm tròn giá; nhãn xu hướng cho SELL. → Q-070, Q-072. *Đã chốt theo DEC-PACK: không gửi tin hủy/trạng thái trong V1.1 (ENTRY-005, TG-09); nhãn `UPTREND/DOWNTREND`; SL/TP/giới hạn giá làm tròn thận trọng theo `trade_tick_size` (RISK-010). Còn mở: định dạng hiển thị số trong tin.* |
 | TG-08 | LOCKED | H1 alone emits a candidate alert; H4 is a direction filter. This avoids H1/H4 duplicate Telegram alerts. *(DEC-PACK §4)* |
 | TG-09 | LOCKED | One alert per stable setup identity; internal state/storage may include status, source, and timeframe even though message does not. *(DEC-PACK §4)* |
+| TG-10 | LOCKED | Thông báo hiển thị thêm **leverage** (LEV-001…004) và **R:R** cùng Entry, SL, TP. TG-02 (các trường bắt buộc) và TG-03 (cấm lý do, trạng thái chờ, timeframe) giữ nguyên. Định dạng số / làm tròn: Q-072, Q-100. *([DEC-LEV-001](decisions/DEC-LEV-001.md))* |
 
-Mẫu thông báo (LOCKED về nội dung trường; định dạng số chưa chốt):
+Mẫu thông báo (LOCKED về nội dung trường; định dạng số chưa chốt). *Từ DEC-LEV-001 (TG-10): thêm hai dòng Leverage và R:R – xem mẫu bổ sung dưới mẫu gốc; mẫu gốc giữ để lưu vết.*
 
 ```text
 XAUUSD — BUY
@@ -283,6 +299,18 @@ Xu hướng: UPTREND
 Entry: 3000 - 3002
 SL: 2996
 TP: 3014
+```
+
+Mẫu bổ sung theo TG-10 (nhãn, thứ tự dòng và định dạng số là minh họa – chưa chốt, Q-072/Q-100; giá trị trong ví dụ chưa tính chi phí):
+
+```text
+XAUUSD — BUY
+Xu hướng: UPTREND
+Entry: 3000 - 3002
+SL: 2996
+TP: 3014
+R:R: {rr}
+Leverage (Binance XAUUSDT): {leverage}x
 ```
 
 ## 9. Quy trình thay đổi quy tắc
@@ -305,3 +333,4 @@ TP: 3014
 | 2026-11-17 | **V1.1** | Thêm 3.1 (DOW-11…22), 4.1 (TREND-001…006), 5.1 (ENTRY-001…008), 7.1 (RISK-001…010), TG-08, TG-09 – LOCKED (approved by delegation). SUPERSEDED: GEN-06, DOW-07…10, TL-07, ENT-07, ENT-09, SL-01…03, SL-05, TP-05; TG-07 thu hẹp. Rule LOCKED cũ giữ nguyên văn. | DEC-PACK-DOW-TREND-RISK-2026-11-17 |
 | 2026-11-17 | V1.1 + Swing bổ sung | Thêm mục 2.2 (SWING-015…SWING-020 LOCKED), giải quyết SWING-OPEN-01…05. Không đổi rule khác. | DEC-SWING-002 |
 | 2026-11-17 | V1.1 + delegation | Thêm SWING-021…023 (2.3), TREND-007, RISK-011…013 – LOCKED by delegation; ghi chú giá trị mặc định V1.1. | DEC-AGENT-001 |
+| 2026-11-17 | V1.1 + LEV | Thêm 7.2 (LEV-001…004) và TG-10 – LOCKED (yêu cầu chủ dự án): đòn bẩy lý thuyết Binance Futures XAUUSDT, hiển thị cùng R:R trong tin. Không đổi rule LOCKED khác; TG-02/TG-03 giữ nguyên văn. | DEC-LEV-001 |

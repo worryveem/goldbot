@@ -1,0 +1,23 @@
+# Strategy configuration of the signal bot (TECHNICAL_SPEC §13). Only the sections of the
+# engines implemented so far are present; later contexts add dow / trendline / entry /
+# risk / signal. Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
+# checked on load: a different value is refused, it is never "tuned" (ENG-14, TP-06).
+# The analysis anchor (analysis_start_utc) is NOT a config value: it is chosen once at
+# provisioning and stored in the analysis manifest (DOW-20, SWING-015).
+rule_version: V1.1
+
+swing:
+  algorithm: zigzag_atr                      # SWING-001 (no N-bar fractal)
+  atr:
+    period: 14                               # SWING-016 (LOCKED)
+    method: sma_true_range                   # SWING-016: SMA of 14 TR, no Wilder RMA
+  levels:                                    # SWING-003 (LOCKED): two independent levels
+    minor: 1.5
+    structural: 3.0
+  warmup_bars: 250                           # SWING-015 default (configurable), SWING-022
+  equal_tolerance:                           # SWING-009 / SWING-019 (LOCKED)
+    tick_mult: 2                             # epsilon = max(2 * tick_size, 0.02 * ATR)
+    atr_mult: 0.02
+    atr_at: newer_pivot                      # ATR frozen at the newer pivot
+  bootstrap: run_high_run_low                # SWING-021
+  warmup_position: after_anchor_no_signals   # SWING-022

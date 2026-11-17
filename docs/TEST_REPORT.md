@@ -5,6 +5,128 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-17 – Context 03, Prompt #06 – Review, kiểm thử & nghiệm thu Swing Engine
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Kết quả dưới đây là lần chạy thật trong Prompt #06; con số 689/6 của Prompt #04 chỉ là baseline lịch sử.
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Đầu phiên (sau Prompt #05) | `pytest` | **PASS** – 782 passed, 6 skipped, 118 warnings |
+| Sau Prompt #06 | `pytest` | **PASS** – **801 passed, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (đều từ test cũ ngoài Swing), 89 s |
+| Swing, warning = lỗi | `pytest tests/test_swing_*.py -W error` | **PASS** – **103 passed**, 0 warning |
+| Lint / format | `ruff check .` / `ruff format --check .` | **PASS** / **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | **Không chạy** trong Prompt #06 (không cần cho Swing; kết quả 6/6 của Prompt #04 là lịch sử) |
+
+So với baseline lịch sử 689/6: +112 test (93 ở Prompt #05, 19 ở Prompt #06: `tests/test_swing_review.py`). Không test nào bị xóa/skip thêm.
+
+**Lỗi tìm thấy khi review và đã sửa (test hồi quy fail trước khi sửa, pass sau khi sửa):**
+
+| # | Lỗi | Bằng chứng trước khi sửa | Sửa | Test |
+|---|---|---|---|---|
+| R1 | `SwingEngine` / `detect_swings` có `mode=HISTORICAL` mặc định → runtime quên khai báo sẽ chấp nhận gap live chưa xác minh (trái fail closed, Q-097) | đọc code | `mode` bắt buộc | `test_r1_mode_is_required_no_silent_historical_default` |
+| R2 | Biên equal (SWING-009/019) so sánh hiệu float thô: tick 0.1, `100.2 − 100.0 = 0.20000000000000284 > ε = 0.2` → `ABOVE` thay vì `EQUAL` | chạy thật: `100.2 ABOVE`, `99.8 BELOW` | so ở độ chính xác tick chuẩn hóa (`normalized_difference`) | `test_r2_swing_009_equal_boundary_is_exact_on_the_tick_grid` (8 ca), `test_r2_off_grid_differences_are_not_snapped` |
+| R3 | Manifest không gắn spec symbol → đổi `trade_tick_size` sau khởi tạo không bị phát hiện khi chạy không snapshot | đọc code | `algorithm_versions["symbol_spec"]`, lý do `manifest_symbol_spec_mismatch` | `test_r3_changed_tick_size_after_provisioning_blocks_without_snapshot`, cập nhật `test_resume_refuses_data_shorter_than_snapshot_and_other_identity` |
+
+**Test biên bổ sung (Prompt #06 §3):** ngưỡng Close đúng biên với ATR thật (105.0 xác nhận / 104.99 không); pivot STRUCTURAL mà MINOR không có (chứng minh không lọc từ MINOR); chưa đủ nến → BOOTSTRAP, không pivot/ứng viên; Q-097: H4 thủng làm ATR khác thật và `LIVE` không xuất pivot, ứng viên hay snapshot; không thể tạo `SwingPivot` PENDING / xác nhận trên chính nến pivot / `confirmed_time < pivot_time`; index không UTC bị từ chối; API STRUCTURAL cho Context 04 sắp theo `confirmed_time`; kiểm tra SWING-007 không rỗng; cấm import `binance`/`ccxt` trong Swing.
+
+**Phủ yêu cầu §3:** (1) ngưỡng – Z/V; (2) bất biến pivot qua mọi tiền tố – R `test_swing_014_018_batch_equals_bar_by_bar_replay_without_repaint` (so nguyên đối tượng: loại, giá, `pivot_time`, `confirmed_time`, level, id); (3) batch = streaming = replay có restart, không nhân đôi sự kiện – R (snapshot gồm log sự kiện so bằng nhau); (4) độc lập/xen kẽ/khởi tạo thiếu – Z/V/R; (5) equal ±1 tick, tick ≠ 0.01 – C/V; (6) outside bar – Z; (7) ATR đóng băng với ATR biến thiên – Z/R/V; (8) chất lượng dữ liệu – Q/V/E; (9) giờ broker – Q; (10) consumer safety – E/V; (11) tĩnh – S + `test_trading_safety.py`.
+
+**Kiểm chứng lại trên dữ liệu thật `data/raw`** (script tạm, chỉ đọc, sau các sửa đổi): 3 000 nến cuối H4 và H1, replay theo khối (bước 7 / 13 nến) → snapshot **==** batch, **0** repaint, **0** look-ahead, JSON round-trip ==. H4: MINOR 310 / STRUCTURAL 91 pivot; H1: 317 / 99.
+
+**Chưa kiểm chứng / giới hạn:** ATR parity SWING-017 **UNVERIFIED**; Q-097 tại nguồn (runtime 08); Q-074 quote `FRESHNESS_UNKNOWN`; Python 3.11 (Q-096); MT5 live test không chạy lại trong prompt này.
+
+---
+
+## 2026-11-17 – Context 03, Prompt #05 – Swing Engine V1.1 (triển khai)
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096; **không** đánh dấu ENG-01 VERIFIED). Không dùng terminal MT5 (Swing chạy offline trên fixture và trên bản đọc `data/raw`). Các con số là kết quả chạy thật trong Prompt #05.
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Baseline trước khi sửa | `pytest` | **PASS** – 689 passed, 6 skipped, 118 warnings (khớp bàn giao Prompt #04) |
+| Toàn bộ sau Prompt #05 | `pytest` | **PASS** – **782 passed, 6 skipped** (`mt5_live`), 118 warnings (không đổi, từ test cũ), 100 s |
+| Swing, warning = lỗi | `pytest tests/test_swing_*.py -W error` | **PASS** – 84 passed, 0 warning |
+| Lint / format | `ruff check .` / `ruff format --check .` | **PASS** / **PASS** (202 files) |
+
+Thay đổi số test: +93 = 84 test Swing mới (`test_swing_zigzag.py` 15, `test_swing_engine.py` 17, `test_swing_replay.py` 11, `test_swing_data_quality.py` 13, `test_swing_equality_config.py` 24, `test_swing_safety.py` 4) + 9 tham số mới của `test_project_structure.py` (8 module `strategy.swing.*` import được với dependency cơ bản, `configs/strategy.yaml`). Không test cũ nào bị xóa/skip. Một lần chạy giữa chừng có 1 FAIL thật: `test_trading_safety.py` bắt chuỗi `order_send` trong `test_swing_safety.py` (test mới) → đã bỏ chuỗi đó khỏi test Swing (quét toàn repo đã bao phủ), chạy lại PASS.
+
+Fixture: `tests/swing_fixtures.py` – giờ nến theo lịch broker dựng tay (server Europe/Athens, H1 01..22, H4 00/04/…/20), giá viết tay (ca state machine, kỳ vọng tính tay) hoặc công thức đóng (hai sóng sin + drift, chỉ dùng cho bất biến). Lịch DST/thứ Sáu đóng sớm/Good Friday lấy từ lịch tay của `test_market_data_boundaries.py`.
+
+**Kiểm chứng trên dữ liệu thật `data/raw` (script tạm trong scratchpad, chỉ đọc, ngoài repo):**
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Batch toàn bộ lịch sử, mốc = nến đầu, warm-up 250 | H1 40 486 nến: `READY`, MINOR 4 159 / STRUCTURAL 1 322 pivot, 96 gap `unclassified` được chấp nhận + ghi report (SWING-023), 13.6 s (trước tối ưu). H4 10 637 nến: MINOR 1 057 / STRUCTURAL 344, 32 gap, ~2 s sau tối ưu |
+| Cùng dữ liệu ở chế độ `LIVE` không snapshot | `BLOCKED` (`unverified_unclassified_gap` – ngày lễ lịch sử chưa được xác minh bởi checkpoint) – đúng thiết kế fail closed |
+| Replay theo khối (H4 bước 7 nến, H1 bước 13 nến) trên 3 000 nến cuối | snapshot replay **==** batch, **0** pivot bị sửa, **0** pivot có `confirmed_time` sau thời điểm đánh giá, JSON round-trip == batch |
+
+**Chưa kiểm chứng / giới hạn**
+- **ATR parity (SWING-017): UNVERIFIED** – không có dữ liệu `iATR` từ terminal; `live_alerts_allowed` luôn `False`.
+- Q-097 tại nguồn (đọc lại khi terminal vừa khởi động) – thuộc runtime Context 08; Swing chỉ chặn ở chế độ `LIVE`.
+- Python 3.11 (Q-096). Không chạy `--run-mt5` trong Prompt #05 (không cần cho Swing).
+
+---
+
+## 2026-11-17 – Context 02, Prompt #04 – Market Data Validation, Hardening & Handoff
+
+Môi trường: Windows 11, `.venv` Python **3.13.7**, pandas/numpy của venv; gói `MetaTrader5` 5.0.6231; **terminal MT5 thật** `C:\Program Files\MetaTrader 5\terminal64.exe` (build 6320, server **MetaQuotes-Demo**, tài khoản demo đã đăng nhập sẵn, không có `.env`). Python 3.11: kiểm tra lại – `py -0p` vẫn liệt kê 3.11 nhưng `Python311\python.exe` không tồn tại → **không chạy được trên 3.11** (Q-096). Các con số dưới đây là kết quả chạy thật trong Prompt #04, không chép lại baseline.
+
+### Test suite
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Baseline trước khi sửa | `pytest` | **PASS** – 665 passed, 6 skipped, 118 warnings (khớp bàn giao Prompt #03) |
+| Toàn bộ test sau Prompt #04 | `pytest` | **PASS** – **689 passed, 6 skipped** (`mt5_live`), 118 warnings (không đổi, từ test cũ) |
+| Test Market Data + an toàn, warning = lỗi | `pytest tests/test_market_data_*.py tests/test_trading_safety.py tests/test_project_structure.py -W error` | **PASS** – 234 passed, 0 warning |
+| Lint | `ruff check .` | **PASS** – All checks passed |
+| Format | `ruff format --check .` | **PASS** – 186 files already formatted (184 + 2 file test mới) |
+| MT5 thật – integration | `pytest --run-mt5 tests/integration -v` | **PASS** – 6 passed (4 Market Data + 2 cũ), 0.25 s |
+
+Thay đổi số test: +24 = `test_market_data_boundaries.py` (14, mới), `test_market_data_sync.py` (8, mới), `test_market_data_timeframes.py::test_series_contract_for_context_03` (1), `test_market_data_config.py::test_manifest_default_warmup_is_250_real_bars` (1). Không test nào bị xóa/skip; 6 skipped vẫn là `mt5_live` (chạy riêng bằng `--run-mt5`, PASS ở trên).
+
+### MT5 thật (2026-11-17, ~10:06–10:08Z, thứ Ba, thị trường mở)
+
+| # | Lệnh | Kết quả |
+|---|---|---|
+| 1 | `python scripts/10_market_data.py --bars 300` (terminal **vừa được `initialize()` khởi động**, mất 23 s) | **Fail closed đúng** – H1 `STALE` (nến cuối 2026-11-13 06:00Z, 47 giờ mở thiếu) → bị từ chối; kiểm tra đồng hồ: "không xác minh được (chưa có tick mới)". H4 `WARNING` (1 `unclassified_gap` dài) vẫn được phục vụ, ATR(14) H4 = **35.75**. Không ghi file. → xem Q-097 |
+| 2 | Cùng lệnh, 18 s sau (terminal đã chạy) | **PASS** – đồng hồ broker xác minh: **UTC+2** (khớp `Europe/Athens`, tháng 11). H1: `OK`, 300 nến, nến đóng cuối 09:00Z (nến 10:00Z đang hình thành bị bỏ). H4: `OK`, 300 nến, nến đóng cuối **06:00Z** (= 08:00 giờ server, lưới 4h server), nến 10:00Z đang hình thành bị bỏ; ATR(14) H4 = **29.52**, H1 = 13.897. Quote: bid 3858.62 / ask 3858.75, `time` = 10:07:14.60Z (giờ server đã đổi sang UTC, lệch < 1 s so với đồng hồ máy), trạng thái **`FRESHNESS_UNKNOWN`** (đúng: `quote.max_age_seconds = null`, Q-074). `symbol_info` thật: digits 2, point 0.01, **trade_tick_size 0.01**, chart basis `bid`, contract 100, tick value 0.1, spread float |
+| 3 | `pytest --run-mt5 tests/integration` | **PASS** – 6/6 |
+| 4 | `python scripts/10_market_data.py --sync` (sau khi đã xác nhận server, đồng hồ, symbol; sao lưu `data/raw/xauusd_h1.*` trước vào thư mục tạm ngoài repo) | **PASS** – H1 `incremental`: tải 2026-11-12 05:00Z → hiện tại, bỏ 1 nến chưa đóng, quality PASS, **40 486** nến 2020-01-02 04:00Z → 2026-11-17 09:00Z (gap: weekend 330, daily_break 1 356, unclassified 96). H4 `full` **trực tiếp từ broker**: quality PASS, **10 637** nến 2020-01-02 02:00Z → 2026-11-17 06:00Z, 0 lỗi lưới, gap: weekend 343, unclassified 32 (ngày lễ: Good Friday, Giáng sinh, Năm mới). Ghi `data/raw/xauusd_h4.{parquet,csv,meta.json}` và `xauusd_{h1,h4}.symbol.json` |
+
+Ghi chú: lệnh #1 cho thấy rủi ro thật – ngay sau khi terminal khởi động, lịch sử có thể chưa đồng bộ: H1 cũ bị chặn đúng, nhưng H4 thủng giữa chuỗi vẫn hợp lệ theo SWING-023 hiện hành (ATR khác 35.75 vs 29.52 với cùng nến đóng cuối). Chưa có cách tái hiện tự động (cần terminal có cache cũ). Ghi thành **Q-097** (CRITICAL cho live, Context 08). Terminal MT5 do lệnh #1 khởi động vẫn đang chạy sau Prompt #04.
+
+### Kiểm chứng trên dữ liệu thật `data/raw` (script phân tích tạm, chỉ đọc, ngoài repo)
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Lưới H4 theo giờ server | **PASS** – 10 637 nến H4 chỉ mở ở giờ server {0, 4, 8, 12, 16, 20}, phút 0; theo UTC là {22, 2, …} mùa đông / {21, 1, …} mùa hè |
+| H4 trực tiếp = H1 gom theo khối 4h giờ server (`BrokerClock`) | **PASS** – 10 637 / 10 637 khối trùng nhau; Open, High, Low, Close, tick_volume: **0 sai khác** (max abs diff 0) |
+| Tuần lệch DST Mỹ/EU | **PASS** – tuần 2026-03-23 và 2026-10-26 (server = NY+6): H1 tại giờ server 00..22 (23 nến/ngày); tuần khác 01..22 hoặc 01..23; H4 luôn đủ 6 nến/ngày, không trùng, không lệch lưới |
+| Đổi lịch nghỉ broker 2026 | Lịch mới (nghỉ 16:00–18:00 NY, đóng tuần thứ Sáu 16:00 NY) có hiệu lực **từ thứ Hai 2026-03-30** (nến 16:00 NY thứ Hai–Năm còn tới 2026-03-26, mất từ 2026-03-30) – sớm hơn chữ "April 2026" trong comment `configs/base.yaml` (đã sửa comment). `GapRules` [16, 17] / 16 phủ cả hai lịch |
+| Ngày lễ broker | Good Friday **2026-04-03**: không có nến nào; gap H1 2026-04-02 19:00Z → 2026-04-05 22:00Z (75 h), H4 17:00Z → 21:00Z (76 h) – `unclassified` (không có lịch nghỉ lễ, không suy đoán) |
+| Thứ Sáu đóng sớm | Nến H1 cuối thứ Sáu (2025–2026) bình thường 23:00 hoặc 22:00 giờ server; đóng sớm thật: 2025-07-04 (19:00), 2025-11-28 (21:00), 2026-06-19 (20:00), 2026-07-03 (20:00) |
+
+### Boundary tests mới (dựng tay theo lịch thật ở trên, không suy ra từ code)
+
+| Nhóm (Prompt #04 §8) | Test | Kết quả |
+|---|---|---|
+| 8.1 DST Mỹ/EU | `test_autumn_dst_weeks_h1_convert_and_validate_without_false_gaps` (335 nến, giờ UTC tính tay, không nến giả/trùng), `test_autumn_dst_weeks_h4_keep_six_bars_per_day_on_the_server_grid`, `test_spring_mismatch_week_and_schedule_change_validate`, `test_h4_closes_only_at_its_own_server_boundary_across_dst`, `test_weekend_across_dst_change_is_not_stale_but_missing_monday_bars_are` | PASS |
+| 8.2 Thứ Sáu đóng sớm | `test_early_close_bar_is_not_completed_before_its_nominal_close` (H1 và H4 chỉ đóng ở giờ danh nghĩa), `test_early_close_weekend_is_not_stale_and_no_bar_is_created`, `test_much_earlier_close_fails_closed_without_a_holiday_calendar`, `test_history_across_early_close_reports_gap_and_fills_nothing` | PASS |
+| 8.3 Ngày lễ | `test_good_friday_gap_matches_real_data_and_is_accepted_in_history` (gap khớp log thật), `test_good_friday_live_fails_closed_then_reopens_with_new_bars`, `test_service_refuses_stale_holiday_data` | PASS |
+| 8.4 Mất kết nối khi `sync_history` | `test_connection_lost_mid_sync_recovers_without_loss_or_duplicates` (rớt ở request thứ 2, 1 lần kết nối lại, không mất/trùng nến, nến đã lưu giữ nguyên), `test_sync_that_never_recovers_writes_nothing_and_is_bounded` (3 lần `initialize`, mọi file gồm meta/spec/manifest giữ nguyên byte, không file tạm), `test_first_sync_interrupted_leaves_no_files`, `test_invalid_new_bars_are_not_retried_and_not_written`, `test_stored_data_of_another_broker_is_not_merged`, `test_changed_symbol_specification_is_refused`, `test_sync_writes_only_closed_bars_and_symbol_spec`, `test_sync_needs_the_mt5_source` | PASS |
+| 8.5 Đồng bộ H1/H4 | `test_replay_across_dst_weekend_never_exposes_unclosed_h4` (mỗi giờ đóng H1 qua cuối tuần DST: H4 = ánh xạ vector, luôn đã đóng, dữ liệu không bị sửa), `test_h1_and_h4_atr_are_independent` | PASS |
+| Hợp đồng Context 03 | `test_series_contract_for_context_03`, `test_manifest_default_warmup_is_250_real_bars` | PASS |
+
+**Chưa kiểm chứng / giới hạn**
+- **ATR parity (SWING-017): UNVERIFIED** – chưa có giá trị `iATR` xuất từ terminal (script MQL5 chỉ đọc chưa được chủ dự án yêu cầu). ATR hiện chỉ so với số tính tay và bản port `ATR.mq5`; live alert vẫn tắt.
+- Python 3.11: không chạy được (Q-096).
+- Ngày lễ broker không có trong lịch → `STALE` khi live (fail closed, không suy đoán lịch).
+- Rủi ro lịch sử chưa đồng bộ lúc terminal khởi động (Q-097): quan sát một lần, chưa có test tự động tái hiện.
+- Không có timeout theo từng lệnh đọc MT5 (API đồng bộ) – chỉ `initialize(timeout)` + retry có giới hạn.
+- Kiểm tra trên terminal thật chỉ với một broker (MetaQuotes-Demo, server Europe/Athens).
+
+---
+
 ## 2026-11-17 – Context 02, Prompt #03 – Market Data Engine
 
 Môi trường: Windows 11, `.venv` Python **3.13.7**, không có terminal MT5 (mọi test MT5 dùng `tests/fakes.py::FakeMT5`). Python 3.11 **không chạy được**: `py -0p` liệt kê 3.11 nhưng thư mục cài đặt `Python311` không tồn tại → `py -3.11 -m venv` lỗi "Unable to create process" (Q-096).
