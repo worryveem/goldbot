@@ -122,6 +122,15 @@ Trước khi code, chủ dự án đã chốt 4 câu (TREND-008…011, [DEC-TREN
 | Q-046 | Có phát tín hiệu ngược xu hướng hoặc khi xu hướng chưa xác định không? **→ CLOSED 2026-11-17 (ENTRY-006; DEC-PACK)** | 06 |
 | Q-047 | *(Prompt #01)* **Thời điểm phát tín hiệu**: ngay khi setup hợp lệ (vùng Entry có thể còn cách giá hiện tại), hay chỉ khi giá đi vào vùng (chạm? đóng cửa trong vùng?)? TG-03 cấm đưa "trạng thái chờ giá vào vùng" vào tin – điều này gợi ý tín hiệu có thể được gửi trước khi giá vào vùng, nhưng chưa phải quyết định. **→ CLOSED 2026-11-17 (ENTRY-007; DEC-PACK)** | 06 |
 
+### E.1. Entry Zone Engine – triển khai (Prompt #11, 2026-11-18)
+
+Trước khi code, chủ dự án đã chốt 4 câu (ENTRY-009…012, [DEC-ENTRY-001](decisions/DEC-ENTRY-001.md)): spread của `h` = spread nến H1 đã đóng; chạm = quote nằm trong vùng (gồm biên); một ứng viên mỗi tham chiếu, không tạo lại; retest = HL/LH gần nhất, leg = `latest_impulse`.
+
+| ID | Câu hỏi | Mức | Rule liên quan | Chặn context |
+|---|---|---|---|---|
+| Q-103 | Xác nhận các lựa chọn kỹ thuật PROPOSED của Entry Engine ([D-016](DECISIONS.md)): **(a)** H4 không có dữ liệu (trễ/BLOCKED/chưa READY) hoặc H1 không READY khi ứng viên đang mở → **hủy** `h1_h4_alignment_unverifiable` (fail closed; theo ENTRY-011 không tạo lại) thay vì tạm treo; **(b)** "active mandatory trendline filter becomes invalid" = TREND-005 không qua **hoặc** đường dùng lúc tạo không còn ACTIVE (kể cả bị đường mới thay) → hủy ứng viên của **mọi** nguồn; **(c)** hủy do gap dài có hiệu lực từ giờ mở nến sau gap; **(d)** hợp lưu tính lại ở mỗi nến (vùng trendline di chuyển) theo tập tối đa các nguồn khác nhau có giao chung; giao một điểm vẫn là chồng lấn; một lần chạm tiêu thụ mọi thành viên; **(e)** mô hình chạm theo nến (replay): nến `j` so với ứng viên biết ở nến `j−1`, spread nến là spread đồng thời, cờ `intrabar_order_unknown`; **(f)** cơ sở giá nến khác `bid` → không quy đổi Ask/Bid, chạm `NOT_EVALUATED`; **(g)** hủy và hết hạn cùng nến → `CANCELLED`. Mặc định áp dụng: như mô tả (PROPOSED). | IMPORTANT | ENTRY-004, ENTRY-005, ENTRY-007, ENTRY-010, SWING-023, TREND-005 | 06 (nghiệm thu) |
+| Q-104 | Hệ quả của ENTRY-011 + ENTRY-012 (DEC-ENTRY-001 §6): khi Dow có impulse mới, ứng viên `TRENDLINE_INTERACTION` và `HL_LH_RETEST` của leg cũ bị hủy (`structural_leg_replaced`) và, vì đường / pivot thường không đổi, **không** được tạo lại trong leg mới (khóa không chứa leg). Giữ nguyên (thận trọng, ít ứng viên) hay thêm `leg_id` vào khóa của hai nguồn này (một ứng viên mỗi (đường/pivot, leg))? Bằng chứng: kịch bản E – ứng viên trendline v2 và retest L2 tạo ở nến 51, hủy ở nến 54 và không quay lại; số liệu dữ liệu thật: [TEST_REPORT.md](TEST_REPORT.md). | IMPORTANT | ENTRY-005, ENTRY-011, ENTRY-012 | 06 (nghiệm thu), 08 |
+
 ## F. Stop Loss (SL-01…SL-05)
 
 | ID | Câu hỏi | Chặn |
@@ -404,5 +413,6 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 | Q-101 | Chấp nhận mặc định D-014 (Dow): `updated_protection`, giữ mốc khi HH/LL không có HL/LH ngay trước, cả hai pivot của cặp sau nến phá, secondary reaction mô tả, Close vẫn kiểm tra khi ATR tạm dừng | 2026-11-17 | Chủ dự án (DEC-TREND-001) | – |
 | Q-102 | Chấp nhận mặc định D-015 (Trendline): bộ neo liên tiếp, cửa sổ Close phá tới nến xác nhận pivot kế tiếp, luôn thay đường, Close trước `available_at` không so, Close strict cho lọc/chạm, log sự kiện không TOUCH | 2026-11-17 | Chủ dự án (Prompt #10) | – |
 | (ROADMAP 05) | "L2 > L1" theo nhãn HL/LH; Dow gating lúc hình thành; phá strict theo tick; dải chạm = `h` ENTRY-003 | 2026-11-17 | Chủ dự án (DEC-TREND-001, TREND-008…011) | Q-102 |
+| (Prompt #11, trước code) | Spread của `h` = spread nến H1 đã đóng; chạm = quote nằm trong vùng, gồm biên, gap qua không tính; một ứng viên mỗi tham chiếu, không tạo lại; retest = HL/LH gần nhất, leg = `latest_impulse` | 2026-11-18 | Chủ dự án (DEC-ENTRY-001, ENTRY-009…012) | Q-103, Q-104 |
 
 Các câu trên vẫn được giữ nguyên văn trong các mục A–I để lưu vết; câu đóng một phần khác (Q-026, Q-028, Q-070, Q-071, Q-072, Q-074, Q-080, Q-091) có ghi chú ngay tại dòng câu hỏi.

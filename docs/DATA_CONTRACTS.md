@@ -251,6 +251,8 @@ Hành lang điều chỉnh của impulse Structural gần nhất – nguồn `CO
 
 Hồi < 1/3 không làm mất xu hướng (DOW-19) nhưng không tạo vùng con nào được chạm.
 
+*Hiện thực (Prompt #11, D-016 PROPOSED):* không có lớp `CorrectionZone` riêng. Mỗi vùng con là một `EntryCandidate` nguồn `CORRECTION_ZONE` (`fraction` = `"1/3"`/`"1/2"`/`"2/3"`, `level_price` = tâm, `corridor_low`/`corridor_high`, `leg: LegRef` = impulse start/end id + giá + `available_at`), vì mỗi vùng con có vòng đời, khóa (ENTRY-011) và chạm riêng. Trạng thái `ALERTED` không tồn tại ở Context 06: "đã chạm" do `TouchLedger` theo dõi.
+
 ---
 
 ## 7. EntryCandidate
@@ -277,6 +279,28 @@ Hồi < 1/3 không làm mất xu hướng (DOW-19) nhưng không tạo vùng con
 | `cancel_reason` | `str` \| `None` | O | Một trong các lý do ENTRY-005 (nội bộ). |
 
 Không có trường nến xác nhận (ENTRY-007).
+
+*Hiện thực (Prompt #11, `strategy/entry/models.py`, D-016 PROPOSED):*
+- `EntryCandidate`: `candidate_id` (= hash(symbol, timeframe, side, source, `reference_key`) – ENTRY-011), `setup_identity` (= `candidate_id`; Q-071 vẫn mở ở tầng Signal), `side`, `source` (một nguồn; hợp lưu nằm ở tầng chạm), `reference_key`, `fraction`, `level_price`, `corridor_low/high`, `zone_low`/`zone_high` (= `analysis_low/high` – giá phân tích; vùng trendline: `zone_at(bar_index)`), `half_width`, `atr14`, `spread`, `spread_source` (`h1_bar_spread`, ENTRY-009), `tick_size`, `price_basis`, `leg: LegRef` (= `structural_leg_id` + nội dung impulse), `protected_id`/`protected_price` (bảo vệ đang hiệu lực lúc tạo), `filter_line_id`/`filter_line_version` (= `trendline_id`/`trendline_version` của TREND-005), `pivot: PivotRef` (retest: `pivot_time`, `confirmed_at`), `line: Trendline` (nguồn trendline), `h1_trend`/`h4_trend`/`h4_as_of`, `created_at`, `created_bar_index`, `expiry_bar_index` (thay `expires_at`: giờ nến tương lai không được bịa; giờ hết hạn = `ended_at` khi `EXPIRED`), `price_position` (kiểm toán), `status ∈ {ACTIVE, CANCELLED, EXPIRED}`, `ended_at`, `ended_bar_index`, `end_reasons` (thay `cancel_reason`), `rule_version`, `config_hash`; `at(T)`, `to_dict()`.
+- `entry_low`/`entry_high` (vùng **thực thi**) chỉ tồn tại trong `TouchEvent` – quy đổi bằng spread đồng thời lúc chạm (ENTRY-003).
+- `EntryEvent` (`CANDIDATE_CREATED/CANCELLED/EXPIRED`, `event_time`, `bar_index`, `ordinal`, `reason_codes`); `EntryState` (view tại `T`: `active`, `eligible`, `reasons`, `source_reasons`, `half_width`, `filter_line`, `next_bar_index`, `alerts_enabled=False`).
+
+### 7.1. TouchEvent (Prompt #11 – `strategy/entry/touch.py`)
+
+Lần chạm đầu của một vùng chạm được (`AlertableZone`: một ứng viên, hoặc hợp lưu = giao của các ứng viên khác nguồn cùng chiều + leg – ENTRY-004). Dữ liệu đầu vào của Signal/Telegram; **không** phải cảnh báo, **không** phải lệnh.
+
+| Field | Type | Ý nghĩa |
+|---|---|---|
+| `touch_event_id` | `str` | hash(symbol, timeframe, `zone_id`, FIRST_TOUCH) – không phụ thuộc quote nào chạm (chống trùng khi polling/restart/replay). |
+| `zone_id`, `candidate_ids`, `sources`, `source_refs`, `leg_id` | | `zone_id` = id ứng viên hoặc hash id thành viên đã sắp xếp; `sources` theo thứ tự xác định (ENTRY-004). |
+| `side`, `symbol`, `timeframe` | | |
+| `analysis_low`, `analysis_high` | `float` | Vùng (hoặc giao) theo giá phân tích tại nến `bar_index`. |
+| `entry_low`, `entry_high` | `float` | Vùng thực thi **đóng băng** lúc chạm: BUY Ask = phân tích + `spread_used`, SELL Bid = phân tích (cơ sở nến `bid`; DOW-18). `entry_low <= entry_high`. |
+| `spread_used`, `half_widths`, `line_value` | | Spread đồng thời; `h` của từng thành viên; giá trị đường (thành viên trendline). |
+| `bar_index`, `observed_at`, `observation_kind`, `intrabar_order_unknown`, `state_as_of` | | Nến đang hình thành; giờ quote (UTC qua `BrokerClock`) hoặc giờ mở nến; `QUOTE` / `CLOSED_BAR`; cờ thứ tự trong nến (ENTRY-007); close của nến H1 dùng làm trạng thái. |
+| `requires_risk_validation`, `alert_eligible` | `bool` | Luôn `True` / `False` ở Context 06 (model từ chối giá trị khác). |
+
+`TouchObservation` (`from_quote` – chỉ `QuoteStatus.VALID`; `from_closed_bar` – chỉ replay); `TouchLedger` (`event_ids`, `consumed`, `add`, `to_dict`/`from_dict`) – giá trị bất biến, không ghi file.
 
 ---
 
@@ -393,6 +417,7 @@ Leverage ({leverage.contract}): {leverage.leverage_display}x
 | Trendline | `available_at`; sự kiện theo `event_time` | `available_at <= T` (TREND-006) |
 | CorrectionZone | `created_at` | `created_at <= T` |
 | EntryCandidate | `created_at` | `created_at <= T` (setup chỉ dùng nến H1/H4 đã đóng – ENTRY-007) |
+| TouchEvent | `observed_at` (quote / giờ mở nến) | Chỉ với trạng thái Entry có `as_of <= observed_at`; vùng của nến đang hình thành sau `as_of`; nến dùng làm quan sát phải đã đóng (replay) |
 | RiskPlan | `computed_at` (quote touch) | `computed_at <= T` |
 | FuturesLeverage | `computed_at` (= RiskPlan) | Cùng thời điểm với RiskPlan; không dùng để dựng setup |
 | TradeSignal | `touched_at` | `touched_at <= T`; không phát tín hiệu hồi tố (TREND-006) |

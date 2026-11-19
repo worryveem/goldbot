@@ -1,5 +1,5 @@
 # Strategy configuration of the signal bot (TECHNICAL_SPEC §13). Only the sections of the
-# engines implemented so far are present (swing, dow, trendline); later contexts add entry /
+# engines implemented so far are present (swing, dow, trendline, entry); later contexts add
 # risk / signal. Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
 # checked on load: a different value is refused, it is never "tuned" (ENG-14, TP-06).
 # The analysis anchor (analysis_start_utc) is NOT a config value: it is chosen once at
@@ -47,3 +47,25 @@ trendline:                                   # Trendline Engine V1.1 (Context 05
   dow_gating: matching_at_birth              # TREND-004 / TREND-009
   touch_band: entry_half_width               # TREND-011: h of ENTRY-003 (computed by Entry)
   max_active_per_direction: 1                # TREND-004
+
+entry:                                       # Entry Zone Engine V1.1 (Context 06) - all LOCKED
+  algorithm: entry_zones                     # ENT-01...08, ENTRY-001...012
+  timeframe: H1                              # ENTRY-006 / TG-08: H1 = execution-analysis timeframe
+  direction_timeframe: H4                    # ENTRY-006: H4 = primary direction filter (closed bars)
+  sources:                                   # ENTRY-008; order = deterministic source-id order (ENTRY-004)
+    - TRENDLINE_INTERACTION
+    - CORRECTION_ZONE
+    - HL_LH_RETEST
+  correction_fractions: ["1/3", "1/2", "2/3"]  # ENTRY-001: exact Dow fractions (not Fibonacci)
+  half_width:                                # ENTRY-003: h = max(0.10*ATR14, 2*spread, 2*tick_size)
+    atr_mult: 0.10
+    spread_mult: 2
+    tick_mult: 2
+  atr_period: 14                             # RISK-013: SWING-016 ATR on H1, last closed bar at creation
+  spread_source: h1_bar_spread               # ENTRY-009: spread of the last closed H1 bar (points x point)
+  expiry_h1_bars: 12                         # ENTRY-005: cancelled after 12 closed H1 bars
+  touch_rule: inside_zone                    # ENTRY-010: quote inside [entry_low, entry_high], inclusive
+  recreation: once_per_reference             # ENTRY-011: one candidate per structural reference, ever
+  retest_pivot: latest_labeled               # ENTRY-012: latest confirmed Structural HL (UP) / LH (DOWN)
+  structural_leg: dow_latest_impulse         # ENTRY-012: leg = Dow latest_impulse at creation
+  confluence: intersection                   # ENTRY-004: overlapping zones -> intersection, never union

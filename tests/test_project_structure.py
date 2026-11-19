@@ -143,6 +143,15 @@ CORE_MODULES = [
     "gold_forecast.strategy.trendline.snapshot",
     "gold_forecast.strategy.trendline.engine",
     "gold_forecast.strategy.trendline.filters",
+    "gold_forecast.strategy.entry",
+    "gold_forecast.strategy.entry.models",
+    "gold_forecast.strategy.entry.settings",
+    "gold_forecast.strategy.entry.zones",
+    "gold_forecast.strategy.entry.eligibility",
+    "gold_forecast.strategy.entry.sources",
+    "gold_forecast.strategy.entry.machine",
+    "gold_forecast.strategy.entry.engine",
+    "gold_forecast.strategy.entry.touch",
 ]
 
 

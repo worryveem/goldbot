@@ -5,20 +5,21 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 
 ## Trạng thái hiện tại
 
-- **Current Context:** 05 – Trendline Engine · **Completed Prompt:** #10 (review, kiểm thử, sửa lỗi, nghiệm thu – 2026-11-17). Trạng thái ROADMAP: **COMPLETED (offline)**. Chủ dự án đã chấp nhận Q-102, nên D-015 LOCKED. **Live alert / Telegram vẫn DISABLED.**
-- **Next Prompt:** #11 (Context 06 A – Entry Zone Engine). Bàn giao chi tiết: mục "Bàn giao Context 06 – Prompt #11" bên dưới.
+- **Current Context:** 06 – Entry Zone Engine · **Completed Prompt:** #11 (triển khai – 2026-11-18). Trạng thái ROADMAP: **IMPLEMENTED – READY FOR REVIEW** (chưa COMPLETED; chờ Prompt #12 + nghiệm thu). **Live alert / Telegram vẫn DISABLED.**
+- **Next Prompt:** #12 (Context 06 B – review, kiểm thử chuyên sâu, sửa lỗi, nghiệm thu). Bàn giao chi tiết: mục "Bàn giao Context 06 – Prompt #12" bên dưới.
+- Trước khi code #11, chủ dự án chốt 4 câu → [DEC-ENTRY-001](decisions/DEC-ENTRY-001.md) (ENTRY-009…012 LOCKED).
 - Code:
-  - `src/gold_forecast/market_data/` (02), `strategy/swing/` (03), `strategy/dow/` (04), `strategy/trendline/` (05).
-  - Config `configs/strategy.yaml`: các mục `swing`, `dow`, `trendline`.
-  - Hướng dẫn: [swing_engine.md](swing_engine.md), [dow_engine.md](dow_engine.md), [trendline_engine.md](trendline_engine.md).
-  - Chưa có Entry/Risk/Signal/Telegram.
-- Test (2026-11-17, Prompt #10, Python 3.13.7):
-  - `pytest` **1536 passed, 6 skipped** (`mt5_live`), exit 0.
-  - Trendline `-W error`: **180 passed**.
+  - `src/gold_forecast/market_data/` (02), `strategy/swing/` (03), `strategy/dow/` (04), `strategy/trendline/` (05), **`strategy/entry/` (06)**.
+  - Config `configs/strategy.yaml`: các mục `swing`, `dow`, `trendline`, **`entry`**.
+  - Hướng dẫn: [swing_engine.md](swing_engine.md), [dow_engine.md](dow_engine.md), [trendline_engine.md](trendline_engine.md), **[entry_engine.md](entry_engine.md)**.
+  - Chưa có Risk/Signal/Telegram.
+- Test (2026-11-18, Prompt #11, Python 3.13.7):
+  - `pytest` **1687 passed / 6 skipped**.
+  - Entry `-W error`: **142 passed**.
   - `ruff check .` / `ruff format --check .`: PASS.
   - **MT5 LIVE: UNVERIFIED.** Chi tiết: [TEST_REPORT.md](TEST_REPORT.md).
 - Dữ liệu: `data/raw` không bị sửa. E2E chỉ đọc qua script tạm ngoài repo.
-- Git: thay đổi Prompt #09 + #10 **chưa commit** (chưa được chủ dự án yêu cầu).
+- Git: Prompt #09, #10, #11 đã commit thành 3 commit riêng trên `main` và push theo yêu cầu của chủ dự án (2026-11-19); message các commit cũ đã bỏ đuôi "(Prompt …)" (viết lại lịch sử, force push).
 
 ### Quy tắc đã khóa ([STRATEGY_RULES.md](STRATEGY_RULES.md))
 
@@ -28,7 +29,7 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 | Swing | SWG-01…04, SWING-001…020, SWING-021…023 (delegation) | DEC-SWING-001, DEC-SWING-002, DEC-AGENT-001 |
 | Dow | DOW-01…06, DOW-11…22 (+ thiết kế D-014 LOCKED) | Prompt #00, DEC-PACK, Q-101 |
 | Trendline | TL-01…06, TREND-001…006, TREND-007 (delegation), TREND-008…011 (chủ dự án) + thiết kế D-015 LOCKED | Prompt #00, DEC-PACK, DEC-AGENT-001, DEC-TREND-001, Q-102 |
-| Entry | ENT-01…06, ENT-08, ENTRY-001…008 | Prompt #00, DEC-PACK |
+| Entry | ENT-01…06, ENT-08, ENTRY-001…008, **ENTRY-009…012 (chủ dự án)** | Prompt #00, DEC-PACK, **DEC-ENTRY-001** |
 | SL/TP/Risk | SL-04, TP-01…04, TP-06, RISK-001…010, RISK-011…013 (delegation) | Prompt #00, DEC-PACK, DEC-AGENT-001 |
 | Telegram | TG-01…06, TG-08, TG-09 | D-001, DEC-PACK |
 | Leverage (hiển thị) | LEV-001…004, TG-10 | DEC-LEV-001 |
@@ -40,25 +41,27 @@ Truy vết ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md)):
 |---|---|---|---|
 | Swing | 1.2b, 4.3, 4.4 | như Prompt #08 | SWING-017 (ATR PARITY UNVERIFIED) |
 | Dow | 1.3, 1.9 | như Prompt #08 | – |
-| Trendline | 1.4, 1.10, 4.8, 4.9 | TL-01…06, TREND-001…004, TREND-006…010 | TREND-005 (áp ở 06/08), TREND-011 (`h` ở 06) |
+| Trendline | 1.4, 1.10, 4.8, 4.9 | TL-01…06, TREND-001…011 | – |
+| Entry | 1.5, 1.11, 4.10 | ENT-01…06, ENTRY-001…004, ENTRY-006, ENTRY-008…012 | ENTRY-005 (SL/TP chạm trước → 07), ENTRY-007 (cảnh báo 08/09, Q-074), ENT-08 |
 
 ### Câu hỏi còn mở / live blockers
 
-- Q-101 và Q-102 đã đóng (D-014, D-015 LOCKED).
+- **Mới (Prompt #11):** Q-103 (xác nhận D-016 PROPOSED), Q-104 (ứng viên trendline/retest không quay lại sau impulse mới – hệ quả ENTRY-011/012).
 - Q-098: xác nhận D-013 (Swing).
 - **Live blockers (không che giấu):**
   - SWING-017 ATR parity **UNVERIFIED**;
+  - Q-074 (nhịp/độ tươi quote: mọi quote hiện là `FRESHNESS_UNKNOWN` → tầng chạm không dùng);
   - Q-097 (runtime 08);
-  - Q-074 (nhịp quote, ảnh hưởng phần live của Context 06);
   - Q-096 (Python 3.11);
   - Q-095 / D-012 PROPOSED.
 - Theo context:
+  - Risk (07): không câu hỏi chặn; cần thêm điều kiện ENTRY-005 "SL/TP chạm trước khi vào".
   - Signal (08): Q-004, Q-070, Q-071, Q-074, Q-075, Q-099.
   - Telegram (09): Q-072, Q-073, Q-077, Q-100.
-  - Backtest (10): Q-080.
+  - Backtest (10): Q-080; hiệu năng Entry (~10 ms/nến trên toàn lịch sử).
   - Paper run (11): Q-005, Q-081.
   - Quản trị: Q-001, Q-003, Q-006, Q-007.
-- Decision PROPOSED: D-007…D-013. Decision đã duyệt: D-014, D-015, DEC-LEV-001, DEC-TREND-001.
+- Decision PROPOSED: D-007…D-013, **D-016**. Decision đã duyệt: D-014, D-015, DEC-LEV-001, DEC-TREND-001, **DEC-ENTRY-001**.
 
 ### Module bị chặn
 
@@ -66,61 +69,67 @@ Truy vết ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md)):
 |---|---|
 | Market Data (02) | IMPLEMENTED + VALIDATED (MT5 thật); chấp nhận làm nền offline; live chưa |
 | Swing (03) | IMPLEMENTED + REVIEWED; chờ nghiệm thu + Q-098; live cần parity ATR |
-| Dow (04) | IMPLEMENTED + REVIEWED – READY FOR ACCEPTANCE (offline); Q-101 đã đóng; live cần parity ATR |
-| Trendline (05) | **COMPLETED (offline)** – #09 + #10; live cần parity ATR |
-| Entry (06) | **NEXT** (Prompt #11); rule đủ để code offline |
-| Risk (07) | Rule đủ để code offline; thêm hàm leverage LEV-002 |
+| Dow (04) | IMPLEMENTED + REVIEWED – READY FOR ACCEPTANCE (offline); live cần parity ATR |
+| Trendline (05) | COMPLETED (offline); live cần parity ATR |
+| Entry (06) | **IMPLEMENTED – READY FOR REVIEW** (Prompt #11); chờ #12, Q-103, Q-104 |
+| Risk (07) | Rule đủ để code offline; thêm hàm leverage LEV-002 và điều kiện hủy ENTRY-005 (SL/TP) |
 | Signal (08), Telegram (09), Backtest (10) | BLOCKED bởi các câu hỏi ở trên |
 
-## Bàn giao Context 06 – Prompt #11 (Entry Zone Engine)
+## Bàn giao Context 06 – Prompt #12 (Review Entry Zone Engine)
 
-**Trạng thái Context 05:** COMPLETED (offline) sau Prompt #10. Xem [TEST_REPORT.md](TEST_REPORT.md) và [trendline_engine.md](trendline_engine.md).
+**Trạng thái:** Prompt #11 IMPLEMENTED – READY FOR REVIEW. Xem [entry_engine.md](entry_engine.md), [TEST_REPORT.md](TEST_REPORT.md), [D-016](DECISIONS.md), [DEC-ENTRY-001](decisions/DEC-ENTRY-001.md).
 
-**Rule phải đọc trước Prompt #11** ([STRATEGY_RULES.md](STRATEGY_RULES.md)):
+**Rule phải đọc:** ENT-01…08, ENTRY-001…012 (§5, §5.1), TREND-005, TREND-011, RISK-013, SWING-022, SWING-023, DOW-14/15/21.
 
-| Nhóm | Rule |
-|---|---|
-| Entry | ENT-01…06, ENT-08, ENTRY-001…008 (§5, §5.1) |
-| Trendline (đầu vào cho Entry) | TREND-005, TREND-011 |
-| ATR / dữ liệu | RISK-013 (ATR14 = SWING-016 trên H1, đóng băng lúc tạo setup), SWING-022 (không ứng viên trong warm-up), SWING-023 (hủy ứng viên khi cắt gap `unclassified` > `quality.max_unexpected_gap_hours`) |
-| Dow | DOW-16, DOW-21 (không cảnh báo khi UNDETERMINED/TRANSITION) |
+**Việc cần làm ở Prompt #12:**
+1. Review toàn bộ `strategy/entry/` theo từng rule; đặc biệt thứ tự trong một nến của `machine.py` (gap → hủy/hết hạn → tạo), `eligibility.cancellation_reasons`, `touch.build_alertable_zones` (tập tối đa), `touch.replay_bar_touches` (trạng thái nến `j−1`, lọc `at(open_j)`).
+2. Trình chủ dự án **Q-103** (7 điểm D-016) và **Q-104** (khóa trendline/retest có chứa leg hay không) trước khi nghiệm thu; nếu đổi Q-104 chỉ cần sửa `sources.py` (`reference_key`) + test.
+3. Kiểm thử bổ sung đề xuất: snapshot/restart giữa chừng của cả chuỗi (hiện Entry không có snapshot riêng – trạng thái = hàm của đầu vào); DST + H4/H1 (dùng `tests/test_trendline_review.py::DstCase`); tick 0.1/0.25 với vùng; spread nến = 0; ATR = 0 (PAUSED) giữa vòng đời; hai chiều đổi liên tiếp; hợp lưu khi vùng trendline đi vào/ra vùng khác qua các nến; property-based so sánh `state_at` với prefix trên nhiều điểm cắt.
+4. Hiệu năng: `analyze_entries` ~1,5 ms/nến (3 000 nến) nhưng ~10 ms/nến trên 40 486 nến do `TrendlineRunResult.state_at` O(số đường) mỗi nến (code Context 05 – không sửa ở #11). Đề xuất cho #12/Context 10: cache theo nến thay đổi hoặc API incremental ở Trendline; chỉ làm nếu chủ dự án đồng ý sửa Context 05.
+5. Data contract: rà `EntryCandidate`/`TouchEvent` với Context 07 (Risk cần `entry_low/high` thực thi, `leg`, `protected_*`, `atr14`, pivot Structural) và 08 (`setup_identity`, Q-071).
 
-Đọc thêm: TECHNICAL_SPEC §8, DATA_CONTRACTS §6–7, §10.
+**API thật** (xem [entry_engine.md](entry_engine.md) §2): `analyze_entries`, `EntryRunResult.state_at`, `EntryMachine.step`, `alertable_zones`, `evaluate_touch`, `detect_touches`, `TouchObservation.from_quote/from_closed_bar`, `TouchLedger`, `replay_bar_touches`.
 
-**Phạm vi Prompt #11 (ROADMAP):**
-- Làm: vùng Entry từ ba nguồn `TRENDLINE_INTERACTION`, `CORRECTION_ZONE` (1/3–1/2–2/3, ENTRY-001), `HL_LH_RETEST` (ENTRY-002); giao vùng (ENTRY-004); hủy ứng viên (ENTRY-005); lọc H4/H1 (ENTRY-006); snapshot (ENTRY-008).
-- **Không** làm SL/TP/Risk, leverage, Signal Store hay Telegram.
-- Nguồn Entry thứ ba chỉ là retest HL/LH Structural đã xác nhận; không tự viết bộ dò S/R chung (ENTRY-002).
+**Fixture tái sử dụng:** `tests/entry_fixtures.py` (`up_run`, `down_run`, `scenario_e/s/w`, `h4_case`, `entry_run(..., spread_points=, detect_gaps=)`, `with_detected_gaps`, `by_source`).
 
-**API thật có sẵn:**
+**Lệnh chạy lại:**
 
-| Cần | Gọi | Ghi chú |
-|---|---|---|
-| Nến H1/H4 đã đóng | `MarketDataService.get_historical_candles` / `get_latest_closed_candles` → `CandleSeries` | H4 tải trực tiếp từ broker |
-| ATR14 (RISK-013) | `gold_forecast.market_data.atr.calculate_atr(series, 14)` → `AtrResult` (`is_usable_atr`) | |
-| Spec / tick | `get_symbol_info()` → `SymbolSpecification.trade_tick_size` | |
-| Quote live | `get_current_quote()` → `MarketQuote` | `status`, `spread`; Q-074: `FRESHNESS_UNKNOWN` |
-| Swing | `SwingEngine.update(series)` | |
-| Dow | `DowEngine.update(series, swing_result)`; `DowRunResult.structure_at(T)` → `MarketStructure` | `trend_state`, `direction_available`, `latest_impulse` (`Impulse` cho ENTRY-001), `labeled_swings` (HL/LH cho ENTRY-002), `protected_hl` / `protected_lh` |
-| Trendline | `TrendlineEngine(settings=load_trendline_settings()).update(series, swing_result, dow_result)` → `TrendlineRunResult`; `state_at(T)` → `TrendlineState` | `active_bull` / `active_bear` (None = không có đường), `usable` (READY), `dow_trend`, `last_close` |
-| TREND-005 | `trend_filter(state, Side.BUY \| Side.SELL, tick)` → `TrendFilterResult` | `passed`, `reasons`, `line`, `position` (`line_value`, `distance`, `on_correct_side`) |
-| Giá trị đường ở nến hiện tại (ENTRY-003) | `line.value_at(run.next_bar_index)` | Trục nến thực; runtime phải bảo đảm dữ liệu mới nhất (Q-097) |
-| Chạm (TREND-011) | `assess_touch(line, bar_index, probe_price, last_close, h, tick)` → `TouchAssessment` | `h = max(0.10*ATR14, 2*spread, 2*tick)` do Context 06 tính và đóng băng; quote phía Ask (BUY) / Bid (SELL) theo ENTRY-003/008 |
-| H4/H1 (ENTRY-006) | `timeframe_context(h1_trendline_run, h4_dow_run, T)` → `TimeframeContext`; `.alignment(Side)` | Chỉ nhận `ALIGNED` cho tín hiệu; `UNAVAILABLE` (H4 trễ/BLOCKED/chưa READY) và `MISALIGNED` → không ứng viên |
-| Truy vết (ENTRY-008) | `Trendline.trendline_id`, `version`, `available_at` | |
-| Hủy (ENTRY-005 "active mandatory trendline filter becomes invalid") | Đường không còn trong `state_at(T).active(...)`; lý do trong `TrendlineEvent` (`LINE_BREAK`, `LINE_INACTIVE_DOW`, `LINE_SUPERSEDED`) qua `run.events_for(trendline_id)` | |
+```powershell
+.\.venv\Scripts\Activate.ps1
+pytest tests/test_entry_zones.py tests/test_entry_engine.py tests/test_entry_touch.py tests/test_entry_pipeline.py tests/test_entry_safety.py -W error
+pytest
+ruff check .
+ruff format --check .
+```
 
-**Điều kiện an toàn bắt buộc cho Entry:**
-1. Không ứng viên khi `TrendlineState.usable` là False, `dow_trend` không phải UP/DOWN, `alignment` khác `ALIGNED`, hoặc `active_*` là None (TREND-005: không có đường thì không tín hiệu).
-2. `TrendlineCandidate` **không bao giờ** là đường; không dùng `state.lines` có status khác ACTIVE.
-3. TREND-005 là **bộ lọc**, không bắt buộc giá chạm đường. Vùng điều chỉnh và retest HL/LH có thể nằm xa đường (ENT-02/03).
-4. Mọi đánh giá tại `T` chỉ dùng `state_at(T)` / `structure_at(T)` (không look-ahead).
+E2E dữ liệu thật: script tạm (ngoài repo) – ReplayMarketDataSource trên `data/raw` → MarketDataService → Swing/Dow H1+H4 → Trendline H1 → `analyze_entries` → `replay_bar_touches`; kiểm tra prefix bằng cách phục vụ dữ liệu cắt tại `T` (xem TEST_REPORT).
 
-**Fixture tái sử dụng:** `tests/trendline_fixtures.py` (`run`, `transition_case`, `supersede_case`, `padded`), `tests/dow_fixtures.py` (`Case`, `up_case`, `mirrored`, `truncated`), `tests/test_trendline_review.py::DstCase` (tuần DST), `tests/test_dow_pipeline.py::pipeline/service` (ReplayMarketDataSource).
-
-**Rủi ro còn mở:** SWING-017 (live tắt), Q-097, Q-074, Q-096, Q-098; backtest từng nến O(n²) (Context 10). Trước khi nối SL/TP/Telegram (07–09): cần Q-099, Q-100, Q-004, Q-070…Q-077.
+**Rủi ro còn mở:** SWING-017 (live tắt), Q-074, Q-097, Q-096, Q-098, Q-103, Q-104; ENTRY-005 (SL/TP) chờ Context 07; hiệu năng (Context 10).
 
 ## Nhật ký
+
+### 2026-11-18 – Context 06, Prompt #11 – Entry Zone Engine V1.1 (triển khai)
+
+**Đã làm**
+- Khôi phục trạng thái theo AGENTS.md §1: Prompt #09 + #10 nằm trong working tree (chưa commit), Context 05 COMPLETED (offline), test nền 1536 passed / 6 skipped.
+- Trình 4 câu đặc tả còn mơ hồ cho chủ dự án trước khi code; chủ dự án chọn cả 4 phương án đề xuất → DEC-ENTRY-001 (ENTRY-009…012).
+- Package `src/gold_forecast/strategy/entry/`: `models.py`, `settings.py`, `zones.py`, `eligibility.py`, `sources.py`, `machine.py`, `engine.py`, `touch.py`, `__init__.py`. Mục `entry` trong `configs/strategy.yaml`; `docs/entry_engine.md`.
+- Test mới: `tests/entry_fixtures.py` + `tests/test_entry_zones.py`, `test_entry_engine.py`, `test_entry_touch.py`, `test_entry_pipeline.py`, `test_entry_safety.py`; `test_project_structure.py` (+9 module).
+- E2E chỉ đọc trên `data/raw` (40 486 nến H1, 10 637 nến H4): 472 ứng viên, 125 chạm mô hình nến, chạy lặp giống hệt; prefix trên 3 000 nến cuối = `state_at` (4 điểm cắt).
+- Tài liệu: STRATEGY_RULES (ENTRY-009…012, lịch sử), DECISIONS (DEC-ENTRY-001, D-016), `decisions/DEC-ENTRY-001.md`, OPEN_QUESTIONS (E.1: Q-103, Q-104; bảng đã đóng), RULE_TRACEABILITY (1.5, 1.10, 1.11, 4.10), TECHNICAL_SPEC (§8.3, §13, §15), DATA_CONTRACTS (§6, §7, §7.1, §10), TEST_REPORT, ROADMAP, CLAUDE.md, AGENTS.md, file này.
+
+**Quyết định áp dụng**: ENT-01…08, ENTRY-001…012, TREND-005, TREND-011, RISK-013, SWING-022, SWING-023. Diễn giải mới: D-016 (PROPOSED, Q-103). Không sửa rule LOCKED nào; không sửa Market Data/Swing/Dow/Trendline.
+
+**Khác biệt so với mô tả prompt** (repository thắng):
+- Prompt gọi nguồn thứ ba là `STRUCTURAL_RETEST`; ENTRY-008 (LOCKED) đặt tên `HL_LH_RETEST` → dùng `HL_LH_RETEST`.
+- Prompt cho phép "giữ các candidate riêng biệt nếu chưa có rule hợp nhất"; ENTRY-004 **đã** LOCKED (giao vùng) → hiện thực giao vùng ở tầng chạm.
+- Prompt nói `BLOCKED_RULE_UNRESOLVED` cho nhánh thiếu luật; sau DEC-ENTRY-001 cả ba nhánh đủ luật nên không nhánh nào bị chặn. Phần chưa làm được do phụ thuộc: ENTRY-005 "SL/TP chạm trước khi vào" (Context 07) và quote live (Q-074).
+- Prompt gợi ý trạng thái `ACTIVE/ELIGIBLE`; ứng viên chỉ tồn tại khi đủ điều kiện, nên trạng thái là `ACTIVE/CANCELLED/EXPIRED`; "đã chạm" theo dõi bằng `TouchLedger`.
+
+**Test**: `pytest` 1687 passed / 6 skipped; Entry `-W error` 142 passed; ruff PASS. MT5 LIVE UNVERIFIED.
+
+**Vấn đề tồn tại**: Q-103, Q-104, Q-074, SWING-017 (live tắt), Q-097, Q-096, Q-098; hiệu năng ~10 ms/nến trên toàn lịch sử (Context 10). Đã commit + push (2026-11-19).
+
 
 ### 2026-11-17 – Context 05, Prompt #10 – Review, kiểm thử, sửa lỗi & nghiệm thu Trendline Engine
 

@@ -5,6 +5,70 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-18 – Context 06, Prompt #11 – Entry Zone Engine V1.1 (triển khai)
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage: không đo.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS** – **1687 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (đều từ test cũ, không từ Entry), 153 s |
+| Entry, warning = lỗi | `pytest tests/test_entry_*.py -W error` | 0 | **PASS** – **142 passed** |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** (255 file, gồm khối Python trong Markdown) |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **Không chạy – MT5 LIVE: UNVERIFIED** (Entry không gọi MT5) |
+
+So với Prompt #10 (1536/6): +151 test (142 trong `tests/test_entry_*.py`, +9 module trong `test_project_structure.py`). Không test cũ nào bị xóa, skip, xfail hay sửa kỳ vọng.
+
+**Lỗi tìm thấy trong lúc làm và đã sửa trước bàn giao:** lần chạy toàn bộ đầu tiên có **1 FAIL**: `test_trading_safety.py::test_no_mt5_trading_function_anywhere_in_repository`. Nguyên nhân: `tests/test_entry_safety.py` liệt kê tên hàm lệnh MT5 làm chuỗi để cấm, và quét toàn repo bắt được chính các chuỗi đó. Đã bỏ các tên đó khỏi test Entry (quét toàn repo đã bao phủ `strategy/entry/`), chạy lại: PASS.
+
+**Ma trận test (kỳ vọng tính tay, `tests/entry_fixtures.py`):**
+
+| Nhóm | Bằng chứng |
+|---|---|
+| A. Lọc H4/H1 | H4 UP + H1 UP → chỉ BUY; gương DOWN → chỉ SELL; H4 ngược H1 → 0 ứng viên (`h4_DOWN_not_UP`); UNDETERMINED/TRANSITION → 0; H4 warm-up / H4 trễ → `h4_unavailable:...`; H4 vào TRANSITION lúc 14:00 → hủy đúng ở nến H1 đóng 14:00 (nến 13:00 vẫn thấy nến H4 10:00) |
+| B. CORRECTION_ZONE | Nến 51: leg 97→109, vùng 1/3 [104.4, 105], 1/2 [102.4, 103.6], 2/3 [101, 101.6] (cắt theo hành lang); leg mới 97.5→113: 107.8333…, 105.25, 102.6667 (không làm tròn); SELL gương; không Fibonacci; hồi < 1/3 không chạm vùng nào và Dow vẫn UP; ứng viên hết hạn đúng nến tạo + 12 |
+| B. HL_LH_RETEST | Retest L2 97.5 → [96.9, 98.1], pivot xảy ra nến 49, xác nhận close nến 50, ứng viên close nến 51; HL gần nhất (97.5) ≠ Protected (97); HL mới (L3 103) → ứng viên mới; SELL dùng LH |
+| B. TRENDLINE | Vùng theo đường 97 + 0.125·(i − 45) ± 0.6 tại nến 52 và 60; không ứng viên khi chỉ có đường INACTIVE / candidate (nến 48–50); đường v3 thay v2 → hủy `trendline_filter_invalid`, ứng viên mới cho v3 |
+| C. Vòng đời | Ba nguồn cùng tồn tại ở nến 51; nguồn độc lập (nến 54 chỉ CZ, nến 57 chỉ HL); không tạo lại tham chiếu (ENTRY-011); phá Protected → hủy ở chính nến phá; hết hạn 12 nến thực qua cuối tuần (> 48 h đồng hồ); không ứng viên trong warm-up; gap dài → hủy `data_gap` tại giờ mở nến sau gap, gap 3 h không hủy |
+| C. Chạm | Biên trên/dưới BUY (dải Ask = vùng + 0.30) và SELL (dải Bid); gap qua không tính; quote đã trong vùng = chạm đầu; hợp lưu TL ∩ HL = [97.275, 98.1]; h = 6 → 3 tập tối đa {TL, CZ, HL}, một chạm = một sự kiện; quote `FRESHNESS_UNKNOWN`/`STALE`/`CLOCK_SKEW`/`MISSING` → không đánh giá; quan sát cũ hơn trạng thái, vùng không thuộc nến hiện tại, cơ sở giá `last` → `NOT_EVALUATED`; TREND-002 Close trên đường → không chạm; id sự kiện không phụ thuộc quote; polling/restart (`TouchLedger.from_dict`) không trùng; replay theo nến: chạm ở nến 55, 55, 57, 61 |
+| D. An toàn | Prefix (dữ liệu cắt ở 11 điểm) = `state_at`; cache cấu trúc Dow = gọi trực tiếp mọi nến; symbol XAGUSD; đầu vào lệch (symbol, tick, khung H4, trendline của chuỗi khác, trendline BLOCKED) → BLOCKED; quét tĩnh: không MT5/Telegram/Binance/ccxt/mạng/tầng sau/ghi file; cấu hình LOCKED (15 giá trị sai bị từ chối, thiếu khóa, phân số dạng số thực) |
+| Pipeline | Swing/Dow/Trendline **thật** trên chuỗi công thức đóng (biên độ H1 6, H4 15 – không giống thị trường): cả ba nguồn xuất hiện, điều kiện LOCKED đúng ở mọi ứng viên, chạy lặp giống hệt, prefix 200/320/450/600 nến = `state_at` |
+
+**E2E dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc; ReplayMarketDataSource → MarketDataService → Swing/Dow H1 + H4 → Trendline H1 → Entry → chạm mô hình nến):
+- Toàn bộ lịch sử: **40 486** nến H1, **10 637** nến H4, trạng thái READY.
+- **472 ứng viên**:
+  - theo nguồn: CORRECTION_ZONE 324, HL_LH_RETEST 78, TRENDLINE_INTERACTION 70;
+  - theo chiều: BUY 360, SELL 112;
+  - kết thúc: EXPIRED 323, CANCELLED 149.
+- Lý do kết thúc:
+
+  | Lý do | Số |
+  |---|---|
+  | `expired_12_h1_bars` | 323 |
+  | `trendline_filter_invalid` | 93 |
+  | `structural_leg_replaced` | 48 |
+  | `data_gap` | 9 |
+  | `h1_h4_alignment_lost` | 8 |
+  | `protected_structure_broken` | 5 |
+
+- **24** ứng viên trendline/retest kết thúc vì `structural_leg_replaced` và theo ENTRY-011 không quay lại → bằng chứng cho Q-104.
+- Nến đủ điều kiện: 3 583 / 40 486. Lý do thường gặp: `h1_trend` 19 061, `trend_filter` 14 021, H4 TRANSITION 9 181, H4 ngược chiều 2 612, `h4_unavailable` 318.
+- `h`: trung vị 0,629; 467/472 do 0,10·ATR quyết định, 5 do 2·spread.
+- **125 chạm** (mô hình nến): CZ 116, TL 5, HL 4. Không có hợp lưu nào được chạm trên dữ liệu thật.
+- Chạy hai lần: giống hệt.
+- Prefix (no repaint) trên 3 000 nến cuối: phục vụ lại dữ liệu cắt tại `T` qua MarketDataService và chạy lại cả pipeline. 4 điểm cắt chia lịch sử ứng viên (5 / 15 / 23 / 26 ứng viên) – **giống hệt** `state_at(T)`.
+- Thời gian:
+  - 3 000 nến: `analyze_entries` 4,6 s (~1,5 ms/nến);
+  - toàn lịch sử: 409 s (~10 ms/nến), chủ yếu do `TrendlineRunResult.state_at` O(số đường) mỗi nến (Context 05) → Context 10.
+
+**Chưa kiểm chứng / giới hạn:**
+- MT5 LIVE: UNVERIFIED. ATR parity SWING-017: UNVERIFIED → live alert tắt.
+- Chạm bằng quote live: chưa thể (Q-074 – mọi quote là `FRESHNESS_UNKNOWN`).
+- ENTRY-005 "SL/TP lý thuyết bị chạm trước khi vào": chưa hiện thực (cần Risk – Context 07).
+- Exactly-once qua restart: không hứa (Signal Store – Context 08).
+- Python 3.11 (Q-096). Hiệu năng backtest dài (Context 10).
+
+---
+
 ## 2026-11-17 – Context 05, Prompt #10 – Review, kiểm thử & nghiệm thu Trendline Engine
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage: không đo.

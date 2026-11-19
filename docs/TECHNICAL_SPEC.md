@@ -225,6 +225,10 @@ Hồi < 1/3 không làm mất xu hướng nhưng không tạo `CORRECTION_ZONE`;
 
 Quote đã nằm trong vùng ngay khi ứng viên được tạo (lần chạm đầu tiên = quote đầu tiên sau khi tạo? – [PROPOSED diễn giải, cần xác nhận]); giao vùng rỗng (không có vùng hợp lưu, giữ ứng viên riêng?) – [PROPOSED: giao rỗng ≡ không chồng lấn]; ứng viên hết hạn đúng lúc chạm; spread tăng đột biến giữa lúc tạo và lúc chạm (RISK-008 kiểm tra lại).
 
+### 8.3. Hiện thực (Prompt #11, 2026-11-18 – [entry_engine.md](entry_engine.md), D-016 PROPOSED – Q-103)
+
+`src/gold_forecast/strategy/entry/`: `analyze_entries(h1_series, h1_swing, h1_dow, h1_trendlines, h4_dow, spec, settings=)` → `EntryRunResult` (`candidates`, `events`, `bar_records`, `state_at(T)`); `EntryMachine.step(EntryBarView)` là đường code duy nhất cho replay và live; `alertable_zones(state)` (hợp lưu ENTRY-004 ở nến đang hình thành); `evaluate_touch` / `detect_touches(state, TouchObservation, TouchLedger)` → `TouchEvent`; `replay_bar_touches` (mô hình chạm theo nến, chỉ replay). Quyết định của chủ dự án trước khi code: ENTRY-009…012 ([DEC-ENTRY-001](decisions/DEC-ENTRY-001.md)) – trả lời các điểm mở của §8.2: quote đã trong vùng lúc tạo = chạm đầu (ENTRY-010); giao rỗng = không chồng lấn (ENTRY-004, D-016 #6). Ứng viên hết hạn đúng lúc chạm: hết hạn ở **close** nến thứ 12, chạm trong nến đó vẫn tính (D-016). Spread tăng giữa tạo và chạm: kiểm tra ở Risk (RISK-008, Context 07). Không cảnh báo nào được phát ở Context 06 (`alert_eligible=False`).
+
 ---
 
 ## 9. Risk Engine – SL / TP (Context 07)
@@ -352,11 +356,20 @@ trendline:                      # implemented (Prompt #09) - all values LOCKED, 
   line_break: strict_close_normalized_tick   # TREND-002 / TREND-010
   dow_gating: matching_at_birth # TREND-004 / TREND-009
   touch_band: entry_half_width  # TREND-011 (h of ENTRY-003)
-entry:
-  sources: [TRENDLINE_INTERACTION, CORRECTION_ZONE, HL_LH_RETEST]   # ENTRY-008
-  correction_fractions: [0.3333333333, 0.5, 0.6666666667]           # ENTRY-001 (exact 1/3, 1/2, 2/3)
+entry:                          # implemented (Prompt #11) - all values LOCKED, checked on load
+  timeframe: H1                 # ENTRY-006
+  direction_timeframe: H4       # ENTRY-006
+  sources: [TRENDLINE_INTERACTION, CORRECTION_ZONE, HL_LH_RETEST]   # ENTRY-008 (order = ENTRY-004 source order)
+  correction_fractions: ["1/3", "1/2", "2/3"]                       # ENTRY-001 (exact fractions as strings)
   half_width: {atr_mult: 0.10, spread_mult: 2, tick_mult: 2}         # ENTRY-003
+  atr_period: 14                # RISK-013
+  spread_source: h1_bar_spread  # ENTRY-009
   expiry_h1_bars: 12            # ENTRY-005
+  touch_rule: inside_zone       # ENTRY-010
+  recreation: once_per_reference  # ENTRY-011
+  retest_pivot: latest_labeled  # ENTRY-012
+  structural_leg: dow_latest_impulse  # ENTRY-012
+  confluence: intersection      # ENTRY-004
 risk:
   sl_buffer: {atr_mult: 0.25, spread_mult: 1, tick_mult: 2}          # RISK-001
   min_net_rr: 2.0               # RISK-004 (TP-01)
@@ -410,7 +423,7 @@ signal:
 | Swing | SWING-001…023 | Không câu hỏi mở; live alert cần chạy parity (SWING-017) |
 | Dow | FSM DOW-11…22 trên pivot viết tay | Phụ thuộc Swing; thứ tự pivot/Close cùng nến ở tầng Dow (PROPOSED §6.2) |
 | Trendline | TREND-001…011 – **đã hiện thực** (Prompt #09) | Không (D-015 LOCKED; review Prompt #10 xong) |
-| Entry | ENTRY-001…008 | ATR14 theo RISK-013; live alert cần parity |
+| Entry | ENTRY-001…012 – **đã hiện thực** (Prompt #11) | D-016 (Q-103), Q-104 chờ nghiệm thu; ENTRY-005 "SL/TP chạm trước" cần Risk (07); quote live cần Q-074; live alert cần parity |
 | Risk | RISK-001…013; LEV-001…004 (hàm leverage nhận giá làm tham số) | `trade_tick_size` (Context 02); live cần parity ATR |
 | Signal | Khung, TG-08; gắn leverage + R:R | Q-004, Q-071, Q-070, Q-074, Q-075, Q-099 |
 | Telegram | 6 trường + R:R + leverage (TG-10) | Q-072, Q-073, Q-077, Q-100 |
