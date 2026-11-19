@@ -223,6 +223,13 @@ Mốc bảo vệ cấu trúc; kiểu **riêng**, không dùng chung với swing 
 
 `TrendlineEvent`: `kind ∈ {"TOUCH","BREAK"}` (TL-04), `event_time`, `bar_index`, `line_value`, `price_used` (`TOUCH`: râu hoặc quote live trong dải dung sai và nến đã đóng gần nhất đúng phía; `BREAK`: Close nến đã đóng vượt epsilon). `BREAK` không sinh `StructureEvent` (DOW-22).
 
+**Hiện thực (Prompt #09, D-015 LOCKED – tên lớp ở `strategy/trendline/models.py`):**
+- Giữ nguyên ngữ nghĩa các trường trên. `anchor_*_bar_index`, `anchor_*_price`, `pivot_mid_*` nằm trong `AnchorTriple` (truy cập trực tiếp qua thuộc tính của `Trendline`). Thêm: `break_bar_index`, `break_bar_time`, `break_close`, `available_bar_index`, `dow_state_at_birth`, `born_active` (False → `INACTIVE_DOW` từ lúc sinh, TREND-009), `status_bar_index`, `status_reason`, `superseded_by`, `break_line_value`, `break_trigger_close`, `rule_version`, `config_hash`. `Trendline.at(T)` trả phiên bản đúng tại `T`; `value_at(bar_index)` theo trục nến thực.
+- `version`: đếm 1..n mọi đường của một (symbol, timeframe, direction), kể cả đường sinh ra `INACTIVE_DOW`. `trendline_id` = hash(symbol, timeframe, direction, 3 swing id).
+- `TrendlineCandidate` (kiểu riêng, không bao giờ là đường): `candidate_id` (= id đường nếu thành), `anchors`, `opened_at` (= xác nhận anchor_2), `outcome ∈ {PENDING, BORN, EXPIRED}`, `closed_at`.
+- Sự kiện: log của lần chạy `TrendlineEvent` (`event_id`, `kind`, `direction`, `event_time`, `bar_index`, `ordinal`, `reference_id`, `reason_codes`, `line_value`, `price_used`, `dow_state`) với `kind ∈ {CANDIDATE_OPENED, CANDIDATE_EXPIRED, ANCHOR_REJECTED, LINE_AVAILABLE, LINE_BREAK, LINE_INACTIVE_DOW, LINE_SUPERSEDED}` (`LINE_BREAK` = `BREAK` ở trên). `TOUCH` **không** do engine ghi vì dải chạm cần spread live (TREND-011); Context 06 đánh giá bằng `assess_touch` → `TouchAssessment`.
+- `TrendlineState` (view tại `T`): `active_bull`/`active_bear`, `candidate_bull`/`candidate_bear`, `lines`, `events`, `dow_trend`, `last_close`, `status` (READY/WARMING_UP/PAUSED/BLOCKED).
+
 ---
 
 ## 6. CorrectionZone

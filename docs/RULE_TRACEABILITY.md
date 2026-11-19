@@ -165,12 +165,12 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 
 | ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
-| TL-01 | Dựng từ swing hợp lệ đã xác nhận | LOCKED | Prompt #00 | Trendline | – | – | NOT IMPLEMENTED (cơ sở: TREND-001) |
-| TL-02 | Dow quyết định xu hướng; trendline hỗ trợ | LOCKED | Prompt #00 | Trendline, Dow | – | – | NOT IMPLEMENTED (ràng buộc phụ thuộc – test import/hướng ghi) |
-| TL-03 | Trendline không thay tín hiệu đảo chiều Dow | LOCKED | Prompt #00 | Trendline, Dow | – | – | NOT IMPLEMENTED |
-| TL-04 | Chạm ≠ phá | LOCKED | Prompt #00 | Trendline | – | – | NOT IMPLEMENTED (cơ sở: TREND-002) |
-| TL-05 | Phá cấu trúc Dow theo close + Protected, không theo trendline | LOCKED | Prompt #00 | Dow | – | – | NOT IMPLEMENTED |
-| TL-06 | Không dùng swing tương lai vẽ lại trendline | LOCKED | Prompt #00 | Trendline | – | – | NOT IMPLEMENTED (cơ sở: TREND-006) |
+| TL-01 | Dựng từ swing hợp lệ đã xác nhận | LOCKED | Prompt #00 | Trendline | `strategy/trendline/` `machine.py` (`_triple`), `engine.py` | `test_trendline_engine.py` `test_tl_01_unconfirmed_pivot_is_never_an_anchor`, `test_trend_001_minor_pivots_are_ignored`; `test_trendline_temporal.py` `test_pivot_used_only_from_confirmed_at` | VERIFIED |
+| TL-02 | Dow quyết định xu hướng; trendline hỗ trợ | LOCKED | Prompt #00 | Trendline, Dow | `strategy/trendline/` `engine.py` (`_trend_after` đọc sự kiện Dow) | `test_trendline_engine.py` `test_dow_reversal_event_is_read_not_recomputed`; `test_trendline_pipeline.py` `test_active_line_only_while_dow_matches_and_one_per_direction`, `test_package_only_depends_on_lower_layers` | VERIFIED |
+| TL-03 | Trendline không thay tín hiệu đảo chiều Dow | LOCKED | Prompt #00 | Trendline, Dow | `strategy/trendline/` (không tạo `StructureEvent`) | `test_trendline_engine.py` `test_dow_22_trendline_break_never_touches_dow`; `test_trendline_pipeline.py` `test_trendline_never_changes_dow` | VERIFIED |
+| TL-04 | Chạm ≠ phá | LOCKED | Prompt #00 | Trendline | `strategy/trendline/` `geometry.py` (`assess_touch` / `closes_beyond_line`) | `test_trendline_geometry.py` `test_tl_04_touch_is_not_a_break`, `test_trend_011_touch_needs_band_and_correct_closed_side` | VERIFIED |
+| TL-05 | Phá cấu trúc Dow theo close + Protected, không theo trendline | LOCKED | Prompt #00 | Dow | `strategy/dow/` (DOW-14/15/17); trendline không ghi sự kiện Dow | `test_trendline_engine.py` `test_trend_002_close_beyond_line_breaks_it` (Dow vẫn UP), `test_trend_004_dow_transition_deactivates_line` (đường chưa phá, Dow quyết định) | VERIFIED |
+| TL-06 | Không dùng swing tương lai vẽ lại trendline | LOCKED | Prompt #00 | Trendline | `strategy/trendline/` `models.py` (`at`), `engine.py` (`state_at`) | `test_trendline_temporal.py` `test_trend_006_lines_never_repaint`, `test_eng_31_truncated_run_equals_full_run_viewed_at_t` | VERIFIED |
 | TL-07 | Neo, cập nhật, vô hiệu, chạm/phá, trục thời gian | SUPERSEDED by TREND-001…004 | Q-030…Q-032, DEC-PACK | Trendline | – | – | N/A |
 
 ### 1.5. ENT – Entry
@@ -239,19 +239,25 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 | DOW-21 | FSM UNDETERMINED/UP/DOWN/TRANSITION; xử lý theo thời điểm xác nhận | LOCKED | DEC-PACK | Dow | `strategy/dow/fsm.py` (`DowMachine.process_bar`), `engine.py` | F `test_dow_21_pivot_decision_table`, F `test_dow_21_transition_to_up_and_no_auto_restore_without_the_pair`, F `test_dow_21_lh_confirmed_before_the_break_does_not_count`, T `test_dow_21_events_are_in_availability_order`, T `test_fixture_exercises_every_transition_kind`, V `test_hard_1_2_*`, `test_hard_4_*`, `test_hard_5_*`, `test_hard_6_8_*`, `test_hard_7_*`, `test_hard_9_*`, `test_hard_10_*` (trạng thái từng nến), P `test_end_to_end_offline_timeline_matches_closes_and_confirmations` | VERIFIED (FSM tầng Dow); thứ tự cùng nến PROPOSED (D-014 #2, Q-101 a); "no countertrend alerts" thực thi ở Context 06/08 |
 | DOW-22 | Chỉ Dow quyết định hướng; trendline không đổi trạng thái Dow | LOCKED | DEC-PACK | Dow, Trendline | `strategy/dow/engine.py` (không có đầu vào trendline) | F `test_dow_22_engine_has_no_trendline_input`, E `test_dow_imports_no_mt5_network_or_later_layers` | VERIFIED (tầng Dow); phía Trendline – Context 05 |
 
-### 1.10. V1.1 – TREND-001…006 (DEC-PACK)
+### 1.10. V1.1 – TREND-001…011 (DEC-PACK, DEC-AGENT-001, DEC-TREND-001)
+
+*Prompt #09 (2026-11-17):* code `src/gold_forecast/strategy/trendline/`, test `tests/test_trendline_*.py`.
 
 *Prompt #07 (2026-11-17):* code `src/gold_forecast/strategy/dow/` – xem chú thích viết tắt test ở mục 1.3. Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
 
 | ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
-| TREND-001 | Dựng L1→H1→L2 (L2>L1, nến đóng phá H1) / đối xứng; neo Structural | LOCKED | DEC-PACK | Trendline | – | `test_trend_001_bull_line_requires_close_break_of_h1` | NOT IMPLEMENTED (làm rõ: TREND-007) |
-| TREND-002 | Chạm = râu/giá live vào dải dung sai, nến đóng đúng phía; phá = nến đóng vượt epsilon | LOCKED | DEC-PACK | Trendline | – | `test_trend_002_wick_breach_is_not_break` | NOT IMPLEMENTED |
-| TREND-003 | Nội suy theo chỉ số nến thực, không nến cuối tuần giả | LOCKED | DEC-PACK | Trendline | – | `test_trend_003_interpolation_uses_bar_index` | NOT IMPLEMENTED |
-| TREND-004 | Một đường hoạt động mỗi symbol/tf/chiều; có phiên bản; vô hiệu khi Dow đổi hướng | LOCKED | DEC-PACK | Trendline | – | `test_trend_004_single_active_line_versioned` | NOT IMPLEMENTED |
-| TREND-005 | Bộ lọc: BUY cần Close H1 trên đường tăng hoạt động; không đường → không tín hiệu | LOCKED | DEC-PACK | Entry, Signal | – | `test_trend_005_no_active_line_no_signal` | NOT IMPLEMENTED (làm rõ: TREND-007) |
-| TREND-006 | Đường chỉ có sau khi neo + điều kiện phá xác nhận; không phát tín hiệu hồi tố | LOCKED | DEC-PACK | Trendline, Signal | – | `test_trend_006_no_retroactive_signals` | NOT IMPLEMENTED |
-| TREND-007 | Close > H1 / Close < L1 strict; TREND-001/005 là quyết định V1.1; bộ lọc không phải nguồn Entry | LOCKED (delegation) | DEC-AGENT-001 | Trendline | – | `test_trend_007_wick_above_h1_does_not_activate_line` | NOT IMPLEMENTED |
+| TREND-001 | Dựng L1→H1→L2 (L2>L1, nến đóng phá H1) / đối xứng; neo Structural | LOCKED | DEC-PACK | Trendline | `strategy/trendline/` `machine.py` | `test_trendline_engine.py` `test_trend_001_valid_structure_builds_line_through_anchor_1_and_anchor_2`, `test_trend_001_no_line_before_close_break`, `test_trend_001_anchors_are_three_consecutive_structural_pivots`; `test_trendline_pipeline.py` `test_end_to_end_lines_are_consistent_with_candles_pivots_and_dow` | VERIFIED (cửa sổ phá: D-015 LOCKED) |
+| TREND-002 | Chạm = râu/giá live vào dải dung sai, nến đóng đúng phía; phá = nến đóng vượt epsilon | LOCKED | DEC-PACK | Trendline | `strategy/trendline/` `geometry.py`, `machine.py` (`_check_break`) | `test_trendline_engine.py` `test_trend_002_close_beyond_line_breaks_it`, `test_trend_002_wick_through_line_is_not_a_break`, `test_trend_002_broken_line_stays_invalid_when_price_returns`; `test_trendline_geometry.py` `test_trend_011_touch_*` | VERIFIED (TOUCH đánh giá bằng hàm; ghi sự kiện chạm ở Context 06) |
+| TREND-003 | Nội suy theo chỉ số nến thực, không nến cuối tuần giả | LOCKED | DEC-PACK | Trendline | `strategy/trendline/` `geometry.py` (`line_value`), `models.py` (`value_at`) | `test_trendline_geometry.py` `test_trend_003_line_value_is_linear_in_bar_index`; `test_trendline_temporal.py` `test_trend_003_weekend_between_anchors_does_not_change_slope`, `test_trend_003_missing_bar_adds_no_index` | VERIFIED |
+| TREND-004 | Một đường hoạt động mỗi symbol/tf/chiều; có phiên bản; vô hiệu khi Dow đổi hướng | LOCKED | DEC-PACK | Trendline | `strategy/trendline/` `machine.py` (bước 4–5), `snapshot.py` | `test_trendline_engine.py` `test_trend_004_*` (7 test), `test_no_duplicate_lines_or_candidates_for_one_structure_event` | VERIFIED |
+| TREND-005 | Bộ lọc: BUY cần Close H1 trên đường tăng hoạt động; không đường → không tín hiệu | LOCKED | DEC-PACK | Entry, Signal | `strategy/trendline/` `filters.py` (`trend_filter`) | `test_trendline_engine.py` `test_trend_010_close_exactly_on_line_is_not_a_break`, `test_trend_009_opposite_line_born_in_transition_is_inactive`, `test_dow_not_ready_marks_trendlines_not_usable`; `test_trendline_temporal.py` `test_trend_006_no_retroactive_filter_pass` | PARTIAL EVIDENCE (hàm đánh giá có; áp vào setup ở Context 06/08) |
+| TREND-006 | Đường chỉ có sau khi neo + điều kiện phá xác nhận; không phát tín hiệu hồi tố | LOCKED | DEC-PACK | Trendline, Signal | `strategy/trendline/` `models.py` (`available_at`, `at`) | `test_trendline_temporal.py` `test_trend_006_line_does_not_exist_before_available_at`, `test_trend_006_lines_never_repaint`, `test_trend_006_no_retroactive_filter_pass` | VERIFIED (tầng Trendline; tín hiệu: Context 08) |
+| TREND-007 | Close > H1 / Close < L1 strict; TREND-001/005 là quyết định V1.1; bộ lọc không phải nguồn Entry | LOCKED (delegation) | DEC-AGENT-001 | Trendline | `strategy/trendline/` `geometry.py` (`breaks_middle_pivot`) | `test_trendline_geometry.py` `test_trend_007_break_prerequisite_is_strict_close`; `test_trendline_engine.py` `test_trend_007_close_beyond_middle_pivot_makes_line_available`, `test_trend_007_wick_beyond_h1_or_close_equal_does_not_build_line` | VERIFIED |
+| TREND-008 | L2 phải có nhãn Dow HL / H2 nhãn LH | LOCKED (chủ dự án) | DEC-TREND-001 | Trendline | `strategy/trendline/` `machine.py` (`_REQUIRED_LABEL`), `settings.py` | `test_trendline_engine.py` `test_trend_008_anchor_2_must_carry_dow_label_hl_lh`, `test_trend_008_hl_just_beyond_epsilon_is_an_anchor` | VERIFIED |
+| TREND-009 | ACTIVE chỉ khi Dow cùng chiều lúc hình thành; không tự bật lại | LOCKED (chủ dự án) | DEC-TREND-001 | Trendline | `strategy/trendline/` `machine.py` (`_birth`) | `test_trendline_engine.py` `test_trend_009_line_born_before_dow_confirms_is_never_active`, `test_trend_009_opposite_line_born_in_transition_is_inactive` | VERIFIED |
+| TREND-010 | Phá strict theo độ chính xác tick, không buffer | LOCKED (chủ dự án) | DEC-TREND-001 | Trendline | `strategy/trendline/` `geometry.py` (`side_of`, `closes_beyond_line`) | `test_trendline_geometry.py` `test_trend_010_line_break_is_strict_close_without_buffer`, `test_side_of_uses_normalized_tick_precision`; `test_trendline_engine.py` `test_trend_010_close_exactly_on_line_is_not_a_break` | VERIFIED |
+| TREND-011 | Dải chạm = `h` của ENTRY-003 | LOCKED (chủ dự án) | DEC-TREND-001 | Trendline, Entry | `strategy/trendline/` `geometry.py` (`assess_touch`, `h` bắt buộc) | `test_trendline_geometry.py` `test_trend_011_touch_needs_band_and_correct_closed_side`, `test_trend_011_band_has_no_default_and_must_be_positive`, `test_trend_011_touch_mirror_for_bear_lines` | PARTIAL EVIDENCE (tính `h` ở Context 06) |
 
 ### 1.11. V1.1 – ENTRY-001…008 (DEC-PACK)
 
@@ -399,3 +405,34 @@ Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository
 - Kiểm toán 6 lớp (rule, phân loại, Protected, FSM, thời gian, tích hợp) trên toàn bộ `strategy/dow/`. **Không** phát hiện sai logic Dow so với rule LOCKED. **Lỗi kỹ thuật đã sửa** (test hồi quy fail trước khi sửa, `tests/test_dow_review.py`): R1 pivot Swing xác nhận sau nến cuối bị lọc bỏ im lặng → `swing_contract_violation`; R2 snapshot tự mâu thuẫn làm engine crash → `snapshot_inconsistent`; R3 JSON snapshot hỏng ném lỗi thô → `DowSnapshotError`. D-014 bổ sung #11.
 - Bằng chứng thêm: kịch bản Protected 01–07 và ca khó 1–10 với trạng thái **từng nến**; tick 0.1/0.25, symbol khác XAUUSD (GEN-02); prefix 100/200/300; pipeline ReplayMarketDataSource → MarketDataService → Swing → Dow (H1/H4) với replay từng nến = batch; cổng chất lượng dữ liệu (LIVE gap, manifest lệch, ATR tạm dừng, OHLC sai, thiếu dữ liệu, stale); kiểm chứng toàn bộ dữ liệu thật `data/raw` (TEST_REPORT).
 - Phân loại không đổi so với 4.6: VERIFIED như 4.6; PARTIAL: DOW-04 (Q-028), DOW-18 (Ask/Bid – 06/07), DOW-20 (runtime – 08/10). Diễn giải D-014 vẫn PROPOSED (Q-101). Live alert tắt (SWING-017).
+
+### 4.8. Cập nhật 2026-11-17 – Context 05, Prompt #09 (Trendline Engine)
+
+- Trước khi code: chủ dự án chốt TREND-008…011 ([DEC-TREND-001](decisions/DEC-TREND-001.md)) và chấp nhận mặc định Q-101 (D-014 LOCKED).
+- Hiện thực `strategy/trendline/`. **VERIFIED:** TL-01…06, TREND-001…004, TREND-006…010.
+- **PARTIAL EVIDENCE:**
+  - TREND-005: hàm `trend_filter` có, việc áp vào setup thuộc Context 06/08.
+  - TREND-011: `assess_touch` có, việc tính `h` thuộc Context 06.
+- Diễn giải kỹ thuật D-015: chủ dự án duyệt ở Prompt #10 (Q-102 đóng).
+- Live alert vẫn tắt (SWING-017).
+
+### 4.9. Cập nhật 2026-11-17 – Context 05, Prompt #10 (Review, kiểm thử & nghiệm thu Trendline)
+
+- Kiểm toán lại từng rule TL-01…06, TREND-001…011 trên `strategy/trendline/`. **Không** phát hiện sai logic so với rule LOCKED, **không** có look-ahead/repaint.
+- Lỗi kỹ thuật đã sửa, có test hồi quy trong `tests/test_trendline_review.py`; trước khi sửa đã tái hiện thực tế:
+  - R1 (P2): hàm hình học công khai nhận NaN/inf → `OverflowError` hoặc NaN âm thầm.
+  - R2 (P1): snapshot bị sửa neo/Close vẫn resume, cho lịch sử khác batch.
+  - R3 (P2): snapshot JSON chứa NaN được nạp.
+- Bằng chứng bổ sung cho TREND-001/007:
+  - phá trên đúng nến xác nhận pivot kế tiếp;
+  - sinh và bị phá cùng nến (TREND-002/010).
+- Bằng chứng bổ sung cho TREND-003: tuần DST Mỹ/EU.
+- Bằng chứng bổ sung cho TREND-004/009:
+  - BULL và BEAR không bao giờ cùng ACTIVE;
+  - snapshot tại mọi nến;
+  - dữ liệu đến theo khối;
+  - prefix pipeline 200/400 nến.
+- Bằng chứng H1/H4: DST + chỉ nến H4 đã đóng.
+- Bằng chứng GEN-02: tick 0.1/0.25, symbol XAGUSD.
+- Phân loại không đổi so với 4.8: TREND-005, TREND-011 vẫn PARTIAL vì phần còn lại thuộc Context 06/08.
+- D-015 LOCKED (Q-102).

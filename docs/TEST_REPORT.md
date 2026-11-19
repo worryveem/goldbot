@@ -5,6 +5,124 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-17 – Context 05, Prompt #10 – Review, kiểm thử & nghiệm thu Trendline Engine
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage: không đo.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS** – **1536 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (đều từ test cũ ngoài Swing/Dow/Trendline), 488 s |
+| Trendline, warning = lỗi | `pytest tests/test_trendline_*.py -W error` | 0 | **PASS** – **180 passed** |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** (238 file) |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **Không chạy – MT5 LIVE: UNVERIFIED** (Trendline không gọi MT5) |
+
+So với Prompt #09 (1495/6): +41 test (`tests/test_trendline_review.py`). Không test cũ nào bị xóa, skip, xfail hay sửa kỳ vọng. Không có lỗi tồn tại từ trước Prompt #10.
+
+**Kiểm toán:**
+- Đối chiếu từng nhánh của `machine.py` (5 bước/nến), `engine.py` (kiểm tra đầu vào, resume, `state_at`, `_trend_after`), `geometry.py`, `filters.py`, `snapshot.py` với TL-01…06, TREND-001…011, DOW-22 và D-015.
+- **Không phát hiện sai logic chiến lược, look-ahead hay repaint.**
+
+**Lỗi tìm thấy và đã sửa** (tái hiện thực tế trước khi sửa; test hồi quy trong `tests/test_trendline_review.py`):
+
+| # | Mức | File / hàm | Bằng chứng trước sửa | Sửa | Test |
+|---|---|---|---|---|---|
+| R1 | P2 | `geometry.side_of`, `line_value`, `assess_touch` | `side_of(inf, …)` → `OverflowError`; `side_of(nan, …)` → "cannot convert float NaN"; `line_value(nan, …)` → trả `nan` âm thầm | Kiểm tra hữu hạn, ném `ValueError` rõ ràng | `test_r1_*` (9) |
+| R2 | P1 | `snapshot.snapshot_problems` (+ `engine._bar_problems`) | Snapshot có neo của v2 bị sửa (`anchor_1_price` 50) vẫn resume READY, cho v2 BROKEN thay vì SUPERSEDED như batch → lịch sử khác sau restart | Đối chiếu neo với swing đã dùng (3 pivot liên tiếp, giá, nến, nhãn, nến xác nhận, id, đường = ứng viên) và Close phá / Close gây phá / `available_at` với nến thật → `snapshot_inconsistent` | `test_r2_*` (5) |
+| R3 | P2 | `models.AnchorTriple`, `Trendline` | `TrendlineSnapshot.from_dict` nạp `break_close = NaN` | Model từ chối giá không hữu hạn → `TrendlineSnapshotError` | `test_r3_nan_price_in_snapshot_json_is_refused` |
+
+**Ma trận bổ sung** (kỳ vọng tính tay):
+
+| Nhóm | Bằng chứng mới |
+|---|---|
+| Uptrend / Downtrend | Phá đúng trên nến xác nhận pivot kế tiếp → vẫn sinh đường (bước 1 trước bước 2); sinh và bị phá cùng nến (giá trị 108.5, Close 105). Cả hai chiều. |
+| Dow | BULL và BEAR không bao giờ cùng ACTIVE; bộ lọc không bao giờ qua khi TRANSITION/UNDETERMINED (mọi nến, 4 kịch bản) |
+| Lifecycle | Snapshot JSON ở **mọi** nến của T, S, T-gương → resume = batch; dữ liệu đến theo khối (3 cách chia) = batch |
+| Temporal | Tuần DST Mỹ 2026-03-08, EU 2026-03-29 / 2026-10-25, Mỹ 2026-11-01: khoảng giờ cuối tuần 50–53 h nhưng đường không đổi; H4/H1 qua DST: `h4_as_of` = nến H4 đóng gần nhất ≤ T, không bao giờ nến sau |
+| Projection | Biên `bar_index_at` (open thuộc nến, close = open nến sau, giờ đóng cửa thứ Sáu → None, trước nến đầu → None); tick 0.25: Close đúng trên đường = ON, không phá |
+| Input | Nến trùng / sai thứ tự không tạo được `CandleSeries` (engine không bao giờ nhận) |
+| Integration | Prefix 200/400 nến của pipeline (H1, H4) = full `state_at(T)`; không bao giờ hai đường ACTIVE |
+
+**E2E dữ liệu thật `data/raw`** (cùng script chỉ đọc của #09, chạy lại sau sửa đổi):
+- Mọi số liệu đường / ứng viên / từ chối / tuổi đường / tỷ lệ qua lọc / căn chỉnh **giống hệt** Prompt #09 (so bằng `diff`).
+- Replay từng nến 60 nến cuối: **0** sai khác, kết quả cuối == batch, chạy lặp giống hệt (H1, H4).
+- Thời gian lần này: batch H1 1,26 s, `update` trung vị 679 ms. Chậm hơn #09 khoảng 3 lần ở **cả** batch lẫn update, nên đây là do tải máy khi đo. Hai kiểm tra mới chỉ duyệt ≤ vài trăm đường lúc resume.
+
+**Chưa kiểm chứng / giới hạn:**
+- MT5 LIVE: UNVERIFIED.
+- ATR parity SWING-017: UNVERIFIED → live alert tắt.
+- Python 3.11 (Q-096).
+- Backtest từng nến O(n²) do hash chain (Context 10).
+- `TOUCH` chưa thành sự kiện (Context 06).
+
+---
+
+## 2026-11-17 – Context 05, Prompt #09 – Trendline Engine V1.1 (triển khai)
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage: không đo.
+
+| Kiểm tra | Lệnh | Kết quả |
+|---|---|---|
+| Toàn bộ | `pytest` | **PASS** – **1495 passed, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (đều từ test cũ ngoài Swing/Dow/Trendline) |
+| Trendline, warning = lỗi | `pytest tests/test_trendline_*.py -W error` | **PASS** – **139 passed**, 0 warning |
+| Hồi quy an toàn / cấu trúc | `pytest tests/test_trading_safety.py tests/test_project_structure.py tests/test_trendline_pipeline.py` | **PASS** – 147 passed |
+| Lint / format | `ruff check .` / `ruff format --check .` | **PASS** / **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | **Không chạy** (UNVERIFIED trong prompt này; Trendline không gọi MT5) |
+
+So với Prompt #08 (1348/6): +147 = 139 test Trendline (`test_trendline_engine.py` 49, `test_trendline_geometry.py` 35, `test_trendline_temporal.py` 45, `test_trendline_pipeline.py` 10) + 8 module mới trong `test_project_structure.py`. Không test cũ nào bị xóa, skip hay sửa kỳ vọng. Market Data / Swing / Dow: không đổi logic (chỉ đổi chữ docstring Dow vì Q-101 đã duyệt).
+
+**Phủ yêu cầu Prompt #09 §11** (BULL và BEAR = gương giá của cùng kịch bản, kỳ vọng tính tay trong `tests/trendline_fixtures.py`):
+
+| Nhóm | Test tiêu biểu |
+|---|---|
+| A/B Dựng đường | cấu trúc hợp lệ, chưa phá H1/L1, Close phá, râu vượt hoặc Close **bằng** H1 (không phá, ứng viên hết hạn), neo EL/LL/EH/HH bị từ chối (TREND-008, biên epsilon 0.02/0.03), pivot chưa xác nhận, MINOR bị bỏ qua |
+| C Dow | UP/DOWN: đường ACTIVE; TRANSITION: đường INACTIVE_DOW dù chưa bị phá; đường sinh trước khi Dow xác nhận → không bao giờ ACTIVE (TREND-009); đường ngược chiều sinh trong TRANSITION → INACTIVE; Protected HL đổi → đường không dựng lại; WARMING_UP → không qua lọc; Swing BLOCKED → BLOCKED |
+| D Phiên bản | v1/v2/v3, thay đường (SUPERSEDED + `superseded_by`), `at(T)` giữ lịch sử, ≤ 1 đường ACTIVE mỗi chiều ở **mọi** nến, không trùng id, mọi đổi trạng thái có sự kiện + lý do, id deterministic |
+| E Thời gian | cắt dữ liệu tại mọi nến = full `state_at(T)` (5 kịch bản), không repaint, TREND-005 không hồi tố, timestamp naive/tương lai bị từ chối, UTC, cuối tuần giữa hai neo (độ dốc theo chỉ số nến), nến thiếu, nến đang hình thành không thấy được, H4 chỉ nến đã đóng / H4 trễ → UNAVAILABLE, Swing/Dow trễ hoặc từ chuỗi khác (hash chain) → BLOCKED |
+| Restart | incremental từng nến = batch; JSON snapshot round-trip + resume = batch; lịch sử đổi / pivot đổi / snapshot tự mâu thuẫn / file hỏng / danh tính khác → BLOCKED hoặc `TrendlineSnapshotError`; không ghi đè snapshot cũ hơn / run khác |
+| F Tích hợp | ReplayMarketDataSource → MarketDataService → Swing → Dow → Trendline (H1 660 nến, H4 600 nến): mọi đường khớp nến/pivot/Dow, đường ACTIVE chỉ khi Dow cùng chiều, replay 120 nến cuối từng nến = batch; package không import MT5/Telegram/HTTP; chỉ phụ thuộc tầng dưới (ENG-13); quét toàn repo cấm hàm lệnh MT5 vẫn PASS |
+
+**Lỗi tìm thấy khi viết test:** không có lỗi logic engine. 4 kỳ vọng test viết sai đã sửa sau khi đối chiếu tính tay:
+- ứng viên ở nến 9 đã thành đường từ nến 7;
+- log của đường bắt đầu bằng `CANDIDATE_OPENED`, vì đường dùng chung id với ứng viên;
+- thời điểm H4 chưa UP phải sớm hơn;
+- `now` giữa nến -9 nghĩa là nến cuối thấy được là -10.
+
+Test an toàn toàn repo bắt được tên hàm lệnh viết dạng chuỗi trong một test mới → bỏ phần trùng, giữ kiểm tra import.
+
+**End-to-end trên toàn bộ dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc; không phải test tự động; warm-up 250, `updated_protection`):
+
+| | H1 | H4 |
+|---|---|---|
+| Nến / pivot Structural | 40 486 / 1 322 | 10 637 / 344 |
+| Trạng thái | READY | READY |
+| Đường | 393 | 105 |
+| Sinh ACTIVE / sinh INACTIVE | 155 / 238 | 45 / 60 |
+| Dow lúc sinh INACTIVE | TRANSITION 169, UNDETERMINED 1, UP 32 và DOWN 36 (đường ngược chiều) | TRANSITION 36, UNDETERMINED 1, UP 10, DOWN 13 |
+| Kết cục | BROKEN 117, SUPERSEDED 37, INACTIVE_DOW 239 | BROKEN 31, SUPERSEDED 14, INACTIVE_DOW 60 |
+| Ứng viên BORN / EXPIRED | 393 / 293 | 105 / 79 |
+| Neo bị từ chối | HH 341, LL 290, EH 3, thiếu pivot 2 | HH 88, LL 69, EL 1, thiếu pivot 2 |
+| Tuổi đường ACTIVE (nến) | trung vị 35, tối đa 372 | trung vị 31, tối đa 197 |
+| Batch | 0,39 s | 0,09 s |
+| Replay từng nến 60 nến cuối | **0** sai khác, kết quả cuối == batch | **0** sai khác, == batch |
+| `update` incremental | trung vị 173 ms | trung vị 159 ms |
+| Chạy lặp | giống hệt | giống hệt |
+
+- Trạng thái cuối: H1 DOWN, không đường ACTIVE; H4 TRANSITION.
+- TREND-005 qua lọc (mẫu 3 096 nến H1): BUY 11 %, SELL 7,5 %.
+- Căn chỉnh H1/H4 (mẫu): BUY ALIGNED 306 / MISALIGNED 1 619; SELL ALIGNED 159 / MISALIGNED 1 766.
+
+Đây là mô tả hành vi, **không** phải bằng chứng lợi nhuận (GEN-05).
+
+**Chưa kiểm chứng / giới hạn:**
+- ATR parity MT5 (SWING-017) vẫn UNVERIFIED → live alert tắt.
+- Chưa chạy MT5 thật trong prompt này.
+- Python 3.11 (Q-096).
+- Hiệu năng: `update` incremental tốn ~0,17 s trên 40k nến, chủ yếu do kiểm tra hash chain toàn tiền tố khi resume. Cùng lớp chi phí với Dow, nên backtest từng nến có độ phức tạp O(n²) (Context 10).
+- `TOUCH` chưa được ghi thành sự kiện (Context 06 tính `h`).
+- Diễn giải D-015 chờ Q-102.
+
+---
+
 ## 2026-11-17 – Context 04, Prompt #08 – Review, kiểm thử & nghiệm thu Dow Engine
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage: không đo (repo không cấu hình `pytest-cov`).

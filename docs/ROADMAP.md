@@ -14,9 +14,9 @@ Trạng thái: `TODO` · `IN PROGRESS` · `BLOCKED` (chờ câu hỏi mở) · `
 | 01 | Repository Audit & Specification | #01, #02 | COMPLETED (#01, #02) – chờ chủ dự án nghiệm thu | Q-001, Q-003, Q-007 còn mở (quản trị, không chặn) |
 | 02 | Market Data Engine | #03, #04 | **IN PROGRESS** – #03 triển khai, #04 kiểm thử/hardening + chạy MT5 thật xong về kỹ thuật (2026-11-17); chủ dự án chấp nhận **đủ làm nền cho Context 03** (offline), **chưa** đủ điều kiện live | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy – ENG-01, hoặc chấp nhận 3.13); Q-097 (lịch sử chưa đồng bộ lúc terminal khởi động – chốt trước live, Context 08); ATR parity SWING-017 UNVERIFIED (không chặn Context 03 offline) |
 | 03 | Swing Detection Engine | #05, #06 | **READY FOR OWNER ACCEPTANCE** – #05 triển khai, #06 review + sửa 3 lỗi + kiểm thử biên (2026-11-17). Đề xuất: **DONE về offline**, Context 04 được bắt đầu; **live alert/Telegram vẫn DISABLED** | Chủ dự án nghiệm thu + Q-098 (D-013); live blockers: SWING-017 ATR parity UNVERIFIED, Q-097 (Context 08), Q-074, Q-096 |
-| 04 | Dow Structure Engine | #07, #08 | **READY FOR ACCEPTANCE (offline)** – #07 triển khai `strategy/dow/`; #08 kiểm toán 6 lớp, sửa 3 lỗi kỹ thuật fail closed (R1–R3) + tối ưu kiểm tra hợp đồng pivot, 539 test Dow, pipeline ReplayMarketDataSource → Swing → Dow, kiểm chứng toàn bộ dữ liệu thật (2026-11-17). Đề xuất **DONE về offline**; **live alert/Telegram vẫn DISABLED** | Chủ dự án nghiệm thu + Q-101 (D-014); live blockers: SWING-017 ATR parity UNVERIFIED, Q-097, Q-074, Q-096; Context 03 chờ nghiệm thu + Q-098 |
-| 05 | Trendline Engine | #09, #10 | TODO – rule đã LOCKED (TREND-001…007); bắt đầu sau nghiệm thu Context 04 (bàn giao: AGENT_HANDOFF) | Câu hỏi nhỏ cho #09: TREND-001 "L2 > L1" so giá strict hay theo nhãn HL (dung sai DOW-11)? |
-| 06 | Entry Zone Engine | #11, #12 | TODO – rule đã LOCKED (ENTRY-001…008) | Q-074 (nhịp quote) cho phần live |
+| 04 | Dow Structure Engine | #07, #08 | **READY FOR ACCEPTANCE (offline)** – #07 triển khai `strategy/dow/`; #08 kiểm toán + sửa R1–R3; **Q-101 đã đóng** (chủ dự án chấp nhận mặc định, D-014 LOCKED, 2026-11-17). Đề xuất **DONE về offline**; **live alert/Telegram vẫn DISABLED** | Chủ dự án nghiệm thu; live blockers: SWING-017 ATR parity UNVERIFIED, Q-097, Q-074, Q-096; Context 03 chờ nghiệm thu + Q-098 |
+| 05 | Trendline Engine | #09, #10 | **COMPLETED (offline)** – #09 triển khai `strategy/trendline/` (TREND-001…011, DEC-TREND-001); #10 (2026-11-17) review + sửa R1–R3 (fail closed), 41 test review, E2E dữ liệu thật; chủ dự án chấp nhận Q-102 (D-015 LOCKED). **Live alert/Telegram vẫn DISABLED** | Không (live blockers chung: SWING-017, Q-097, Q-074, Q-096) |
+| 06 | Entry Zone Engine | #11, #12 | **NEXT** – rule đã LOCKED (ENTRY-001…008, TREND-005/011 đầu vào từ Context 05); bàn giao: AGENT_HANDOFF | Q-074 (nhịp quote) cho phần live |
 | 07 | SL / TP / Risk Engine | #13, #14 | TODO – rule đã LOCKED (RISK-001…013, **LEV-001…004**) | Không (hàm leverage nhận giá làm tham số; Q-099/Q-100 không chặn) |
 | 08 | Signal Engine | #15, #16 | BLOCKED | Q-004, Q-070, Q-071, Q-074, Q-075 (Q-076 đã chốt: TG-08); Q-099 (giá Entry cho leverage) |
 | 09 | Telegram Notification | #17, #18 | BLOCKED | Q-072, Q-073, Q-077; Q-100 (hiển thị leverage, R:R) |
@@ -43,7 +43,8 @@ Gán HH/HL/LH/LL, Protected HL/LH, trạng thái xu hướng theo DOW-01…06, D
 *Prompt #07:* hiện thực – [dow_engine.md](dow_engine.md). Prompt #08: review, edge-case test, sửa lỗi, nghiệm thu trước Context 05.
 
 ### 05 – Trendline Engine (#09, #10)
-Trendline từ swing đã xác nhận, sự kiện chạm/phá (TL-01…TL-07).
+Trendline từ swing đã xác nhận, sự kiện chạm/phá (TL-01…TL-06, TREND-001…011).
+*Prompt #09:* hiện thực – [trendline_engine.md](trendline_engine.md). *Prompt #10:* review, kiểm thử biên, sửa R1–R3, nghiệm thu (2026-11-17).
 
 ### 06 – Entry Zone Engine (#11, #12)
 Vùng Entry từ các nguồn ENT-04, kiểm tra nhất quán với Dow (ENT-06, ENT-08).
@@ -70,6 +71,8 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-11-17 | #10 | Context 05 → COMPLETED (offline): review, sửa R1 (giá không hữu hạn), R2 (snapshot bị sửa neo/Close → fail closed), R3 (NaN trong JSON); +41 test; Q-102 đóng (D-015 LOCKED); Context 06 → NEXT. Live vẫn tắt. |
+| 2026-11-17 | #09 | Context 05 → IMPLEMENTED – READY FOR REVIEW: Trendline Engine `strategy/trendline/`, mục `trendline` trong `configs/strategy.yaml`, 139 test mới, DEC-TREND-001 (TREND-008…011 LOCKED), D-015 (PROPOSED), Q-102; Q-101 đóng (D-014 LOCKED). Swing/Dow/Market Data không đổi logic. Live vẫn tắt. |
 | 2026-11-17 | #08 | Context 04 → READY FOR ACCEPTANCE (offline): review 6 lớp, không sai logic Dow so với rule LOCKED; sửa R1 (pivot vượt dữ liệu bị lọc im lặng), R2 (snapshot tự mâu thuẫn làm crash), R3 (JSON snapshot hỏng); +44 test (`test_dow_review.py`, `test_dow_pipeline.py`); live vẫn tắt. |
 | 2026-11-17 | #07 | Context 04 → IMPLEMENTED – REVIEW PENDING: Dow Engine `strategy/dow/`, mục `dow` trong `configs/strategy.yaml`, 495 test mới, D-014 (PROPOSED), Q-101. Swing/Market Data không đổi. Live vẫn tắt. |
 | 2026-11-17 | #00 | Khởi tạo roadmap. |

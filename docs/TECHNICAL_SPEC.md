@@ -188,12 +188,18 @@ Râu xuyên mốc; Close bằng mốc; phá mốc rồi hồi về trong TRANSIT
 - Input: pivot STRUCTURAL đã xác nhận, `MarketStructure` (chỉ đọc), nến H1. Output: `Trendline` có phiên bản + `TrendlineEvent`.
 - Dựng (TREND-001): đường tăng từ L1→H1→L2 với L2 > L1, **và** một nến đã đóng phá lên trên H1 trước khi đường được dùng; đường qua L1–L2. Đường giảm đối xứng H1→L1→H2, H2 < H1, nến đóng dưới L1; đường qua H1–H2. "Phá lên trên H1" = **Close > H1** strict, râu không tính; bear: Close < L1 (TREND-007).
 - Nội suy theo **chỉ số nến thực** (không nến cuối tuần giả), tuyến tính theo chỉ số nến (TREND-003).
-- Chạm: râu hoặc quote live đi vào dải dung sai, trong khi nến H1 **đã đóng** gần nhất vẫn ở đúng phía. Phá: nến đã đóng vượt đường quá epsilon so sánh giá; râu không tính. Phá → vô hiệu đường như bộ lọc setup; **không** đổi Dow (TREND-002, DOW-22). Độ rộng dải dung sai chạm: dùng nửa độ rộng `h` của ENTRY-003 cho vùng `TRENDLINE_INTERACTION` [PROPOSED – cần xác nhận].
+- Chạm: râu hoặc quote live đi vào dải dung sai, trong khi nến H1 **đã đóng** gần nhất vẫn ở đúng phía. Phá: nến đã đóng vượt đường quá epsilon so sánh giá; râu không tính. Phá → vô hiệu đường như bộ lọc setup; **không** đổi Dow (TREND-002, DOW-22). Độ rộng dải dung sai chạm = nửa độ rộng `h` của ENTRY-003 (**TREND-011, LOCKED** – DEC-TREND-001). Phá strict theo độ chính xác tick, không buffer (**TREND-010**).
 - Một đường hoạt động mỗi (symbol, timeframe, chiều); lưu phiên bản và lưu trữ đường cũ; cặp neo xác nhận mới có thể thay đường; Dow rời chiều tương ứng → vô hiệu cho tới khi có đường hợp lệ mới (TREND-004).
 - Không repaint: đường chỉ khả dụng khi neo + điều kiện phá đã xác nhận; chiếu từ chỉ số nến của pivot lịch sử nhưng không phát tín hiệu hồi tố (TREND-006).
 - Bộ lọc (TREND-005): BUY cần Dow UP và Close H1 đã đóng gần nhất **trên** đường tăng hoạt động; SELL đối xứng; không có đường hợp lệ → không tín hiệu. Không yêu cầu giá chạm đường.
 
-Edge cases: hai neo cùng giá; neo mới thay đường khi đang có ứng viên (ứng viên trendline bị hủy theo ENTRY-005 "structural leg replaced"? – [PROPOSED diễn giải]); đường bị phá rồi giá quay lại (đường vẫn vô hiệu).
+- L2 phải được Dow gắn nhãn HL, H2 nhãn LH (**TREND-008**); đường chỉ ACTIVE nếu Dow cùng khung đang cùng chiều lúc đường hình thành, không tự bật lại (**TREND-009**).
+
+### 7.1. Hiện thực (Prompt #09, 2026-11-17 – [trendline_engine.md](trendline_engine.md), D-015 LOCKED – Q-102)
+
+`src/gold_forecast/strategy/trendline/`: `TrendlineEngine(settings).update(series, swing_result, dow_result)` → `TrendlineRunResult` (`lines`, `candidates`, `events`, `state_at(T)`, `bar_index_at`, `next_bar_index`, `snapshot`); `trend_filter(state, side, tick)` (TREND-005, H1); `assess_touch(line, bar_index, probe, last_close, h, tick)` (TREND-011); `timeframe_context(h1_trendlines, h4_dow, T)`. Bộ neo = 3 pivot Structural liên tiếp; Close phá đầu tiên sau nến pivot anchor_2 và trước/tại nến xác nhận pivot kế tiếp (nếu không: ứng viên hết hạn); đường mới nhất thay đường ACTIVE; thứ tự trong nến và các điểm khác: D-015 (Q-102).
+
+Edge cases: hai neo cùng giá (→ nhãn EL/EH, không dựng đường – TREND-008); neo mới thay đường khi đang có ứng viên (ứng viên trendline bị hủy theo ENTRY-005 "structural leg replaced"? – [PROPOSED diễn giải]); đường bị phá rồi giá quay lại (đường vẫn vô hiệu).
 
 ---
 
@@ -339,9 +345,13 @@ swing:
   unclassified_gap: {history: accept_and_report, cancel_candidates_over_hours: quality.max_unexpected_gap_hours, live: fail_closed}   # SWING-023
 dow:
   close_break: strict           # DOW-14, DOW-15, DOW-17 (no ATR buffer)
-trendline:
-  touch_band: null              # TREND-002 tolerance band (PROPOSED: = entry half-width h; confirm)
-  break_epsilon: null           # TREND-002 price-comparison epsilon (normalized precision)
+trendline:                      # implemented (Prompt #09) - all values LOCKED, checked on load
+  anchor_relation: dow_label    # TREND-008
+  break_prerequisite: strict_close   # TREND-001 / TREND-007
+  axis: real_bar_index          # TREND-003
+  line_break: strict_close_normalized_tick   # TREND-002 / TREND-010
+  dow_gating: matching_at_birth # TREND-004 / TREND-009
+  touch_band: entry_half_width  # TREND-011 (h of ENTRY-003)
 entry:
   sources: [TRENDLINE_INTERACTION, CORRECTION_ZONE, HL_LH_RETEST]   # ENTRY-008
   correction_fractions: [0.3333333333, 0.5, 0.6666666667]           # ENTRY-001 (exact 1/3, 1/2, 2/3)
@@ -399,7 +409,7 @@ signal:
 | Market Data | Sửa lưới H4, `SymbolSpecification`, `MarketQuote`, manifest, test ENG-50/53/54 | **Không** (Q-008, Q-090, Q-092 đã đóng) |
 | Swing | SWING-001…023 | Không câu hỏi mở; live alert cần chạy parity (SWING-017) |
 | Dow | FSM DOW-11…22 trên pivot viết tay | Phụ thuộc Swing; thứ tự pivot/Close cùng nến ở tầng Dow (PROPOSED §6.2) |
-| Trendline | TREND-001…007 trên pivot viết tay | Dải dung sai chạm = `h` (PROPOSED, cần xác nhận khi triển khai) |
+| Trendline | TREND-001…011 – **đã hiện thực** (Prompt #09) | Không (D-015 LOCKED; review Prompt #10 xong) |
 | Entry | ENTRY-001…008 | ATR14 theo RISK-013; live alert cần parity |
 | Risk | RISK-001…013; LEV-001…004 (hàm leverage nhận giá làm tham số) | `trade_tick_size` (Context 02); live cần parity ATR |
 | Signal | Khung, TG-08; gắn leverage + R:R | Q-004, Q-071, Q-070, Q-074, Q-075, Q-099 |
