@@ -3,8 +3,8 @@
 ENG-14: parameters live in YAML. The Dow V1.1 rules have no tunable threshold: the values
 below restate LOCKED rules and are **verified, not chosen** (a different value is refused,
 ENG-52). The only real choice is ``same_bar_order`` - the order of a pivot confirmation and
-the close check on the same bar, an Agent interpretation still PROPOSED (D-014, Q-101).
-It has no default in code (ENG-15): the YAML must state it.
+the close check on the same bar (D-014; the owner accepted ``updated_protection`` on
+2026-11-17, Q-101). It has no default in code (ENG-15): the YAML must state it.
 """
 
 from __future__ import annotations
@@ -46,7 +46,8 @@ class SameBarOrder(StrEnum):
     ``PRIOR_PROTECTION``: the protection in force **before** the bar (TECHNICAL_SPEC §6.2
     first proposal); a newly designated level is checked from the next bar on.
 
-    PROPOSED (D-014, Q-101) - the owner chooses; neither is a LOCKED rule.
+    Owner choice (D-014, Q-101 closed 2026-11-17): ``updated_protection``; changing it is a
+    decision change (STRATEGY_RULES §9).
     """
 
     UPDATED_PROTECTION = "updated_protection"

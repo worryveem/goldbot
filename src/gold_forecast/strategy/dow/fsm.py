@@ -11,7 +11,7 @@ Two layers, so every transition condition can be audited on its own:
 
 Processing order (DOW-21: increasing availability time, never pivot time alone): bars are
 processed in order; a bar's events all happen at its close time. Within one bar the order
-depends on ``SameBarOrder`` (PROPOSED, D-014 / Q-101):
+depends on ``SameBarOrder`` (owner-approved, D-014 / Q-101):
 
 - ``UPDATED_PROTECTION``: pivot event first, then the close check against the protection
   in force after it.
@@ -304,7 +304,7 @@ class DowMachine:
     def process_bar(self, bar: DowBar, pivot: SwingPivot | None) -> None:
         """Process one closed bar and the Structural pivot confirmed on it (if any).
 
-        Implements DOW-21 ordering (availability time) with the PROPOSED same-bar order of
+        Implements DOW-21 ordering (availability time) with the configured same-bar order of
         ``DowSettings.same_bar_order`` (D-014, Q-101).
         """
         if pivot is not None and pivot.confirmation_bar_index != bar.index:

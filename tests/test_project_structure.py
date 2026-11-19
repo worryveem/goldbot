@@ -135,6 +135,14 @@ CORE_MODULES = [
     "gold_forecast.strategy.dow.fsm",
     "gold_forecast.strategy.dow.snapshot",
     "gold_forecast.strategy.dow.engine",
+    "gold_forecast.strategy.trendline",
+    "gold_forecast.strategy.trendline.models",
+    "gold_forecast.strategy.trendline.settings",
+    "gold_forecast.strategy.trendline.geometry",
+    "gold_forecast.strategy.trendline.machine",
+    "gold_forecast.strategy.trendline.snapshot",
+    "gold_forecast.strategy.trendline.engine",
+    "gold_forecast.strategy.trendline.filters",
 ]
 
 

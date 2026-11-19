@@ -1,6 +1,6 @@
 # Dow Structure Engine V1.1 (Context 04)
 
-Hướng dẫn kỹ thuật cho `src/gold_forecast/strategy/dow/`. Luật nằm ở [STRATEGY_RULES.md](STRATEGY_RULES.md) §3 (DOW-01…06, DOW-11…22); file này chỉ mô tả cách hiện thực. Thiết kế kỹ thuật: [D-014](DECISIONS.md) (PROPOSED), câu hỏi xác nhận: [Q-101](OPEN_QUESTIONS.md).
+Hướng dẫn kỹ thuật cho `src/gold_forecast/strategy/dow/`. Luật nằm ở [STRATEGY_RULES.md](STRATEGY_RULES.md) §3 (DOW-01…06, DOW-11…22); file này chỉ mô tả cách hiện thực. Thiết kế kỹ thuật: [D-014](DECISIONS.md) – **LOCKED** (chủ dự án chấp nhận mặc định [Q-101](OPEN_QUESTIONS.md) ngày 2026-11-17).
 
 ## 1. Vị trí trong pipeline
 

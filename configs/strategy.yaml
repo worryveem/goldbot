@@ -1,5 +1,5 @@
 # Strategy configuration of the signal bot (TECHNICAL_SPEC §13). Only the sections of the
-# engines implemented so far are present (swing, dow); later contexts add trendline / entry /
+# engines implemented so far are present (swing, dow, trendline); later contexts add entry /
 # risk / signal. Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
 # checked on load: a different value is refused, it is never "tuned" (ENG-14, TP-06).
 # The analysis anchor (analysis_start_utc) is NOT a config value: it is chosen once at
@@ -29,10 +29,21 @@ dow:                                         # Dow Structure Engine V1.1 (Contex
   break_buffer_atr: 0                        # DOW-17 / DOW-06 (LOCKED): no ATR break buffer
   equal_classification: swing_equal_tolerance  # DOW-11 -> SWING-009 / SWING-019 (EH / EL)
   reaction_reference: ["1/3", "1/2", "2/3"]  # DOW-04 / DOW-19: reference only, never a condition
-  # PROPOSED (D-014, Q-101) - no default in code (ENG-15). Order of a Structural pivot
+  # Owner-approved 2026-11-17 (Q-101, D-014 LOCKED) - no default in code (ENG-15). Order of a Structural pivot
   # confirmation and the close check on the same bar:
   #   updated_protection: pivot first, close checked against the protection after it
   #                       (conservative; a level designated at T is usable at T)
   #   prior_protection:   close checked against the protection in force when the bar
   #                       opened, then the pivot (TECHNICAL_SPEC §6.2 first proposal)
   same_bar_order: updated_protection
+
+trendline:                                   # Trendline Engine V1.1 (Context 05) - all LOCKED
+  algorithm: trendline                       # TL-01...06, TREND-001...011
+  anchor_level: STRUCTURAL                   # TREND-001: confirmed Structural swings only
+  anchor_relation: dow_label                 # TREND-008: L2 must be HL, H2 must be LH (DOW-11)
+  break_prerequisite: strict_close           # TREND-001 / TREND-007: Close > H1 / Close < L1
+  axis: real_bar_index                       # TREND-003: real observed bars, no fabricated bars
+  line_break: strict_close_normalized_tick   # TREND-002 / TREND-010: strict close, no buffer
+  dow_gating: matching_at_birth              # TREND-004 / TREND-009
+  touch_band: entry_half_width               # TREND-011: h of ENTRY-003 (computed by Entry)
+  max_active_per_direction: 1                # TREND-004

@@ -11,7 +11,7 @@ States: ``UNDETERMINED`` -> ``UP`` / ``DOWN`` (pair + protected pivot, DOW-16);
 ``UP`` / ``DOWN`` -> ``TRANSITION`` on a strict close beyond the active protection
 (DOW-14, DOW-15, DOW-17); ``TRANSITION`` -> ``UP`` / ``DOWN`` only with a new post-break
 pair and protected pivot (DOW-21). The same-bar order of a pivot confirmation and a close
-check is a PROPOSED choice (``dow.same_bar_order``, D-014, Q-101).
+check is an owner-approved choice (``dow.same_bar_order``, D-014, Q-101 closed).
 
 Live alerts stay disabled while ATR parity is UNVERIFIED (SWING-017).
 """
