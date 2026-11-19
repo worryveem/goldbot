@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -94,10 +95,17 @@ class TouchObservation:
 
     ``bid_low`` / ``bid_high`` and ``ask_low`` / ``ask_high`` are the observed price range
     of each side (a quote: one price each). ``spread`` is the contemporaneous spread used to
-    convert analysis zones to executable bands (ENTRY-003). ``observed_at`` = quote time
-    (UTC, ``BrokerClock`` already applied - ENG-20) or the bar open time; ``window_end`` =
-    bar close time for a bar. ``usable`` is False when the observation must not be used
-    (``reasons`` say why).
+    convert analysis zones to executable bands (ENTRY-003).
+
+    Time semantics (review R2 - never backdate): ``observed_at`` = when the observation is
+    **known** (quote time, UTC via ``BrokerClock`` - ENG-20; for a bar: its close time);
+    ``window_start`` / ``window_end`` = the interval the prices come from (a quote: its own
+    time; a bar: open -> close). A bar touch is only known at the bar close; its exact
+    intrabar instant is unknown (ENTRY-007).
+
+    ``usable`` is False when the observation must not be used (``reasons`` say why); an
+    observation declared usable with non-finite / non-positive prices, a negative spread or
+    inverted ranges is downgraded to unusable (review R3: fail closed, never crash).
     """
 
     symbol: str
@@ -112,11 +120,20 @@ class TouchObservation:
     reasons: tuple[str, ...] = ()
     window_end: pd.Timestamp | None = None
     source: str = ""
+    window_start: pd.Timestamp | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "observed_at", require_utc(self.observed_at, "observed_at"))
-        if self.window_end is not None:
-            object.__setattr__(self, "window_end", require_utc(self.window_end, "window_end"))
+        observed = require_utc(self.observed_at, "observed_at")
+        object.__setattr__(self, "observed_at", observed)
+        start = observed if self.window_start is None else require_utc(self.window_start)
+        end = observed if self.window_end is None else require_utc(self.window_end)
+        object.__setattr__(self, "window_start", start)
+        object.__setattr__(self, "window_end", end)
+        if not start <= end <= observed:
+            raise ValueError("need window_start <= window_end <= observed_at (no backdating)")
+        if self.usable and not _consistent_prices(self):
+            object.__setattr__(self, "usable", False)
+            object.__setattr__(self, "reasons", (*self.reasons, "observation_invalid_prices"))
 
     @property
     def intrabar_order_unknown(self) -> bool:
@@ -162,23 +179,32 @@ class TouchObservation:
         Ask range = Bid range + bar spread (the bar's contemporaneous spread summary).
         """
         t = require_utc(open_time, "open_time")
-        reasons = []
-        if not (spread >= 0 and high >= low):
-            reasons.append("bar_invalid")
+        close = t + timeframe.duration
         return cls(
             symbol=symbol,
             kind=ObservationKind.CLOSED_BAR,
-            observed_at=t,
+            observed_at=close,  # known only when the bar has closed (R2)
             bid_low=low,
             bid_high=high,
             ask_low=low + spread,
             ask_high=high + spread,
             spread=spread,
-            usable=not reasons,
-            reasons=tuple(reasons),
-            window_end=t + timeframe.duration,
+            usable=True,  # downgraded by __post_init__ if the bar values are invalid
+            window_end=close,
             source="bar_model",
+            window_start=t,
         )
+
+
+def _consistent_prices(ob: TouchObservation) -> bool:
+    """Finite positive prices, spread >= 0, low <= high on both sides, ask >= bid."""
+    values = (ob.bid_low, ob.bid_high, ob.ask_low, ob.ask_high)
+    if any(v is None or not math.isfinite(v) or v <= 0 for v in values):
+        return False
+    if ob.spread is None or not math.isfinite(ob.spread) or ob.spread < 0:
+        return False
+    bid_low, bid_high, ask_low, ask_high = values  # type: ignore[misc]
+    return bid_low <= bid_high and ask_low <= ask_high and ask_low >= bid_low
 
 
 @dataclass(frozen=True)
@@ -331,7 +357,7 @@ def evaluate_touch(
         return TouchEvaluation(zone.zone_id, TouchOutcome.NOT_EVALUATED, observation.reasons)
     if observation.symbol != state.symbol:
         return TouchEvaluation(zone.zone_id, TouchOutcome.NOT_EVALUATED, ("symbol_mismatch",))
-    if observation.observed_at < state.as_of:
+    if observation.window_start < state.as_of:  # type: ignore[operator]
         return TouchEvaluation(
             zone.zone_id, TouchOutcome.NOT_EVALUATED, ("observation_before_state",)
         )
@@ -379,6 +405,11 @@ class TouchEvent:
     Bid - ENTRY-003, ENTRY-008); ``analysis_low`` / ``analysis_high`` = the zone in candle
     prices; ``line_value`` = the projected line for a trendline member. Never an alert, never
     an order: ``alert_eligible`` False, ``requires_risk_validation`` True (Context 07).
+
+    ``observed_at`` = when the touch became known (quote time; bar close for a bar - never
+    the bar open, review R2); ``window_start`` / ``window_end`` = the observed interval.
+    Prices are the **broker's** ``symbol`` prices on ``price_basis`` (MT5 XAUUSD by default);
+    they are not prices of any other instrument (e.g. Binance XAUUSDT - Q-105).
     """
 
     touch_event_id: str
@@ -402,11 +433,16 @@ class TouchEvent:
     observation_kind: ObservationKind
     intrabar_order_unknown: bool
     state_as_of: pd.Timestamp
+    window_start: pd.Timestamp
+    window_end: pd.Timestamp
+    price_basis: str
     requires_risk_validation: bool = True
     alert_eligible: bool = False
     kind: str = "FIRST_TOUCH"
 
     def __post_init__(self) -> None:
+        if not self.state_as_of <= self.window_start <= self.window_end <= self.observed_at:
+            raise ValueError("touch times must satisfy state <= window_start <= window_end <= seen")
         if not self.entry_low <= self.entry_high:
             raise ValueError("entry_low must be <= entry_high (ENTRY-008)")
         if self.alert_eligible or not self.requires_risk_validation:
@@ -437,6 +473,9 @@ class TouchEvent:
             "observation_kind": self.observation_kind.value,
             "intrabar_order_unknown": self.intrabar_order_unknown,
             "state_as_of": self.state_as_of.isoformat(),
+            "window_start": self.window_start.isoformat(),
+            "window_end": self.window_end.isoformat(),
+            "price_basis": self.price_basis,
             "requires_risk_validation": self.requires_risk_validation,
             "alert_eligible": self.alert_eligible,
         }
@@ -539,6 +578,9 @@ def detect_touches(
             observation_kind=observation.kind,
             intrabar_order_unknown=observation.intrabar_order_unknown,
             state_as_of=state.as_of,
+            window_start=observation.window_start,  # type: ignore[arg-type]
+            window_end=observation.window_end,  # type: ignore[arg-type]
+            price_basis=state.price_basis,
         )
         if ledger.accepts(event):
             ledger = ledger.add(event)

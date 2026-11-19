@@ -229,6 +229,8 @@ Quote đã nằm trong vùng ngay khi ứng viên được tạo (lần chạm �
 
 `src/gold_forecast/strategy/entry/`: `analyze_entries(h1_series, h1_swing, h1_dow, h1_trendlines, h4_dow, spec, settings=)` → `EntryRunResult` (`candidates`, `events`, `bar_records`, `state_at(T)`); `EntryMachine.step(EntryBarView)` là đường code duy nhất cho replay và live; `alertable_zones(state)` (hợp lưu ENTRY-004 ở nến đang hình thành); `evaluate_touch` / `detect_touches(state, TouchObservation, TouchLedger)` → `TouchEvent`; `replay_bar_touches` (mô hình chạm theo nến, chỉ replay). Quyết định của chủ dự án trước khi code: ENTRY-009…012 ([DEC-ENTRY-001](decisions/DEC-ENTRY-001.md)) – trả lời các điểm mở của §8.2: quote đã trong vùng lúc tạo = chạm đầu (ENTRY-010); giao rỗng = không chồng lấn (ENTRY-004, D-016 #6). Ứng viên hết hạn đúng lúc chạm: hết hạn ở **close** nến thứ 12, chạm trong nến đó vẫn tính (D-016). Spread tăng giữa tạo và chạm: kiểm tra ở Risk (RISK-008, Context 07). Không cảnh báo nào được phát ở Context 06 (`alert_eligible=False`).
 
+*Prompt #12 (review, 2026-11-19 – D-016 LOCKED, ENTRY-013):* luồng đã xác nhận – (1) kiểm tra đầu vào fail closed gồm hash chain nến H1 ↔ Dow/Trendline; (2) mỗi nến H1 đóng: hủy do gap → hủy/hết hạn ENTRY-005 → điều kiện ENTRY-006/TREND-005 → 3 nguồn → ứng viên mới (khóa ENTRY-013); (3) tầng chạm tách riêng: vùng chạm được (hợp lưu ENTRY-004) → `evaluate_touch` (ENTRY-010) → `TouchEvent` (không phải cảnh báo) + `TouchLedger`. `EntryEngine.update` xử lý chỉ nến mới (≈ 0,05 s/nến trên dữ liệu thật) và `EntrySnapshot` cho restart; `analyze_entries` dùng cùng đường code.
+
 ---
 
 ## 9. Risk Engine – SL / TP (Context 07)
@@ -366,7 +368,7 @@ entry:                          # implemented (Prompt #11) - all values LOCKED, 
   spread_source: h1_bar_spread  # ENTRY-009
   expiry_h1_bars: 12            # ENTRY-005
   touch_rule: inside_zone       # ENTRY-010
-  recreation: once_per_reference  # ENTRY-011
+  recreation: once_per_reference_and_leg  # ENTRY-013 (supersedes ENTRY-011)
   retest_pivot: latest_labeled  # ENTRY-012
   structural_leg: dow_latest_impulse  # ENTRY-012
   confluence: intersection      # ENTRY-004

@@ -197,7 +197,7 @@ def test_entry_003_trendline_zone_follows_the_line_on_real_bars(up):
     (c,) = by_source(up.res, TL, created=51)
     active = up.tl.state_at(up.close_time(51)).active_bull
     assert c.line.trendline_id == active.trendline_id == c.filter_line_id
-    assert c.reference_key == (active.trendline_id, str(active.version))
+    assert c.reference_key == (active.trendline_id, str(active.version), c.leg.leg_id)
     # value(i) = 97 + 0.125 * (i - 45)
     assert c.zone_at(52) == pytest.approx((97.875 - H, 97.875 + H))
     assert (c.zone_low, c.zone_high) == pytest.approx(c.zone_at(52))
@@ -222,15 +222,31 @@ def test_ent_02_03_correction_zone_exists_far_from_the_line(up):
 
 
 def test_ent_05_sources_are_independent(up):
-    bar54 = [c.source.value for c in up.res.candidates if c.created_bar_index == 54]
-    assert bar54 == [CZ, CZ, CZ]  # only the new leg's corrections: TL/HL references were used
     bar57 = [c.source.value for c in up.res.candidates if c.created_bar_index == 57]
     assert bar57 == [HL]  # a retest alone
 
 
-def test_entry_011_a_reference_is_never_recreated(up):
-    rec54 = dict(up.res.bar_records[54].source_reasons)
-    assert rec54[TL] == ("reference_already_used",) and rec54[HL] == ("reference_already_used",)
+def test_entry_013_one_candidate_per_reference_and_leg(up):
+    # bar 54: new leg L2 -> H2; the same line v2 and the same HL (L2) get new candidates
+    bar54 = [c.source.value for c in up.res.candidates if c.created_bar_index == 54]
+    assert bar54 == [TL, CZ, CZ, CZ, HL]
+    (tl_old,) = by_source(up.res, TL, created=51)
+    (tl_new,) = by_source(up.res, TL, created=54)
+    assert tl_new.line.trendline_id == tl_old.line.trendline_id
+    assert tl_new.leg.leg_id != tl_old.leg.leg_id and tl_new.candidate_id != tl_old.candidate_id
+    # value(55) = 97 + 0.125 * 10 = 98.25; new h/ATR/spread frozen at bar 54
+    assert (tl_new.zone_low, tl_new.zone_high) == pytest.approx((98.25 - H, 98.25 + H))
+    (hl_old,) = by_source(up.res, HL, created=51)
+    (hl_new,) = by_source(up.res, HL, created=54)
+    assert hl_new.pivot.swing_id == hl_old.pivot.swing_id == swing_at(up, 49).swing_id
+    assert hl_new.reference_key == (hl_old.pivot.swing_id, hl_new.leg.leg_id)
+    # never re-created inside the same leg
+    rec55 = dict(up.res.bar_records[55].source_reasons)
+    assert rec55 == {
+        TL: ("reference_already_used",),
+        CZ: ("reference_already_used",),
+        HL: ("reference_already_used",),
+    }
     keys = [(c.side, c.source, c.reference_key) for c in up.res.candidates]
     assert len(keys) == len(set(keys))
     assert len({c.candidate_id for c in up.res.candidates}) == len(up.res.candidates)
@@ -240,7 +256,8 @@ def test_entry_005_superseded_line_invalidates_and_new_line_creates():
     r = entry_run(scenario_s(), h4_case())
     v3 = r.tl.state_at(r.close_time(58)).active_bull
     ended = [c for c in r.res.candidates if c.created_bar_index < 58 and c.ended_bar_index == 58]
-    assert sorted(c.source.value for c in ended) == [CZ, CZ, CZ, HL]  # leg-2 zones + L3 retest
+    # leg-2 trendline + corrections and the L3 retest, all built on the superseded line v2
+    assert sorted(c.source.value for c in ended) == [CZ, CZ, CZ, HL, TL]
     assert all(c.end_reasons == (EndReason.TRENDLINE_FILTER_INVALID.value,) for c in ended)
     assert all(c.filter_line_id != v3.trendline_id for c in ended)
     (new_tl,) = by_source(r.res, TL, created=58)

@@ -21,7 +21,9 @@ from gold_forecast.strategy.dow import analyze_dow
 from gold_forecast.strategy.dow.models import TrendState
 from gold_forecast.strategy.entry import (
     CandidateStatus,
+    EntryEngine,
     EntrySettings,
+    EntrySnapshot,
     analyze_entries,
     replay_bar_touches,
 )
@@ -116,3 +118,34 @@ def test_pipeline_touch_replay_only_after_creation(full):
         for cid in e.candidate_ids:
             assert res.candidate(cid).created_bar_index < e.bar_index
         assert e.alert_eligible is False and e.requires_risk_validation is True
+
+
+def test_pipeline_incremental_engine_with_blocks_of_available_data_equals_batch(full):
+    """Each update only sees the bars served at that time (MarketDataService ``now``)."""
+    s1, *_, res = full
+    engine = EntryEngine(settings=EntrySettings())
+    restarted_at = None
+    for cut in range(120, len(s1.frame) + 1, 60):
+        t = s1.frame.index[cut - 1] + pd.Timedelta(hours=1)
+        series, d1, tl, d4, _ = pipeline(t)
+        if cut == 360:  # simulated restart: a new process resumes from the JSON checkpoint
+            restarted_at = cut
+            engine = EntryEngine(
+                settings=EntrySettings(),
+                snapshot=EntrySnapshot.from_json(engine.snapshot.to_json()),
+            )
+        swing = _swing_of(series)
+        step = engine.update(series, swing, d1, tl, d4, SPEC)
+        assert not step.is_blocked
+        view = res.state_at(t)
+        assert [c.to_dict() for c in step.candidates] == [c.to_dict() for c in view.candidates]
+    series, d1, tl, d4, _ = pipeline(END)
+    final = engine.update(series, _swing_of(series), d1, tl, d4, SPEC)
+    assert restarted_at == 360
+    assert [c.to_dict() for c in final.candidates] == [c.to_dict() for c in res.candidates]
+    assert final.events == res.events and final.bar_records == res.bar_records
+
+
+def _swing_of(series):  # noqa: ANN001, ANN202
+    st, m = provision(series, warmup=50)
+    return run(series, st, m)

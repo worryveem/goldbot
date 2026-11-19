@@ -25,6 +25,7 @@ import pandas as pd
 
 from gold_forecast.market_data.atr import is_usable_atr
 from gold_forecast.strategy.dow.models import (
+    Impulse,
     LabeledSwing,
     MarketStructure,
     StructureEventKind,
@@ -111,12 +112,22 @@ def side_for(trend: TrendState) -> Side | None:
 
 
 def leg_from(structure: MarketStructure | None, side: Side) -> LegRef | None:
-    """The structural leg of ``side`` = Dow ``latest_impulse`` (ENTRY-012), else None."""
+    """The structural leg of ``side`` = Dow ``latest_impulse`` (ENTRY-012), else None.
+
+    An impulse whose prices contradict its direction is refused (None - fail closed).
+    """
     if structure is None or structure.latest_impulse is None:
         return None
     imp = structure.latest_impulse
     if imp.direction is not side.trend:
         return None
+    try:
+        return _leg(structure, imp)
+    except ValueError:  # inconsistent impulse prices / order: no leg, no candidate (R4)
+        return None
+
+
+def _leg(structure: MarketStructure, imp: Impulse) -> LegRef:
     return LegRef(
         leg_id=make_leg_id(
             structure.symbol, structure.timeframe, imp.start_swing_id, imp.end_swing_id

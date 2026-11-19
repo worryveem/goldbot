@@ -1,7 +1,7 @@
 """Entry Zone Engine configuration (``configs/strategy.yaml`` section ``entry``).
 
 ENG-14: parameters live in YAML. Entry V1.1 has no tunable threshold: every value below
-restates a LOCKED rule (ENTRY-001...012, RISK-013) and is **verified, not chosen** - a
+restates a LOCKED rule (ENTRY-001...013, RISK-013) and is **verified, not chosen** - a
 different value is refused (ENG-52); the numbers are V1.1 defaults that must never be tuned
 on backtest results (TP-06) nor read as evidence of profitability (GEN-05).
 """
@@ -19,7 +19,7 @@ from gold_forecast.config import load_strategy_config
 from gold_forecast.market_data.models import Timeframe
 from gold_forecast.strategy.entry.models import EntrySource
 
-ALGORITHM_ID = "entry/v1.1"  # ENT-01...08, ENTRY-001...012
+ALGORITHM_ID = "entry/v1.1"  # ENT-01...08, ENTRY-001...013
 RULE_VERSION = "V1.1"
 LOCKED_TIMEFRAME = Timeframe.H1  # ENTRY-006, TG-08: H1 = execution-analysis timeframe
 LOCKED_DIRECTION_TIMEFRAME = Timeframe.H4  # ENTRY-006: H4 = primary direction filter
@@ -30,7 +30,7 @@ LOCKED_ATR_PERIOD = 14  # RISK-013 / SWING-016: SMA of 14 TR on H1
 LOCKED_SPREAD_SOURCE = "h1_bar_spread"  # ENTRY-009 (DEC-ENTRY-001)
 LOCKED_EXPIRY_BARS = 12  # ENTRY-005: closed H1 bars after creation
 LOCKED_TOUCH_RULE = "inside_zone"  # ENTRY-010 (DEC-ENTRY-001)
-LOCKED_RECREATION = "once_per_reference"  # ENTRY-011 (DEC-ENTRY-001)
+LOCKED_RECREATION = "once_per_reference_and_leg"  # ENTRY-013 (DEC-ENTRY-002, supersedes ENTRY-011)
 LOCKED_RETEST_PIVOT = "latest_labeled"  # ENTRY-012 (DEC-ENTRY-001)
 LOCKED_STRUCTURAL_LEG = "dow_latest_impulse"  # ENTRY-012 (DEC-ENTRY-001)
 LOCKED_CONFLUENCE = "intersection"  # ENTRY-004: never the union
@@ -102,11 +102,11 @@ class EntrySettings:
         _locked(self.spread_source, LOCKED_SPREAD_SOURCE, "spread_source", "ENTRY-009")
         _locked(self.expiry_h1_bars, LOCKED_EXPIRY_BARS, "expiry_h1_bars", "ENTRY-005")
         _locked(self.touch_rule, LOCKED_TOUCH_RULE, "touch_rule", "ENTRY-010")
-        _locked(self.recreation, LOCKED_RECREATION, "recreation", "ENTRY-011")
+        _locked(self.recreation, LOCKED_RECREATION, "recreation", "ENTRY-013")
         _locked(self.retest_pivot, LOCKED_RETEST_PIVOT, "retest_pivot", "ENTRY-012")
         _locked(self.structural_leg, LOCKED_STRUCTURAL_LEG, "structural_leg", "ENTRY-012")
         _locked(self.confluence, LOCKED_CONFLUENCE, "confluence", "ENTRY-004")
-        _locked(self.algorithm_id, ALGORITHM_ID, "algorithm", "ENTRY-001...012")
+        _locked(self.algorithm_id, ALGORITHM_ID, "algorithm", "ENTRY-001...013")
         _locked(self.rule_version, RULE_VERSION, "rule_version", "DEC-PACK")
         object.__setattr__(self, "sources", sources)
 
@@ -157,7 +157,7 @@ class EntrySettings:
         section = config.get("entry", config)
         if not isinstance(section, dict) or not section:
             raise EntryConfigError("Missing 'entry' section in the strategy configuration")
-        _locked(section.get("algorithm"), "entry_zones", "algorithm", "ENTRY-001...012")
+        _locked(section.get("algorithm"), "entry_zones", "algorithm", "ENTRY-001...013")
         required = (
             "timeframe",
             "direction_timeframe",

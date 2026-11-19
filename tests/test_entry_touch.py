@@ -284,9 +284,12 @@ def test_touch_event_refuses_inverted_band(state51):
 def test_replay_bar_touches_hand_values(up):
     replay = replay_bar_touches(up.res, up.series, up.spec)
     got = [(e.bar_index, e.zone_id) for e in replay.events]
-    assert [b for b, _ in got] == [55, 55, 57, 61]
+    assert [b for b, _ in got] == [55, 55, 57, 61, 61]
     leg2 = {c.fraction: c for c in by_source(up.res, "CORRECTION_ZONE", created=54)}
     assert got[0][1] == leg2["2/3"].candidate_id and got[1][1] == leg2["1/2"].candidate_id
+    # bar 61 (low 100.9) also reaches the leg-3 retest of L3 103 -> [102.4, 103.6]
+    (retest_leg3,) = by_source(up.res, "HL_LH_RETEST", created=60)
+    assert got[4][1] == retest_leg3.candidate_id
     first = replay.events[0]
     # bar 55 (case 15): low 103.0 reaches 2/3 [102.6667, 103.2667]; Ask band + 0.30
     assert (first.entry_low, first.entry_high) == pytest.approx(

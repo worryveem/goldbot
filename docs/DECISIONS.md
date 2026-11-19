@@ -249,7 +249,7 @@ Mẫu một mục mới:
 - Hệ quả cần xem lại: Q-104 (ứng viên trendline/retest không quay lại sau impulse mới).
 
 ## D-016 – Thiết kế kỹ thuật Entry Zone Engine (Context 06, Prompt #11)
-- Ngày: 2026-11-18 · Loại: T · Trạng thái: **PROPOSED** (Q-103)
+- Ngày: 2026-11-18 · Loại: T · Trạng thái: **LOCKED** – chủ dự án chấp nhận mặc định Q-103 (Prompt #12, 2026-11-19, [DEC-ENTRY-002](decisions/DEC-ENTRY-002.md))
 - Rule ID ảnh hưởng: ENT-01…06, ENT-08, ENTRY-001…012, TREND-005, TREND-011, RISK-013, SWING-022, SWING-023, DOW-14/15/21, ENG-10…16, ENG-30…33. **Không** rule chiến lược nào bị sửa; mọi giá trị trong mục `entry` là LOCKED và được kiểm tra khi load.
 - Nội dung (chi tiết: [entry_engine.md](entry_engine.md)):
   1. Package `src/gold_forecast/strategy/entry/` (ENG-10): `models.py`, `settings.py`, `zones.py` (hình học thuần), `eligibility.py` (điều kiện tạo + lý do hủy), `sources.py` (3 nguồn), `machine.py` (`EntryMachine.step` – một đường code cho replay và live), `engine.py` (`analyze_entries`, `EntryRunResult.state_at`), `touch.py` (quan sát, hợp lưu, `evaluate_touch`, `TouchLedger`, replay theo nến). Đầu vào: `CandleSeries` H1 + `SwingRunResult`/`DowRunResult`/`TrendlineRunResult` H1 của **cùng** chuỗi + `DowRunResult` H4 (chuỗi H4 của broker) + `SymbolSpecification`. Không gọi MT5, không tính lại Swing/Dow/Trendline.
@@ -265,4 +265,11 @@ Mẫu một mục mới:
   11. Hiệu năng: mỗi nến gọi `timeframe_context` (`TrendlineRunResult.state_at` O(số đường)) – ~1,5 ms/nến trên 3 000 nến thật; backtest dài cần tối ưu ở Context 10 (không sửa Context 05 trong Prompt #11).
 - Lý do: hiện thực đúng văn bản LOCKED; điểm văn bản không quyết định → chọn cách thận trọng/fail closed, mỗi điểm có test.
 - Ảnh hưởng: code `strategy/entry/`, `configs/strategy.yaml` (mục `entry`), test (`tests/test_entry_*.py`, `tests/entry_fixtures.py`, `test_project_structure.py`), tài liệu. Market Data/Swing/Dow/Trendline không đổi.
-- Phê duyệt: – (chờ chủ dự án, Q-103)
+  12. *Bổ sung Prompt #12 (review, 2026-11-19):* (a) R1 – kiểm tra đầu vào so **hash chain** của nến H1 (từ mốc) với `snapshot.chain` của Dow và Trendline, không chỉ số nến → `dow_series_mismatch` / `trendlines_series_mismatch`; (b) R2 – quan sát nến đóng có `observed_at` = giờ **đóng** nến (lúc biết), `window_start`/`window_end` = khoảng của nến; `TouchEvent` thêm `window_start`, `window_end`, `price_basis`; không ghi lùi thời điểm chạm; (c) R3 – quan sát khai báo dùng được nhưng giá không hữu hạn/≤ 0, spread âm, khoảng đảo ngược, Ask < Bid → chuyển `usable=False` (`observation_invalid_prices`), không crash; (d) R4 – `LegRef` từ chối leg ngược chiều/độ dài 0/thứ tự pivot sai, `leg_from` trả None (không ứng viên); (e) G1 – `EntryEngine.update` (incremental, giữ máy giữa các lần gọi) + `EntrySnapshot` JSON (identity gồm hash tham số Entry/Dow/Swing/Trendline/Dow H4, tick, point, cơ sở giá; hash chain nến; ứng viên, sự kiện, bản ghi từng nến; đường trendline phân giải lại từ Trendline run); lịch sử đổi → `history_changed_since_snapshot`, snapshot tự mâu thuẫn → `snapshot_inconsistent`, JSON hỏng/NaN → `EntrySnapshotError`; `analyze_entries` = `EntryEngine` không snapshot (một đường code). Dữ liệu đến muộn (ví dụ H4 trễ) không viết lại quyết định đã đưa ra.
+- Phê duyệt: chủ dự án, 2026-11-19 (chấp nhận mặc định Q-103 – DEC-ENTRY-002).
+
+## DEC-ENTRY-002 – Nghiệm thu D-016 (Q-103) và khóa trendline/retest theo leg (Q-104 → ENTRY-013)
+- Ngày: 2026-11-19 · Loại: S · Trạng thái: **LOCKED** (quyết định trực tiếp của chủ dự án, Prompt #12)
+- Bản ghi đầy đủ: [docs/decisions/DEC-ENTRY-002.md](decisions/DEC-ENTRY-002.md)
+- Nội dung: D-016 LOCKED (7 điểm a–g); ENTRY-011 SUPERSEDED by ENTRY-013 – khóa `HL_LH_RETEST` = pivot + leg, `TRENDLINE_INTERACTION` = trendline id + version + leg; `CORRECTION_ZONE` không đổi.
+- Ảnh hưởng: `strategy/entry/sources.py`, `configs/strategy.yaml` (`recreation: once_per_reference_and_leg`), test `test_entry_013_*`, OPEN_QUESTIONS (Q-103, Q-104 đóng).

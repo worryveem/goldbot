@@ -281,7 +281,7 @@ Hồi < 1/3 không làm mất xu hướng (DOW-19) nhưng không tạo vùng con
 Không có trường nến xác nhận (ENTRY-007).
 
 *Hiện thực (Prompt #11, `strategy/entry/models.py`, D-016 PROPOSED):*
-- `EntryCandidate`: `candidate_id` (= hash(symbol, timeframe, side, source, `reference_key`) – ENTRY-011), `setup_identity` (= `candidate_id`; Q-071 vẫn mở ở tầng Signal), `side`, `source` (một nguồn; hợp lưu nằm ở tầng chạm), `reference_key`, `fraction`, `level_price`, `corridor_low/high`, `zone_low`/`zone_high` (= `analysis_low/high` – giá phân tích; vùng trendline: `zone_at(bar_index)`), `half_width`, `atr14`, `spread`, `spread_source` (`h1_bar_spread`, ENTRY-009), `tick_size`, `price_basis`, `leg: LegRef` (= `structural_leg_id` + nội dung impulse), `protected_id`/`protected_price` (bảo vệ đang hiệu lực lúc tạo), `filter_line_id`/`filter_line_version` (= `trendline_id`/`trendline_version` của TREND-005), `pivot: PivotRef` (retest: `pivot_time`, `confirmed_at`), `line: Trendline` (nguồn trendline), `h1_trend`/`h4_trend`/`h4_as_of`, `created_at`, `created_bar_index`, `expiry_bar_index` (thay `expires_at`: giờ nến tương lai không được bịa; giờ hết hạn = `ended_at` khi `EXPIRED`), `price_position` (kiểm toán), `status ∈ {ACTIVE, CANCELLED, EXPIRED}`, `ended_at`, `ended_bar_index`, `end_reasons` (thay `cancel_reason`), `rule_version`, `config_hash`; `at(T)`, `to_dict()`.
+- `EntryCandidate`: `candidate_id` (= hash(symbol, timeframe, side, source, `reference_key`) – ENTRY-013 (Prompt #12): `CORRECTION_ZONE` = (impulse start, end, phân số), `HL_LH_RETEST` = (pivot, leg id), `TRENDLINE_INTERACTION` = (trendline id, version, leg id)), `setup_identity` (= `candidate_id`; Q-071 vẫn mở ở tầng Signal), `side`, `source` (một nguồn; hợp lưu nằm ở tầng chạm), `reference_key`, `fraction`, `level_price`, `corridor_low/high`, `zone_low`/`zone_high` (= `analysis_low/high` – giá phân tích; vùng trendline: `zone_at(bar_index)`), `half_width`, `atr14`, `spread`, `spread_source` (`h1_bar_spread`, ENTRY-009), `tick_size`, `price_basis`, `leg: LegRef` (= `structural_leg_id` + nội dung impulse), `protected_id`/`protected_price` (bảo vệ đang hiệu lực lúc tạo), `filter_line_id`/`filter_line_version` (= `trendline_id`/`trendline_version` của TREND-005), `pivot: PivotRef` (retest: `pivot_time`, `confirmed_at`), `line: Trendline` (nguồn trendline), `h1_trend`/`h4_trend`/`h4_as_of`, `created_at`, `created_bar_index`, `expiry_bar_index` (thay `expires_at`: giờ nến tương lai không được bịa; giờ hết hạn = `ended_at` khi `EXPIRED`), `price_position` (kiểm toán), `status ∈ {ACTIVE, CANCELLED, EXPIRED}`, `ended_at`, `ended_bar_index`, `end_reasons` (thay `cancel_reason`), `rule_version`, `config_hash`; `at(T)`, `to_dict()`.
 - `entry_low`/`entry_high` (vùng **thực thi**) chỉ tồn tại trong `TouchEvent` – quy đổi bằng spread đồng thời lúc chạm (ENTRY-003).
 - `EntryEvent` (`CANDIDATE_CREATED/CANCELLED/EXPIRED`, `event_time`, `bar_index`, `ordinal`, `reason_codes`); `EntryState` (view tại `T`: `active`, `eligible`, `reasons`, `source_reasons`, `half_width`, `filter_line`, `next_bar_index`, `alerts_enabled=False`).
 
@@ -297,10 +297,25 @@ Lần chạm đầu của một vùng chạm được (`AlertableZone`: một �
 | `analysis_low`, `analysis_high` | `float` | Vùng (hoặc giao) theo giá phân tích tại nến `bar_index`. |
 | `entry_low`, `entry_high` | `float` | Vùng thực thi **đóng băng** lúc chạm: BUY Ask = phân tích + `spread_used`, SELL Bid = phân tích (cơ sở nến `bid`; DOW-18). `entry_low <= entry_high`. |
 | `spread_used`, `half_widths`, `line_value` | | Spread đồng thời; `h` của từng thành viên; giá trị đường (thành viên trendline). |
-| `bar_index`, `observed_at`, `observation_kind`, `intrabar_order_unknown`, `state_as_of` | | Nến đang hình thành; giờ quote (UTC qua `BrokerClock`) hoặc giờ mở nến; `QUOTE` / `CLOSED_BAR`; cờ thứ tự trong nến (ENTRY-007); close của nến H1 dùng làm trạng thái. |
+| `bar_index`, `observed_at`, `window_start`, `window_end`, `observation_kind`, `intrabar_order_unknown`, `state_as_of` | | Nến đang hình thành; `observed_at` = lúc **biết** chạm (giờ quote UTC qua `BrokerClock`; với nến: giờ **đóng** nến – không ghi lùi về giờ mở, Prompt #12 R2); `window_start`/`window_end` = khoảng giá quan sát (quote: chính thời điểm quote; nến: mở → đóng); `QUOTE` / `CLOSED_BAR`; cờ thứ tự trong nến (ENTRY-007); close của nến H1 dùng làm trạng thái. Ràng buộc: `state_as_of <= window_start <= window_end <= observed_at`. |
+| `price_basis`, `symbol` | `str` | Giá là giá broker `symbol` (MT5 XAUUSD) trên cơ sở `price_basis` (`bid`); **không** phải giá Binance XAUUSDT – không có quy đổi (Q-105). |
 | `requires_risk_validation`, `alert_eligible` | `bool` | Luôn `True` / `False` ở Context 06 (model từ chối giá trị khác). |
 
-`TouchObservation` (`from_quote` – chỉ `QuoteStatus.VALID`; `from_closed_bar` – chỉ replay); `TouchLedger` (`event_ids`, `consumed`, `add`, `to_dict`/`from_dict`) – giá trị bất biến, không ghi file.
+`TouchObservation` (`from_quote` – chỉ `QuoteStatus.VALID`; `from_closed_bar` – chỉ replay, `observed_at` = giờ đóng nến; quan sát khai báo dùng được nhưng giá không hữu hạn/≤ 0, spread âm, khoảng đảo ngược hoặc Ask < Bid bị chuyển thành không dùng được – Prompt #12 R3); `TouchLedger` (`event_ids`, `consumed`, `add`, `to_dict`/`from_dict`) – giá trị bất biến, không ghi file.
+
+
+### 7.2. EntrySnapshot (Prompt #12 – `strategy/entry/snapshot.py`)
+
+Checkpoint để `EntryEngine.update` chạy tiếp sau nến H1 cuối đã xử lý (restart / incremental). JSON (`to_json`/`from_json`, NaN bị từ chối); engine không ghi file – runtime lưu (Context 08).
+
+| Field | Ý nghĩa |
+|---|---|
+| `schema` | `entry_snapshot/v1` |
+| `identity` | symbol, timeframe, `analysis_start_utc`, `algorithm_id`, `params_hash` (Entry), `dow_params_hash`, `swing_params_hash`, `trendline_params_hash`, `h4_dow_params_hash`, `tick_size`, `point`, `price_basis` – khác → `snapshot_identity_mismatch` |
+| `last_bar_index`, `last_bar_time`, `chain` | Nến cuối đã xử lý và hash chain của các nến đã xử lý (`chain_hash` của Swing) – khác → `history_changed_since_snapshot` |
+| `candidates`, `events`, `records` | `EntryCandidate.to_dict` (không có đối tượng `Trendline`: phân giải lại theo `trendline_id`/`version` từ Trendline run), `EntryEvent.to_dict`, bản ghi từng nến (đường lọc theo id + version). Tự mâu thuẫn (id, sự kiện ↔ trạng thái, thứ tự nến, đường không có) → `snapshot_inconsistent` |
+
+`EntryCandidate.to_dict` bổ sung (tương thích ngược, chỉ thêm khóa): `leg_direction`, `leg_start_pivot_bar_index`, `leg_end_pivot_bar_index`, `pivot_kind`, `pivot_bar_index`. Dữ liệu đến muộn (ví dụ nến H4 trễ) **không** viết lại bản ghi của nến đã xử lý.
 
 ---
 

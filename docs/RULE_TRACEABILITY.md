@@ -1,6 +1,6 @@
 # RULE TRACEABILITY – Gold Trading Signal Bot
 
-- Cập nhật: **2026-11-18** (Prompt #01; Entry hiện thực ở Prompt #11 – mục 1.5, 1.11, 4.10; Swing hiện thực ở Prompt #05 – mục 1.2b, 4.3; Dow hiện thực ở Prompt #07, review ở Prompt #08 – mục 1.3, 1.9, 4.6, 4.7). Bộ luật: [STRATEGY_RULES.md](STRATEGY_RULES.md) V1.
+- Cập nhật: **2026-11-19** (Prompt #01; Entry hiện thực ở Prompt #11, review ở Prompt #12 – mục 1.5, 1.11, 4.10, 4.11; Swing hiện thực ở Prompt #05 – mục 1.2b, 4.3; Dow hiện thực ở Prompt #07, review ở Prompt #08 – mục 1.3, 1.9, 4.6, 4.7). Bộ luật: [STRATEGY_RULES.md](STRATEGY_RULES.md) V1.
 - Mục đích: liên kết mỗi quy tắc với nguồn quyết định, module chịu trách nhiệm, file triển khai, test và trạng thái tuân thủ. Agent cập nhật file này **mỗi khi** hiện thực hoặc kiểm thử một rule (ENG-16, ENG-61).
 - File này **không** định nghĩa luật. Nội dung rule ở đây là tóm tắt; văn bản chính thức nằm trong STRATEGY_RULES / ENGINEERING_RULES.
 
@@ -15,7 +15,7 @@ Giữ nguyên ID đã có trong STRATEGY_RULES (ID cố định, không tái s�
 | `DOW-xxx` | `DOW-01…22` (DOW-11…22 = V1.1, DEC-PACK) |
 | `SWING-xxx` | `SWG-01…04` (chung) + **`SWING-001…023`** (DEC-SWING-001, DEC-SWING-002, DEC-AGENT-001); `SWING-OPEN-01…07` đã giải quyết |
 | `TREND-xxx` | `TL-01…07` + **`TREND-001…007`** (V1.1, DEC-PACK, DEC-AGENT-001) |
-| `ENTRY-xxx` | `ENT-01…09` + **`ENTRY-001…012`** (V1.1, DEC-PACK; ENTRY-009…012 DEC-ENTRY-001) |
+| `ENTRY-xxx` | `ENT-01…09` + **`ENTRY-001…013`** (V1.1, DEC-PACK; ENTRY-009…012 DEC-ENTRY-001; ENTRY-013 DEC-ENTRY-002, thay ENTRY-011) |
 | `RISK-xxx` | `SL-xx`, `TP-xx` + **`RISK-001…013`** (V1.1, DEC-PACK, DEC-AGENT-001) |
 | `SIGNAL-xxx` | chưa có nhóm riêng; yêu cầu tín hiệu nằm ở `ENT-08`, `TG-05`, và `ARC-06` (mục 3) |
 | `TELEGRAM-xxx` | `TG-xx` |
@@ -259,7 +259,7 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 | TREND-010 | Phá strict theo độ chính xác tick, không buffer | LOCKED (chủ dự án) | DEC-TREND-001 | Trendline | `strategy/trendline/` `geometry.py` (`side_of`, `closes_beyond_line`) | `test_trendline_geometry.py` `test_trend_010_line_break_is_strict_close_without_buffer`, `test_side_of_uses_normalized_tick_precision`; `test_trendline_engine.py` `test_trend_010_close_exactly_on_line_is_not_a_break` | VERIFIED |
 | TREND-011 | Dải chạm = `h` của ENTRY-003 | LOCKED (chủ dự án) | DEC-TREND-001 | Trendline, Entry | `strategy/trendline/` `geometry.py` (`assess_touch`, `h` bắt buộc) | `test_trendline_geometry.py` `test_trend_011_touch_needs_band_and_correct_closed_side`, `test_trend_011_band_has_no_default_and_must_be_positive`, `test_trend_011_touch_mirror_for_bear_lines` | VERIFIED (`h` tính ở Context 06: `strategy/entry/zones.py` `half_width`, `trendline_zone`; `test_entry_touch.py` `test_touch_event_freezes_the_band_and_is_not_an_alert`) |
 
-### 1.11. V1.1 – ENTRY-001…012 (DEC-PACK, DEC-ENTRY-001)
+### 1.11. V1.1 – ENTRY-001…013 (DEC-PACK, DEC-ENTRY-001, DEC-ENTRY-002)
 
 *Prompt #11 (2026-11-18):* code `src/gold_forecast/strategy/entry/`, test `tests/test_entry_*.py`. Văn bản đầy đủ: [STRATEGY_RULES.md](STRATEGY_RULES.md).
 
@@ -275,8 +275,9 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 | ENTRY-008 | 3 nguồn; `entry_low <= entry_high`; BUY dải Ask, SELL dải Bid; snapshot đầy đủ | LOCKED | DEC-PACK | Entry, Data contracts | `strategy/entry/` `models.py` (`EntryCandidate`, `to_dict`), `zones.py` (`executable_band`) | `test_entry_zones.py` `test_entry_003_buy_band_is_ask_side_sell_band_is_bid_side`, `test_entry_008_band_keeps_low_below_high_and_refuses_bad_input`; `test_entry_touch.py` `test_entry_010_sell_touch_boundaries_on_the_bid_band` | VERIFIED |
 | ENTRY-009 | `current_spread` của `h` = spread nến H1 đã đóng lúc tạo | LOCKED (chủ dự án) | DEC-ENTRY-001 | Entry | `strategy/entry/` `engine.py` (spread × `point`), `settings.py` | `test_entry_engine.py` `test_entry_003_risk_013_entry_009_frozen_h_atr_and_spread`; `test_entry_safety.py` `test_eng_52_non_locked_config_values_are_refused` | VERIFIED |
 | ENTRY-010 | Chạm = quote nằm trong vùng (gồm biên); gap qua không tính; quote đầu đã trong vùng = chạm | LOCKED (chủ dự án) | DEC-ENTRY-001 | Entry | `strategy/entry/` `zones.py` (`ranges_meet`), `touch.py` (`evaluate_touch`) | `test_entry_zones.py` `test_entry_010_ranges_meet_is_inclusive_at_tick_precision`; `test_entry_touch.py` `test_entry_010_*` (3 test), `test_trend_002_trendline_touch_needs_the_last_close_on_the_correct_side` | VERIFIED |
-| ENTRY-011 | Một ứng viên mỗi tham chiếu, không tạo lại | LOCKED (chủ dự án) | DEC-ENTRY-001 | Entry | `strategy/entry/` `models.py` (`candidate_id`), `machine.py` (`_create`) | `test_entry_engine.py` `test_entry_011_a_reference_is_never_recreated`, `test_ids_and_outputs_are_deterministic_across_runs` | VERIFIED (hệ quả: Q-104) |
+| ENTRY-011 | Một ứng viên mỗi tham chiếu, không tạo lại | SUPERSEDED by ENTRY-013 | DEC-ENTRY-001 → DEC-ENTRY-002 | Entry | – | – | N/A (thay bằng ENTRY-013) |
 | ENTRY-012 | Retest = HL/LH gần nhất; leg = `latest_impulse`; giao chỉ khác nguồn cùng leg | LOCKED (chủ dự án) | DEC-ENTRY-001 | Entry | `strategy/entry/` `eligibility.py` (`leg_from`, `latest_retest_pivot`), `touch.py` | `test_entry_engine.py` `test_entry_002_entry_012_retest_uses_latest_confirmed_hl`, `test_entry_012_newer_hl_gives_a_new_retest_candidate`; `test_entry_touch.py` `test_entry_004_same_source_zones_never_merge_and_maximal_sets_only` | VERIFIED |
+| ENTRY-013 | Khóa ứng viên: CZ = impulse + phân số; retest = pivot + leg; trendline = id + version + leg; không bao giờ tạo lại cùng khóa | LOCKED (chủ dự án) | DEC-ENTRY-002 (Q-104) | Entry | `strategy/entry/` `sources.py` (`reference_key`), `models.py` (`candidate_id`), `machine.py` (`_create`), `settings.py` (`recreation`) | `test_entry_engine.py` `test_entry_013_one_candidate_per_reference_and_leg`, `test_ids_and_outputs_are_deterministic_across_runs`; `test_entry_review.py` `test_entry_013_new_leg_recreates_trendline_and_retest_with_fresh_frozen_values` | VERIFIED |
 
 ### 1.12. V1.1 – RISK-001…010 (DEC-PACK)
 
@@ -452,3 +453,28 @@ Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository
 - Bằng chứng phía Entry cho rule Swing (bổ sung cho mục 1.2b): SWING-022 (không ứng viên trong warm-up H1/H4) – `test_entry_engine.py` `test_swing_022_no_candidate_during_warm_up`, `test_entry_006_h4_warming_up_or_late_is_unavailable_not_guessed`; SWING-023 (hủy ứng viên khi cắt gap `unclassified` dài) – `test_swing_023_long_unclassified_gap_cancels_at_the_gap_end`, `test_swing_023_short_gap_does_not_cancel`, `test_entry_touch.py` `test_replay_ignores_candidates_cancelled_by_a_gap_at_the_bar_open`. Tên test dự kiến ở mục 1.2a (Prompt #02) không đổi.
 - Diễn giải kỹ thuật D-016 (PROPOSED, Q-103); hệ quả cần chủ dự án xem lại: Q-104.
 - Live alert vẫn tắt (SWING-017).
+
+### 4.11. Cập nhật 2026-11-19 – Context 06, Prompt #12 (Review, kiểm thử & nghiệm thu Entry)
+
+- Trước khi review: chủ dự án chấp nhận mặc định Q-103 (D-016 LOCKED) và chọn thêm leg vào khóa (Q-104) → ENTRY-013 thay ENTRY-011 ([DEC-ENTRY-002](decisions/DEC-ENTRY-002.md)).
+- Kiểm toán lại từng rule ENT-01…08, ENTRY-001…013 trên `strategy/entry/`. **Không** phát hiện sai logic so với rule LOCKED; không look-ahead/repaint.
+- Lỗi đã sửa, có test hồi quy trong `tests/test_entry_review.py`:
+  - R1 (P1, CONTRACT): kiểm tra đầu vào chỉ so số nến → nay so hash chain với Dow/Trendline (`test_r1_*`).
+  - R2 (P2): chạm theo nến ghi lùi về giờ mở nến → nay `observed_at` = giờ đóng nến, giữ khoảng `window_start/window_end` (`test_r2_*`).
+  - R3 (P2): quan sát không hợp lệ làm crash → nay `NOT_EVALUATED` (`test_r3_*`).
+  - R4 (P3): leg ngược chiều/độ dài 0 không bị từ chối (`test_r4_*`).
+  - G1 (P1 cho live): thêm `EntryEngine` incremental + `EntrySnapshot` JSON (`test_g1_*`, `test_entry_pipeline.py` `test_pipeline_incremental_engine_with_blocks_of_available_data_equals_batch`).
+- Bằng chứng bổ sung:
+  - ENTRY-006: tuần DST H1/H4 (`test_dst_weekend_inside_a_life_cycle`).
+  - ENTRY-005 + DOW-15: phá Protected ngay trên nến chạm (`test_close_through_protected_hl_on_the_touch_bar`).
+  - TREND-007 qua Entry: râu vượt H1 không tạo ứng viên (`test_wick_beyond_h1_without_close_builds_no_line_and_no_candidate`).
+  - SWING-012: pivot chưa xác nhận không được dùng (`test_pivot_seen_but_not_yet_confirmed_is_never_used`).
+  - ENTRY-010: gap qua vùng giữa hai quote (`test_quotes_passing_through_the_zone_between_observations_are_no_touch`).
+  - GEN-02: tick 0.1 / 0.25 (`test_gen_02_other_tick_sizes`).
+  - ENTRY-003: spread nến 0 (`test_entry_003_zero_bar_spread_leaves_atr_term`).
+  - Dữ liệu đến muộn: `test_late_h4_data_never_rewrites_decisions_already_taken`.
+- Phân loại không đổi so với 4.10:
+  - ENTRY-005 vẫn PARTIAL – điều kiện SL/TP thuộc Context 07 (ROADMAP, D-005; Prompt #12 §2).
+  - ENTRY-007 vẫn PARTIAL – cảnh báo ở 08/09; quote live chặn bởi Q-074 (Context 08).
+  - ENT-08 vẫn PARTIAL.
+- Q-105 (XAUUSD ↔ XAUUSDT) mở cho Context 08/09.

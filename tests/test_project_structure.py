@@ -152,6 +152,7 @@ CORE_MODULES = [
     "gold_forecast.strategy.entry.machine",
     "gold_forecast.strategy.entry.engine",
     "gold_forecast.strategy.entry.touch",
+    "gold_forecast.strategy.entry.snapshot",
 ]
 
 

@@ -1,7 +1,7 @@
 """Entry Zone Engine V1.1 (Context 06): entry candidates on H1, filtered by H4.
 
 Rules: ENT-01...06, ENT-08, ENTRY-001...008 (docs/STRATEGY_RULES.md §5, §5.1, DEC-PACK) and
-ENTRY-009...012 (owner decision DEC-ENTRY-001); inputs from TREND-005 / TREND-011
+ENTRY-009...012 (DEC-ENTRY-001) and ENTRY-013 (DEC-ENTRY-002); inputs from TREND-005 / TREND-011
 (trendline filter and touch band), RISK-013 (ATR14 source), SWING-022 (no candidate during
 warm-up) and SWING-023 (data-gap cancellation). Input comes only from the Market Data
 Engine (``CandleSeries``, ``SymbolSpecification``), the Swing, Dow and Trendline Engines;
@@ -14,7 +14,7 @@ impulse, clipped to the 1/3 - 2/3 corridor) and ``HL_LH_RETEST`` (latest confirm
 Structural HL / LH +/- h). ``h = max(0.10*ATR14, 2*bar spread, 2*tick_size)`` frozen at
 creation. Candidates exist only when H4 and H1 Dow agree and TREND-005 passes; they are
 cancelled / expire per ENTRY-005 and are never re-created for the same reference
-(ENTRY-011). Touches (``touch.py``) are input data for later layers - never an alert here.
+(ENTRY-013). Touches (``touch.py``) are input data for later layers - never an alert here.
 
 Live alerts stay disabled while ATR parity is UNVERIFIED (SWING-017) and until the Risk
 Engine (Context 07) validates touches.
@@ -29,7 +29,7 @@ from gold_forecast.strategy.entry.eligibility import (
     leg_from,
     side_for,
 )
-from gold_forecast.strategy.entry.engine import EntryRunResult, analyze_entries
+from gold_forecast.strategy.entry.engine import EntryEngine, EntryRunResult, analyze_entries
 from gold_forecast.strategy.entry.machine import BarRecord, EntryMachine
 from gold_forecast.strategy.entry.models import (
     CandidateStatus,
@@ -52,6 +52,7 @@ from gold_forecast.strategy.entry.settings import (
     EntrySettings,
     load_entry_settings,
 )
+from gold_forecast.strategy.entry.snapshot import EntrySnapshot, EntrySnapshotError
 from gold_forecast.strategy.entry.sources import (
     ZoneProposal,
     correction_proposals,
@@ -99,11 +100,14 @@ __all__ = [
     "EntryBarView",
     "EntryCandidate",
     "EntryConfigError",
+    "EntryEngine",
     "EntryEvent",
     "EntryEventKind",
     "EntryMachine",
     "EntryRunResult",
     "EntrySettings",
+    "EntrySnapshot",
+    "EntrySnapshotError",
     "EntrySource",
     "EntryState",
     "EntryStatus",

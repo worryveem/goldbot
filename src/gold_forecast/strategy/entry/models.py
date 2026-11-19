@@ -1,4 +1,4 @@
-"""Data objects of the Entry Zone Engine (DATA_CONTRACTS §6, §7; ENT-01...08, ENTRY-001...012).
+"""Data objects of the Entry Zone Engine (DATA_CONTRACTS §6, §7; ENT-01...08, ENTRY-001...013).
 
 Everything here is an immutable value (ENG-11). A change of state is a **new event** or a
 **new version** of a candidate record, never an edit of an object already published
@@ -64,7 +64,7 @@ class CandidateStatus(StrEnum):
     ``CANCELLED``: an ENTRY-005 / SWING-023 condition failed (``end_reasons`` say which).
     ``EXPIRED``: 12 closed H1 bars after creation (ENTRY-005).
     A touch does not change this status: touches are tracked by the touch layer
-    (``TouchLedger``); ENTRY-011 forbids re-creating the same reference in any case.
+    (``TouchLedger``); ENTRY-013 forbids re-creating the same reference in any case.
     No Telegram message is ever produced for a cancellation or an expiry (ENTRY-005).
     """
 
@@ -125,7 +125,8 @@ def candidate_id(
 ) -> str:
     """Deterministic id from (symbol, timeframe, side, source, structural reference).
 
-    Implements the identity of ENTRY-011: one candidate per reference, ever - the same
+    Implements the identity of ENTRY-013 (supersedes ENTRY-011): one candidate per reference
+    (trendline / retest references include the leg), ever - the same
     data always gives the same id (ENG-31), so replay / restart never duplicates it.
     """
     return _digest("ent_", symbol, timeframe.value, side.value, source.value, *reference_key)
@@ -174,6 +175,13 @@ class LegRef:
         _require_finite(self, "start_price", "end_price")
         if not self.direction.is_directional:
             raise ValueError("A structural leg has direction UP or DOWN")
+        rising = self.end_price > self.start_price
+        if rising != (self.direction is TrendState.UP) or self.end_price == self.start_price:
+            raise ValueError(
+                "An UP leg must end above its start and a DOWN leg below it (review R4)"
+            )
+        if not self.start_pivot_bar_index < self.end_pivot_bar_index:
+            raise ValueError("The leg start pivot must come before its end pivot")
 
 
 @dataclass(frozen=True)
@@ -369,6 +377,9 @@ class EntryCandidate:
             "leg_start_price": self.leg.start_price,
             "leg_end_price": self.leg.end_price,
             "leg_available_at": _iso(self.leg.available_at),
+            "leg_direction": self.leg.direction.value,
+            "leg_start_pivot_bar_index": self.leg.start_pivot_bar_index,
+            "leg_end_pivot_bar_index": self.leg.end_pivot_bar_index,
             "protected_id": self.protected_id,
             "protected_price": self.protected_price,
             "filter_line_id": self.filter_line_id,
@@ -378,6 +389,8 @@ class EntryCandidate:
             "pivot_price": None if self.pivot is None else self.pivot.price,
             "pivot_time": None if self.pivot is None else _iso(self.pivot.pivot_time),
             "pivot_confirmed_at": None if self.pivot is None else _iso(self.pivot.confirmed_at),
+            "pivot_kind": None if self.pivot is None else self.pivot.kind.value,
+            "pivot_bar_index": None if self.pivot is None else self.pivot.pivot_bar_index,
             "trendline_id": None if self.line is None else self.line.trendline_id,
             "trendline_version": None if self.line is None else self.line.version,
             "trendline_available_at": None if self.line is None else _iso(self.line.available_at),
@@ -395,6 +408,88 @@ class EntryCandidate:
             "rule_version": self.rule_version,
             "config_hash": self.config_hash,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], line: Trendline | None = None) -> EntryCandidate:
+        """Rebuild a candidate from ``to_dict`` output (snapshot restore).
+
+        The trendline of a ``TRENDLINE_INTERACTION`` candidate is not serialised: the caller
+        resolves ``trendline_id`` against the Trendline run (``line``) and the record checks
+        it matches. Invalid content raises ``ValueError`` / ``KeyError`` (fail closed).
+        """
+        if (data["trendline_id"] is None) != (line is None):
+            raise ValueError("trendline candidates need their line, others must not get one")
+        if line is not None and (
+            line.trendline_id != data["trendline_id"] or line.version != data["trendline_version"]
+        ):
+            raise ValueError("resolved line does not match the serialised trendline id/version")
+        leg = LegRef(
+            leg_id=data["leg_id"],
+            direction=TrendState(data["leg_direction"]),
+            start_swing_id=data["leg_start_swing_id"],
+            end_swing_id=data["leg_end_swing_id"],
+            start_price=float(data["leg_start_price"]),
+            end_price=float(data["leg_end_price"]),
+            start_pivot_bar_index=int(data["leg_start_pivot_bar_index"]),
+            end_pivot_bar_index=int(data["leg_end_pivot_bar_index"]),
+            available_at=pd.Timestamp(data["leg_available_at"]),
+        )
+        pivot = None
+        if data["pivot_swing_id"] is not None:
+            pivot = PivotRef(
+                swing_id=data["pivot_swing_id"],
+                kind=PivotKind(data["pivot_kind"]),
+                label=StructureLabel(data["pivot_label"]),
+                price=float(data["pivot_price"]),
+                pivot_time=pd.Timestamp(data["pivot_time"]),
+                pivot_bar_index=int(data["pivot_bar_index"]),
+                confirmed_at=pd.Timestamp(data["pivot_confirmed_at"]),
+            )
+        ended = data["ended_at"]
+        return cls(
+            candidate_id=data["candidate_id"],
+            symbol=data["symbol"],
+            timeframe=Timeframe.parse(data["timeframe"]),
+            side=Side(data["side"]),
+            source=EntrySource(data["source"]),
+            reference_key=tuple(str(x) for x in data["reference_key"]),
+            fraction=data["fraction"],
+            level_price=_opt_float(data["level_price"]),
+            corridor_low=_opt_float(data["corridor_low"]),
+            corridor_high=_opt_float(data["corridor_high"]),
+            zone_low=float(data["zone_low"]),
+            zone_high=float(data["zone_high"]),
+            half_width=float(data["half_width"]),
+            atr14=float(data["atr14"]),
+            spread=float(data["spread"]),
+            spread_source=data["spread_source"],
+            tick_size=float(data["tick_size"]),
+            price_basis=data["price_basis"],
+            leg=leg,
+            protected_id=data["protected_id"],
+            protected_price=_opt_float(data["protected_price"]),
+            filter_line_id=data["filter_line_id"],
+            filter_line_version=int(data["filter_line_version"]),
+            pivot=pivot,
+            line=line,
+            h1_trend=TrendState(data["h1_trend"]),
+            h4_trend=TrendState(data["h4_trend"]),
+            h4_as_of=pd.Timestamp(data["h4_as_of"]),
+            created_at=pd.Timestamp(data["created_at"]),
+            created_bar_index=int(data["created_bar_index"]),
+            expiry_bar_index=int(data["expiry_bar_index"]),
+            price_position=PricePosition(data["price_position"]),
+            status=CandidateStatus(data["status"]),
+            ended_at=None if ended is None else pd.Timestamp(ended),
+            ended_bar_index=data["ended_bar_index"],
+            end_reasons=tuple(str(x) for x in data["end_reasons"]),
+            rule_version=data["rule_version"],
+            config_hash=data["config_hash"],
+        )
+
+
+def _opt_float(value: Any) -> float | None:
+    return None if value is None else float(value)
 
 
 def _iso(t: pd.Timestamp) -> str:
@@ -417,6 +512,35 @@ class EntryEvent:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "event_time", require_utc(self.event_time, "event_time"))
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-safe record."""
+        return {
+            "event_id": self.event_id,
+            "kind": self.kind.value,
+            "candidate_id": self.candidate_id,
+            "source": self.source.value,
+            "side": self.side.value,
+            "event_time": _iso(self.event_time),
+            "bar_index": self.bar_index,
+            "ordinal": self.ordinal,
+            "reason_codes": list(self.reason_codes),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> EntryEvent:
+        """Rebuild from ``to_dict`` output."""
+        return cls(
+            event_id=data["event_id"],
+            kind=EntryEventKind(data["kind"]),
+            candidate_id=data["candidate_id"],
+            source=EntrySource(data["source"]),
+            side=Side(data["side"]),
+            event_time=pd.Timestamp(data["event_time"]),
+            bar_index=int(data["bar_index"]),
+            ordinal=int(data["ordinal"]),
+            reason_codes=tuple(str(x) for x in data["reason_codes"]),
+        )
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""Candidate life cycle, one H1 close at a time (ENTRY-004...007, ENTRY-011, SWING-023).
+"""Candidate life cycle, one H1 close at a time (ENTRY-004...007, ENTRY-013, SWING-023).
 
 ``EntryMachine.step(view)`` is the single code path for batch replay and live (ENG-33,
 SWING-014). Order inside one bar (deterministic):
@@ -12,7 +12,7 @@ SWING-014). Order inside one bar (deterministic):
 3. If the bar is eligible (``assess_eligibility``), each source proposes zones; a proposal
    whose reference was never used before becomes a new ``ACTIVE`` candidate with ``h``,
    ATR14, spread, H1/H4 states and structural references frozen (ENTRY-003, ENTRY-008).
-   A reference already used - whatever its outcome - is never re-created (ENTRY-011).
+   A reference already used - whatever its outcome - is never re-created (ENTRY-013).
 
 Touches are not handled here: they belong to the touch layer (``touch.py``), which reads
 the candidates published by this machine. Nothing here emits an alert or an order.
@@ -93,6 +93,29 @@ class EntryMachine:
         self._active: list[str] = []
         self._events: list[EntryEvent] = []
         self._last_index = -1
+
+    @classmethod
+    def restore(
+        cls,
+        *,
+        settings: EntrySettings,
+        symbol: str,
+        candidates: tuple[EntryCandidate, ...],
+        events: tuple[EntryEvent, ...],
+        last_index: int,
+    ) -> EntryMachine:
+        """Machine state after bar ``last_index`` from a checked snapshot (resume)."""
+        machine = cls(settings=settings, symbol=symbol)
+        machine._candidates = {c.candidate_id: c for c in candidates}
+        machine._active = [c.candidate_id for c in candidates if c.is_active]
+        machine._events = list(events)
+        machine._last_index = last_index
+        return machine
+
+    @property
+    def last_index(self) -> int:
+        """Index of the last processed bar (-1 before the first)."""
+        return self._last_index
 
     @property
     def candidates(self) -> tuple[EntryCandidate, ...]:
@@ -188,12 +211,12 @@ class EntryMachine:
         for source in self.settings.sources:
             if source is EntrySource.TRENDLINE_INTERACTION:
                 assert line is not None  # TREND-005 passed
-                out.append((trendline_proposal(line, view.bar_index + 1, h), source, None))
+                out.append((trendline_proposal(line, view.bar_index + 1, h, leg), source, None))
             elif source is EntrySource.CORRECTION_ZONE:
                 for p in correction_proposals(leg, self.settings.correction_fractions, h):
                     out.append((p, source, None))
             else:
-                proposal, reason = retest_proposal(view.structure, side, h)
+                proposal, reason = retest_proposal(view.structure, side, h, leg)
                 out.append((proposal, source, reason))
         return out
 
@@ -203,7 +226,7 @@ class EntryMachine:
         side, leg, filt = elig.side, elig.leg, elig.trend_filter
         assert side is not None and leg is not None and filt is not None and filt.line
         cid = candidate_id(self.symbol, self.timeframe, side, p.source, p.reference_key)
-        if cid in self._candidates:  # ENTRY-011: one candidate per reference, ever
+        if cid in self._candidates:  # ENTRY-013: one candidate per reference, ever
             return None
         structure = view.structure
         protection = structure.active_protection if structure is not None else None

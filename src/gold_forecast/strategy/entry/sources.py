@@ -3,7 +3,8 @@
 Each builder turns the published structure at one eligible H1 close into zone proposals;
 none needs another source (ENT-05) and none requires price to touch the trendline (ENT-02,
 ENT-03). Every proposal carries the structural reference that makes its identity
-(ENTRY-011): impulse + fraction, retest pivot, or trendline id + version.
+(ENTRY-013, which supersedes ENTRY-011): impulse + fraction, retest pivot + leg, or
+trendline id + version + leg.
 
 - ``CORRECTION_ZONE``: three narrow zones at 1/3, 1/2, 2/3 of the leg, clipped to the
   1/3 - 2/3 corridor (ENTRY-001, ENTRY-003).
@@ -74,9 +75,12 @@ def correction_proposals(
 
 
 def retest_proposal(
-    structure: MarketStructure | None, side: Side, h: float
+    structure: MarketStructure | None, side: Side, h: float, leg: LegRef
 ) -> tuple[ZoneProposal | None, str | None]:
-    """``HL_LH_RETEST`` proposal, or ``(None, reason)``. Implements ENTRY-002, ENTRY-012."""
+    """``HL_LH_RETEST`` proposal, or ``(None, reason)``. Implements ENTRY-002, ENTRY-012.
+
+    Reference key = (pivot id, leg id): one retest candidate per (pivot, leg) - ENTRY-013.
+    """
     pivot = latest_retest_pivot(structure, side)
     if pivot is None:
         return None, f"no_confirmed_{'HL' if side is Side.BUY else 'LH'}"
@@ -92,7 +96,7 @@ def retest_proposal(
     )
     proposal = ZoneProposal(
         source=EntrySource.HL_LH_RETEST,
-        reference_key=(pivot.swing_id,),
+        reference_key=(pivot.swing_id, leg.leg_id),
         zone_low=low,
         zone_high=high,
         level_price=pivot.price,
@@ -101,8 +105,10 @@ def retest_proposal(
     return proposal, None
 
 
-def trendline_proposal(line: Trendline, next_bar_index: int, h: float) -> ZoneProposal:
-    """``TRENDLINE_INTERACTION`` proposal. Implements ENTRY-003, TREND-011.
+def trendline_proposal(line: Trendline, next_bar_index: int, h: float, leg: LegRef) -> ZoneProposal:
+    """``TRENDLINE_INTERACTION`` proposal. Implements ENTRY-003, TREND-011, ENTRY-013.
+
+    Reference key = (line id, version, leg id): one candidate per (line, leg).
 
     ``line`` must be the active TREND-005 line of the side at the close (the caller checks
     that); the zone is evaluated at the bar forming after the close.
@@ -110,7 +116,7 @@ def trendline_proposal(line: Trendline, next_bar_index: int, h: float) -> ZonePr
     _, low, high = trendline_zone(line, next_bar_index, h)
     return ZoneProposal(
         source=EntrySource.TRENDLINE_INTERACTION,
-        reference_key=(line.trendline_id, str(line.version)),
+        reference_key=(line.trendline_id, str(line.version), leg.leg_id),
         zone_low=low,
         zone_high=high,
         line=line,

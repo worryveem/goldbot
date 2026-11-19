@@ -5,6 +5,65 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-19 – Context 06, Prompt #12 – Review, kiểm thử & nghiệm thu Entry Zone Engine
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS** – **1734 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (test cũ, không từ Entry), 375 s |
+| Entry, warning = lỗi | `pytest tests/test_entry_*.py -W error` | 0 | **PASS** – **188 passed** |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **NOT_RUN – MT5 LIVE: UNVERIFIED** (Entry không gọi MT5) |
+
+So với Prompt #11 (1687/6): +47 test (45 `tests/test_entry_review.py`, 1 pipeline incremental, 1 cấu trúc). 5 test cũ đổi kỳ vọng theo ENTRY-013 (chủ dự án quyết định, DEC-ENTRY-002) – giá trị mới tính tay. Không test nào bị xóa, skip hay xfail.
+
+**Lỗi tìm thấy và đã sửa** (tái hiện trước khi sửa; test hồi quy trong `tests/test_entry_review.py`):
+
+| # | Loại / mức | Vị trí | Bằng chứng trước sửa | Sửa | Test |
+|---|---|---|---|---|---|
+| R1 | CONTRACT_MISMATCH / P1 | `engine._input_problems` | Trendline run của chuỗi khác (một Close đổi 0,05) nhưng cùng số nến, symbol, mốc → được chấp nhận | So hash chain nến H1 (từ mốc) với `snapshot.chain` của Dow và Trendline → `*_series_mismatch` | `test_r1_*` |
+| R2 | CODE_BUG / P2 | `touch.TouchObservation.from_closed_bar`, `TouchEvent` | Chạm theo nến ghi `observed_at` = giờ **mở** nến (ghi lùi thời điểm) | `observed_at` = giờ đóng nến; thêm `window_start`, `window_end`, `price_basis`; ràng buộc thời gian | `test_r2_*` (3) |
+| R3 | CODE_BUG / P2 | `touch.evaluate_touch` | Quan sát dựng tay `usable=True` với spread âm / NaN → `ValueError` / `AssertionError` làm hỏng `detect_touches` | Kiểm tra trong `__post_init__`, chuyển `usable=False` (`observation_invalid_prices`) | `test_r3_*` (7) |
+| R4 | CODE_BUG / P3 | `models.LegRef`, `eligibility.leg_from` | Leg UP có end ≤ start / độ dài 0 không bị từ chối | `LegRef` từ chối; `leg_from` → None (không ứng viên) | `test_r4_*` (2) |
+| G1 | Thiếu chức năng / P1 cho live | `engine` | Không resume được: mỗi lần chạy phải replay từ mốc (~400 s toàn lịch sử); không có test restart từ trạng thái serialize | `EntryEngine.update` incremental + `EntrySnapshot` JSON; `analyze_entries` dùng chung đường code | `test_g1_*` (16), `test_pipeline_incremental_*` |
+| T1 | TEST_BUG | test tick 0.25 mới viết | Kỳ vọng có ứng viên; thực tế dung sai equal 0,5 làm L2 thành EL (DOW-11) nên không có đường | Sửa test: tick 0,1 có ứng viên, tick 0,25 không | `test_gen_02_other_tick_sizes` |
+
+**Ma trận nghiệm thu bổ sung** (kỳ vọng tính tay):
+
+| Nhóm | Bằng chứng |
+|---|---|
+| A. Unit | Leg sai chiều / độ dài 0 / pivot sai thứ tự bị từ chối; quan sát NaN, inf, spread âm, Ask < Bid, giá âm, thiếu spread → `NOT_EVALUATED`; spread nến 0 → `h = max(0.10·ATR, 2·tick)`; tick 0,1 / 0,25 |
+| B. Integration | Swing/Dow/Trendline **thật** (chuỗi công thức) + MarketDataService, dữ liệu theo khối 60 nến, restart JSON ở nến 360 → kết quả cuối = batch (ứng viên, sự kiện, bản ghi) |
+| C. Regression | Toàn bộ test Market Data / Swing / Dow / Trendline không đổi; không file nào ngoài `strategy/entry/` bị sửa trong code |
+| D. Replay / deterministic | Incremental từng nến (mỗi bước chỉ dữ liệu có tại lúc đó) = batch ở mọi nến; restart JSON ở 5 điểm cắt = batch; round-trip snapshot chính xác; lịch sử đổi → `history_changed_since_snapshot`; snapshot vượt dữ liệu / identity khác → BLOCKED; 6 kiểu sửa snapshot → `snapshot_inconsistent`; JSON hỏng / NaN → `EntrySnapshotError`; nến H4 trễ không viết lại quyết định đã có; tuần DST US/EU trong vòng đời ứng viên (hết hạn vẫn 12 nến thực, `h4_as_of <= created_at`) |
+| E. Adversarial | Nến đảo thứ tự / trùng không tạo được `CandleSeries`; pivot đã thấy nhưng chưa xác nhận (H2 nến 52, xác nhận 54) không được dùng ở nến 53; râu vượt H1 với Close bằng H1 → không đường, ứng viên dời sang nến 52; phá Protected HL ngay trên nến chạm (61): chạm ghi nhận trong nến, ứng viên hủy lúc đóng nến, không gì sống sau đó; quote đi qua vùng giữa hai lần quan sát → không chạm |
+
+**E2E dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc):
+- **Toàn lịch sử** (40 486 nến H1, 10 637 nến H4, READY), chạy lại sau sửa đổi:
+  - **602 ứng viên** (Prompt #11: 472):
+    - theo nguồn: CORRECTION_ZONE 324 (không đổi), HL_LH_RETEST 143 (từ 78), TRENDLINE_INTERACTION 135 (từ 70) – tăng do ENTRY-013 tạo lại trendline/retest theo leg mới;
+    - theo chiều: BUY 464, SELL 138;
+    - kết thúc: EXPIRED 404, CANCELLED 198.
+  - Lý do kết thúc: `expired_12_h1_bars` 404, `trendline_filter_invalid` 135, `structural_leg_replaced` 48, `data_gap` 11, `h1_h4_alignment_lost` 10, `retest_pivot_replaced` 8, `protected_structure_broken` 5.
+  - Nến đủ điều kiện: 3 583 / 40 486 (không đổi – điều kiện tạo không đổi).
+  - **151 chạm** theo mô hình nến (Prompt #11: 125): CZ 108, TL 22, HL 13, **hợp lưu** TL ∩ CZ 7, TL ∩ CZ ∩ HL 1 (lần đầu thấy hợp lưu được chạm trên dữ liệu thật).
+  - `h`: trung vị 0,613; 595/602 do 0,10·ATR, 7 do 2·spread.
+  - Chạy hai lần: giống hệt. Thời gian batch: 344 s (~8,5 ms/nến; gồm kiểm tra hash chain + snapshot).
+- **Prefix (no repaint)** trên 3 000 nến cuối, 4 điểm cắt (5 / 15 / 23 / 26 ứng viên): giống hệt `state_at(T)` (chạy ở #11; điều kiện tạo và hủy không đổi ở #12).
+- **Restart từ snapshot** trên 3 000 nến cuối: checkpoint ở nến 1 000 và 1 070 (0,43–0,49 MB JSON) → tiến trình mới tiếp tục trên dữ liệu đầy đủ → ứng viên, sự kiện, bản ghi **giống hệt** batch (2,7–3,2 s cho ~2 000 nến còn lại).
+- **Incremental**: thêm một nến mới (máy giữ trong bộ nhớ) mất 0,05 s.
+
+**Chưa kiểm chứng / giới hạn:**
+- MT5 LIVE: UNVERIFIED. ATR parity SWING-017: UNVERIFIED → live alert tắt.
+- Quote live: chặn do Q-074 (`FRESHNESS_UNKNOWN`), đúng yêu cầu "không suy đoán ngưỡng tuổi".
+- ENTRY-005 "SL/TP lý thuyết bị chạm trước khi vào": thuộc Context 07.
+- Exactly-once qua restart: `TouchLedger` + `EntrySnapshot` chỉ là giá trị serialize; lưu bền là việc của runtime (Context 08, Q-004).
+- Giá MT5 XAUUSD ≠ Binance XAUUSDT: không quy đổi (Q-105).
+- Python 3.11 (Q-096); coverage / type check không cấu hình.
+
+---
+
 ## 2026-11-18 – Context 06, Prompt #11 – Entry Zone Engine V1.1 (triển khai)
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage: không đo.
