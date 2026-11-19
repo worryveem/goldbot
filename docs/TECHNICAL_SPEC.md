@@ -245,12 +245,16 @@ Quote đã nằm trong vùng ngay khi ứng viên được tạo (lần chạm �
 | Ngưỡng R:R | R:R **net ≥ 2.0**, không đạt → loại | RISK-004, TP-01 |
 | Quy tắc loại | Dữ liệu cấu trúc/ATR/độ chính xác/spread/quote không hợp lệ hoặc cũ; SL nằm trong/sai phía vùng; SL cách giá vào bất lợi nhất > **4 ATR**; spread > **0.15 ATR**; cản trước 2R; ứng viên hết hạn; trùng setup đã cảnh báo | RISK-008 |
 | Chi phí | Dùng Bid/Ask và spread thật; thiếu dữ liệu phí → đánh dấu `cost_model_incomplete`, không tuyên bố R:R net đã kiểm chứng | RISK-007 |
-| Làm tròn | SL/TP/giới hạn giá làm tròn **thận trọng** theo `trade_tick_size` (BUY: SL xuống, TP xuống; SELL: SL lên, TP lên – [PROPOSED diễn giải "thận trọng"]) | RISK-010 |
+| Làm tròn | SL/TP/giới hạn giá làm tròn **giữ ràng buộc** theo `trade_tick_size`: SL ra xa Entry (BUY xuống, SELL lên); `TP_2R` ra xa Entry (giữ net ≥ 2.0); `TP_ext`/`TP_4R` về phía Entry. *(Đề xuất PROPOSED cũ "mọi TP về phía Entry" bị thay bởi RISK-016 – DEC-RISK-001.)* | RISK-010, RISK-016 |
 | Backtest | Chạm trên OHLC Bid: BUY entry quy đổi sang Ask; SL/TP SELL theo đúng phía giá | RISK-010, DOW-18 |
 
-Thời điểm tính: kế hoạch sơ bộ khi tạo ứng viên (để biết có khả thi) [PROPOSED], kế hoạch **chốt** tại lúc chạm với spread/quote live (RISK-007, RISK-008). **ATR14** cho Entry/Risk = SWING-016 trên H1, giá trị của nến H1 đã đóng gần nhất lúc tạo setup, đóng băng; spread trong RISK-001/RISK-008 là spread live lúc chạm (RISK-013).
+Thời điểm tính: kế hoạch **chốt** tại lúc chạm với spread live (RISK-007, RISK-008); *(Prompt #13: không có kế hoạch sơ bộ lúc tạo ứng viên – điều kiện "SL/TP chạm trước khi vào" của ENTRY-005 được kiểm tra lúc chạm trên các nến đã đóng, RISK-017.)* **ATR14** cho Entry/Risk = SWING-016 trên H1, giá trị của nến H1 đã đóng gần nhất lúc tạo setup, đóng băng; spread trong RISK-001/RISK-008 là spread live lúc chạm (RISK-013).
 
 Validation hình học (PROPOSED): BUY `sl < entry_low <= entry_high < tp`; SELL `tp < entry_low <= entry_high < sl`. Vi phạm → loại, không sửa giá.
+
+*Bổ sung (DEC-RISK-001, 2026-11-19):* phí null → loại (RISK-014); pivot SL = HL/LH xác nhận muộn nhất ngoài vùng (RISK-015); làm tròn giữ ràng buộc (RISK-016); SL/TP chạm trước khi vào kiểm tra ở Risk (RISK-017); mốc hợp lưu = thành viên tạo muộn nhất (RISK-018).
+
+*Hiện thực (Prompt #13):* `src/gold_forecast/strategy/risk/` – `RiskEngine(entry_run, dow_run, h1_series, spec, settings).assess(touch, alerted=)` → `RiskPlan`; `assess_risk` (một lần). Phía giá: BUY SL/TP theo Bid, SELL SL/TP theo Ask; spread chỉ tính một lần. Công thức chi phí và các bước: [risk_engine.md](risk_engine.md) §3. Diễn giải kỹ thuật: [D-017](DECISIONS.md) (PROPOSED, Q-106).
 
 ### 9.1. Đòn bẩy Binance Futures (Context 07 – LEV-001…004, DEC-LEV-001)
 
@@ -372,7 +376,7 @@ entry:                          # implemented (Prompt #11) - all values LOCKED, 
   retest_pivot: latest_labeled  # ENTRY-012
   structural_leg: dow_latest_impulse  # ENTRY-012
   confluence: intersection      # ENTRY-004
-risk:
+risk:                           # implemented (Prompt #13) - see configs/strategy.yaml for the exact keys
   sl_buffer: {atr_mult: 0.25, spread_mult: 1, tick_mult: 2}          # RISK-001
   min_net_rr: 2.0               # RISK-004 (TP-01)
   tp_default_r: 2.0             # RISK-006
@@ -380,7 +384,7 @@ risk:
   obstacle: {source: structural_pivots, include_tp2r_level: true}    # RISK-005, RISK-011
   atr_source: {method: swing_016_sma, timeframe: H1, frozen_at: setup_creation}   # RISK-013
   slippage_ticks_per_side: 1    # RISK-007
-  fees: null                    # RISK-007: absent -> cost model incomplete
+  fees: null                    # RISK-007 / RISK-014: absent -> cost model incomplete -> REJECTED
   max_sl_atr: 4.0               # RISK-008
   max_spread_atr: 0.15          # RISK-008
   sr_lookback_h1_bars: 300      # RISK-009
@@ -426,7 +430,7 @@ signal:
 | Dow | FSM DOW-11…22 trên pivot viết tay | Phụ thuộc Swing; thứ tự pivot/Close cùng nến ở tầng Dow (PROPOSED §6.2) |
 | Trendline | TREND-001…011 – **đã hiện thực** (Prompt #09) | Không (D-015 LOCKED; review Prompt #10 xong) |
 | Entry | ENTRY-001…012 – **đã hiện thực** (Prompt #11) | D-016 (Q-103), Q-104 chờ nghiệm thu; ENTRY-005 "SL/TP chạm trước" cần Risk (07); quote live cần Q-074; live alert cần parity |
-| Risk | RISK-001…013; LEV-001…004 (hàm leverage nhận giá làm tham số) | `trade_tick_size` (Context 02); live cần parity ATR |
+| Risk | RISK-001…018; LEV-001…004 (hàm leverage nhận giá làm tham số) – **đã hiện thực** (Prompt #13) | D-017 (Q-106) chờ xác nhận; phí chưa nhập (RISK-014); live cần parity ATR |
 | Signal | Khung, TG-08; gắn leverage + R:R | Q-004, Q-071, Q-070, Q-074, Q-075, Q-099 |
 | Telegram | 6 trường + R:R + leverage (TG-10) | Q-072, Q-073, Q-077, Q-100 |
 | Backtest | – | Q-080 |

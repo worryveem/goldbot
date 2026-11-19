@@ -273,3 +273,26 @@ Mẫu một mục mới:
 - Bản ghi đầy đủ: [docs/decisions/DEC-ENTRY-002.md](decisions/DEC-ENTRY-002.md)
 - Nội dung: D-016 LOCKED (7 điểm a–g); ENTRY-011 SUPERSEDED by ENTRY-013 – khóa `HL_LH_RETEST` = pivot + leg, `TRENDLINE_INTERACTION` = trendline id + version + leg; `CORRECTION_ZONE` không đổi.
 - Ảnh hưởng: `strategy/entry/sources.py`, `configs/strategy.yaml` (`recreation: once_per_reference_and_leg`), test `test_entry_013_*`, OPEN_QUESTIONS (Q-103, Q-104 đóng).
+
+## DEC-RISK-001 – Risk Engine: phí, pivot SL, làm tròn, SL/TP chạm trước khi vào, hợp lưu, hàm leverage
+- Ngày: 2026-11-19 · Loại: S · Trạng thái: **LOCKED** (quyết định trực tiếp của chủ dự án, trước khi code Prompt #13)
+- Bản ghi đầy đủ: [docs/decisions/DEC-RISK-001.md](decisions/DEC-RISK-001.md)
+- Rule mới: RISK-014 (phí null → cost model incomplete → loại; phí = tỷ lệ của giá mỗi phía), RISK-015 (pivot SL = HL/LH Structural xác nhận muộn nhất nằm strict ngoài vùng, không cửa sổ), RISK-016 (làm tròn giữ ràng buộc: SL/TP_2R ra xa Entry, TP_ext/TP_4R về phía Entry), RISK-017 (ENTRY-005: SL/TP bị nến đóng chạm trước lần chạm → loại, kiểm tra ở Risk), RISK-018 (mốc hợp lưu = thành viên tạo muộn nhất). Hàm leverage LEV-002 viết ở Context 07 (không rule mới).
+- Ảnh hưởng: `strategy/risk/`, mục `risk` + `futures_leverage` của `configs/strategy.yaml`, test `tests/test_risk_*.py`; TECHNICAL_SPEC §9 (đề xuất làm tròn cũ bị thay).
+
+## D-017 – Thiết kế kỹ thuật SL / TP / Risk Engine (Context 07, Prompt #13)
+- Ngày: 2026-11-19 · Loại: T · Trạng thái: **PROPOSED** – chờ chủ dự án xác nhận (Q-106)
+- Rule ID ảnh hưởng: SL-04, TP-01…04, TP-06, RISK-001…018, LEV-001…004, DOW-18, ENTRY-005, ENTRY-006, ENG-10…16, ENG-30…33. **Không** rule chiến lược nào bị sửa.
+- Nội dung (chi tiết: [risk_engine.md](risk_engine.md)):
+  1. Package `src/gold_forecast/strategy/risk/` (ENG-10): `settings.py`, `models.py` (`RiskPlan`, mã lý do), `pricing.py` (buffer, làm tròn, mô hình chi phí), `levels.py` (pivot SL, mức đối diện, cản, TP), `pre_entry.py` (RISK-017), `engine.py` (`RiskEngine`, `assess_risk`), `leverage.py`. Đầu vào: `EntryRunResult` + `DowRunResult` H1 của **cùng** chuỗi H1 + `SymbolSpecification` + `TouchEvent`. Kiểm tra một lần khi dựng engine: symbol, khung H1, mốc phân tích, tick, cơ sở giá, số nến và **hash chain** nến H1 so với snapshot của Entry và Dow → sai thì mọi plan REJECTED `inputs_inconsistent` (không sửa).
+  2. **Phía giá** (DOW-18, RISK-010): nến/pivot/BUY SL-TP theo **Bid**; BUY vào ở **Ask** (`entry_high` đã gồm spread – ENTRY-003); SELL vào ở Bid, SL/TP của SELL là mức **Ask**. Buffer `max(0.25·ATR14, spread, 2·tick)` dùng nguyên văn – thành phần spread giữ SL của SELL ở ngoài pivot theo phía Ask. Spread chỉ tính **một lần** (trong giá vào BUY / giá thoát SELL); chi phí chỉ cộng slippage và phí.
+  3. **Thời điểm**: cấu trúc, pivot SL và Dow đọc tại `state_as_of` của lần chạm (nến H1 đóng gần nhất – ENTRY-007); ATR14 và cửa sổ RISK-009 tại lúc tạo của thành viên tham chiếu (RISK-013, RISK-018); `computed_at` = `observed_at` của lần chạm.
+  4. **So sánh** theo độ chính xác tick chuẩn hóa (như DOW-17): "dưới `entry_low`" là strict (bằng không tính); SL > 4 ATR và spread > 0,15 ATR là strict (bằng vẫn qua); R:R ≥ ngưỡng gồm bằng (2R chính xác qua; nhiễu float không làm 2R thành 1,9999).
+  5. **Cửa sổ RISK-009**: pivot có `pivot_bar_index` trong `[c − 299, c]` (c = nến tạo, 300 nến đã đóng kết thúc ở nến tạo) và `labeled_at ≤ created_at`; strict phía đối diện của giá vào bất lợi nhất.
+  6. **Công thức net** (RISK-003/007/014): `E_eff` BUY `E + s + r_in·E`, SELL `E − s − r_in·E`; giá trị thoát BUY `X·(1 − r_out) − s`, SELL `X·(1 + r_out) + s`; risk/reward/giá `k`R như [risk_engine.md](risk_engine.md) §3. Phí null → các số `*_excl_fees` (chỉ spread + slippage) chỉ để kiểm toán, `rr_net = None`.
+  7. **Mọi lý do** được thu thập (không dừng ở lý do đầu), trừ khi thiếu dữ liệu để tính bước sau (ATR/spread/tick không hợp lệ, không có pivot SL, SL sai phía, risk ≤ 0, TP sai phía). `VALID` ⇔ không lý do. Plan bị loại vẫn giữ SL/TP đã tính để kiểm toán.
+  8. **Trùng setup** (RISK-008): người gọi truyền `alerted` (zone_id / touch_event_id / candidate id đã cảnh báo); lưu bền là việc của Signal Store (Context 08, Q-004).
+  9. **RISK-017**: chỉ xét nến đã đóng `c+1 … state_bar`; nến đang hình thành và nến chạm của mô hình nến không xét (thứ tự trong nến không biết – ENTRY-007; mô phỏng khớp là Context 10). Nến chạm cả SL và TP → báo `SL`.
+  10. Ứng viên bị hỏng (giá trị sai sau hợp đồng) → `inputs_inconsistent`, không crash. `RiskPlan.alerts_enabled` luôn False.
+- Lý do: hiện thực đúng văn bản LOCKED và DEC-RISK-001; điểm văn bản không quyết định → cách thận trọng/fail closed, mỗi điểm có test.
+- Ảnh hưởng: code `strategy/risk/`, `configs/strategy.yaml`, test `tests/test_risk_*.py`, `tests/risk_fixtures.py`, `test_project_structure.py`, tài liệu. Market Data/Swing/Dow/Trendline/Entry không đổi.

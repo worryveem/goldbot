@@ -159,6 +159,15 @@ Trước khi code, chủ dự án đã chốt 4 câu (ENTRY-009…012, [DEC-ENTR
 | Q-099 | LEV-003 nói "Entry và SL lấy từ tín hiệu chiến lược đã có", nhưng Entry là **vùng** (ENT-01). `entry` trong công thức leverage là giá nào: (a) giá vào bất lợi nhất `worst_entry` của RiskPlan (BUY `entry_high` theo Ask, SELL `entry_low` theo Bid – nhất quán RISK-003, cho leverage nhỏ hơn/thận trọng hơn); (b) giữa vùng; (c) giá quote lúc chạm? SL dùng `sl_price` đã làm tròn theo `trade_tick_size` (RISK-010)? Chênh lệch giữa giá broker MT5 XAUUSD (nguồn tín hiệu) và giá Binance XAUUSDT có được bỏ qua không (công thức chỉ dùng khoảng cách tương đối nên ảnh hưởng nhỏ, nhưng giá Entry/SL hiển thị là giá MT5)? Đề xuất của Agent (PROPOSED): (a) + `sl_price` đã làm tròn + bỏ qua chênh lệch và ghi rõ là lý thuyết. | IMPORTANT | 07 (hàm nhận giá làm tham số – không chặn), 08 |
 | Q-100 | Hiển thị leverage: Binance chỉ nhận đòn bẩy **nguyên**, có mức tối đa theo hợp đồng và bậc danh nghĩa. (a) Làm tròn thế nào: xuống (lỗ lý thuyết ≤ mục tiêu), gần nhất, hay hiển thị số thập phân? (b) leverage < 1 hoặc vượt mức tối đa của sàn: vẫn hiển thị số lý thuyết, ghi chú, hay ẩn? (Không được dùng leverage để loại tín hiệu nếu chưa có rule.) Mức tối đa lấy từ đâu (config, không gọi API)? (c) R:R trong tin là `rr_net` của RiskPlan (RISK-004) hay R:R chưa trừ chi phí; hiển thị mấy chữ số? Liên quan Q-072. | IMPORTANT | 09 (định dạng), 07 nếu chọn làm tròn trong hàm |
 
+### G.2. SL / TP / Risk Engine – triển khai (Prompt #13, 2026-11-19)
+
+Trước khi code, chủ dự án đã quyết định 7 điểm (phí, pivot SL, làm tròn, ENTRY-005, hợp lưu, đơn vị phí, hàm leverage) → [DEC-RISK-001](decisions/DEC-RISK-001.md), RISK-014…018. Còn lại:
+
+| ID | Câu hỏi | Mức | Rule liên quan | Chặn |
+|---|---|---|---|---|
+| Q-106 | Xác nhận các lựa chọn kỹ thuật PROPOSED của Risk Engine ([D-017](DECISIONS.md)): **(a)** SL/TP của BUY theo Bid, của SELL theo Ask; buffer dùng nguyên văn, spread chỉ tính một lần (trong giá vào BUY / giá thoát SELL); **(b)** cấu trúc + pivot SL + Dow đọc tại `state_as_of` của lần chạm, ATR14 + cửa sổ 300 nến tại lúc tạo thành viên tham chiếu; **(c)** so sánh theo tick chuẩn hóa: "dưới `entry_low`" strict, SL > 4 ATR / spread > 0,15 ATR strict (bằng vẫn qua), R:R ≥ ngưỡng gồm bằng; **(d)** cửa sổ RISK-009 = pivot có nến pivot trong 300 nến kết thúc ở nến tạo và xác nhận trước lúc tạo; **(e)** công thức net (TECHNICAL_SPEC §9, risk_engine.md §3); **(f)** thu thập mọi lý do loại, plan bị loại vẫn giữ SL/TP để kiểm toán; **(g)** trùng setup do người gọi truyền `alerted` (Signal Store – Context 08); **(h)** RISK-017 chỉ xét nến đã đóng sau nến tạo tới nến trạng thái, nến chạm cả SL và TP → `SL`. Mặc định áp dụng: như mô tả (PROPOSED). | IMPORTANT | RISK-001…018, DOW-18, ENTRY-005 | – (nghiệm thu 07) |
+| Q-107 | *(Phát hiện Prompt #13)* RISK-001 có nhánh dự phòng "nếu không có HL Structural dưới `entry_low` thì dùng Protected HL hợp lệ dưới vùng". Với RISK-015 (HL xác nhận muộn nhất, **không** giới hạn cửa sổ) và D-014 (Protected HL luôn là một pivot mang nhãn HL), mỗi khi Protected HL nằm dưới vùng thì nó (hoặc một HL mới hơn) đã được tìm thấy ở bước đầu – nhánh dự phòng **không bao giờ** chạy trên dữ liệu Dow nhất quán (đã code và test trên cấu trúc sửa tay). Có cần làm gì không: (A) giữ nguyên (đúng văn bản, vô hại); (B) chủ dự án muốn bước đầu có giới hạn (ví dụ cửa sổ 300 nến) để nhánh dự phòng có tác dụng – là thay đổi RISK-015. Đề xuất của Agent: (A). | OPTIONAL | RISK-001, RISK-015, D-014 | – |
+
 ## H. Signal Engine và Telegram (TG-05, TG-07)
 
 | ID | Câu hỏi | Chặn |
@@ -196,6 +205,8 @@ Trước khi code, chủ dự án đã chốt 4 câu (ENTRY-009…012, [DEC-ENTR
 | IMPORTANT | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy) | Market Data, môi trường | – / 02 DONE |
 | IMPORTANT | Q-098 (xác nhận diễn giải D-013 – Swing Engine, Prompt #05) | Swing | – (nghiệm thu 03) |
 | IMPORTANT | Q-099, Q-100 (đòn bẩy Binance XAUUSDT – DEC-LEV-001) | Risk (LEV), Signal, Telegram | 08, 09 |
+| IMPORTANT | Q-106 (xác nhận diễn giải D-017 – Risk Engine, Prompt #13) | Risk | – (nghiệm thu 07) |
+| OPTIONAL | Q-107 (nhánh dự phòng Protected của RISK-001 không bao giờ chạy với RISK-015) | Risk | – |
 | **CRITICAL (live)** | Q-097 (lịch sử chưa đồng bộ ngay sau khi terminal khởi động – quan sát thật Prompt #04) | Runtime, Market Data | 08 (live) |
 | OPTIONAL | Q-005, Q-006 | Mở rộng symbol, đặt tên tài liệu | – |
 | *Đã đóng* | Q-002, Q-008, Q-009, Q-010, Q-012, Q-013, Q-014, Q-016, Q-017, Q-018, Q-020, Q-021, Q-022, Q-023, Q-024, Q-025, Q-027, Q-029, Q-030, Q-031, Q-032, Q-033, Q-040, Q-041, Q-042, Q-043, Q-044, Q-045, Q-046, Q-047, Q-050, Q-051, Q-060, Q-063, Q-064, Q-065, Q-066, Q-076, Q-090, Q-091, Q-092, Q-093, Q-094, Q-101, Q-102; một phần (phần còn lại nằm ở các dòng trên): Q-011, Q-015, Q-061, Q-062 | – | – |
@@ -209,7 +220,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 |---|---|---|
 | **02 – Market Data** | **Không có câu hỏi mở nào chặn triển khai** (Prompt #03 triển khai, Prompt #04 kiểm thử + MT5 thật 2026-11-17). Q-095 cần chủ dự án xác nhận; Q-096 chặn việc đánh dấu DONE theo ENG-01 (trừ khi chủ dự án chấp nhận 3.13); Q-097 không chặn Market Data nhưng phải chốt trước live (08). | Q-007 (commit Stage 7) là việc của chủ dự án, nên làm trước khi code nhưng không chặn kỹ thuật. Không câu nào thuộc Swing/Dow/Entry được chặn Market Data. |
 | 03 – Swing | Không câu hỏi mở chặn code; live alert cần kiểm thử parity (SWING-017). *Prompt #05:* Q-098 (xác nhận D-013) trước khi nghiệm thu; Q-097 vẫn chặn live (Context 08). | Đã code + test offline (Prompt #05). |
-| 04 – Dow, 05 – Trendline, 06 – Entry, 07 – Risk | Không câu hỏi mở chặn; *07:* hàm leverage (LEV-002) nhận giá làm tham số nên không bị Q-099 chặn | Phụ thuộc thứ tự context. Các diễn giải PROPOSED trong TECHNICAL_SPEC cần chủ dự án xác nhận khi triển khai. *Prompt #07:* Dow đã code + test offline; Q-101 đã đóng (D-014 LOCKED). *Prompt #09–#10:* Trendline đã code + review + test offline; Q-102 đã đóng (D-015 LOCKED). |
+| 04 – Dow, 05 – Trendline, 06 – Entry, 07 – Risk | Không câu hỏi mở chặn; *07:* hàm leverage (LEV-002) nhận giá làm tham số nên không bị Q-099 chặn; *Prompt #13:* Risk đã code + test offline (DEC-RISK-001), Q-106 chờ xác nhận trước nghiệm thu | Phụ thuộc thứ tự context. Các diễn giải PROPOSED trong TECHNICAL_SPEC cần chủ dự án xác nhận khi triển khai. *Prompt #07:* Dow đã code + test offline; Q-101 đã đóng (D-014 LOCKED). *Prompt #09–#10:* Trendline đã code + review + test offline; Q-102 đã đóng (D-015 LOCKED). |
 | 08 – Signal | Q-004, Q-070, Q-071, Q-074, Q-075, Q-099 | |
 | 09 – Telegram | Q-072, Q-073, Q-077, Q-100 | |
 | 10 – Backtest | Q-080 | |
@@ -415,6 +426,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 | Q-102 | Chấp nhận mặc định D-015 (Trendline): bộ neo liên tiếp, cửa sổ Close phá tới nến xác nhận pivot kế tiếp, luôn thay đường, Close trước `available_at` không so, Close strict cho lọc/chạm, log sự kiện không TOUCH | 2026-11-17 | Chủ dự án (Prompt #10) | – |
 | (ROADMAP 05) | "L2 > L1" theo nhãn HL/LH; Dow gating lúc hình thành; phá strict theo tick; dải chạm = `h` ENTRY-003 | 2026-11-17 | Chủ dự án (DEC-TREND-001, TREND-008…011) | Q-102 |
 | Q-103 / Q-104 | Chấp nhận D-016 (a)–(g); khóa trendline/retest gồm leg (ENTRY-013 thay ENTRY-011) | 2026-11-19 | Chủ dự án (DEC-ENTRY-002) | – |
+| (Prompt #13, trước code) | Phí null → loại (phí = tỷ lệ của giá mỗi phía); pivot SL = HL/LH xác nhận muộn nhất ngoài vùng; làm tròn giữ ràng buộc; ENTRY-005 SL/TP chạm trước kiểm tra ở Risk; mốc hợp lưu = thành viên tạo muộn nhất; viết hàm leverage LEV-002 | 2026-11-19 | Chủ dự án (DEC-RISK-001, RISK-014…018) | Q-106, Q-107 |
 | (Prompt #11, trước code) | Spread của `h` = spread nến H1 đã đóng; chạm = quote nằm trong vùng, gồm biên, gap qua không tính; một ứng viên mỗi tham chiếu, không tạo lại; retest = HL/LH gần nhất, leg = `latest_impulse` | 2026-11-18 | Chủ dự án (DEC-ENTRY-001, ENTRY-009…012) | Q-103, Q-104 |
 
 Các câu trên vẫn được giữ nguyên văn trong các mục A–I để lưu vết; câu đóng một phần khác (Q-026, Q-028, Q-070, Q-071, Q-072, Q-074, Q-080, Q-091) có ghi chú ngay tại dòng câu hỏi.

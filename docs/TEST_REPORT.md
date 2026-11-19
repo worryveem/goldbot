@@ -5,6 +5,69 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-19 – Context 07, Prompt #13 – SL / TP / Risk Engine V1.1 (triển khai)
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS** – **1893 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (test cũ, không từ Risk) |
+| Risk, warning = lỗi | `pytest tests/test_risk_*.py -W error` | 0 | **PASS** – **151 passed** |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **NOT_RUN – MT5 LIVE: UNVERIFIED** (Risk không gọi MT5) |
+
+So với Prompt #12 (1734/6): +159 test (151 trong `tests/test_risk_*.py`, +8 module trong `test_project_structure.py`). Không test cũ nào bị xóa, skip, xfail hay sửa kỳ vọng. Lần chạy toàn bộ giữa chừng (trước khi thêm `test_risk_pipeline.py` và test MINOR): 1886 passed / 6 skipped.
+
+| File | Test | Nội dung |
+|---|---|---|
+| `test_risk_pricing.py` | 31 | buffer (RISK-001), làm tròn + hướng (RISK-010/016, lý do TP_2R ra xa Entry), giá vào bất lợi nhất (RISK-003), mô hình chi phí BUY/SELL, phí theo tỷ lệ (RISK-014), không đếm spread hai lần, ngưỡng R:R (RISK-004) |
+| `test_risk_levels.py` | 23 | pivot SL muộn nhất / strict / chưa xác nhận / SL-04 / dự phòng / Protected bị phá (RISK-001/015), SELL (RISK-002), cửa sổ 300 nến + không pivot tương lai (RISK-009), cản gồm đúng TP_2R + MINOR không tính (RISK-011), L và TP mở rộng / đúng 2,5R / < 2,5R / chặn 4R / làm tròn về phía Entry (RISK-006/012/016) |
+| `test_risk_engine.py` | 26 | plan BUY/SELL tính tay, phí ≠ 0, config repo → `cost_model_incomplete`, spread > 0,15 ATR, spread đẩy `entry_low` đúng bằng HL, trùng setup, SL > 4 ATR + spread đúng giới hạn, ATR hỏng, cản trước 2R (5 chạm replay), cả ba nguồn, ENTRY-005/RISK-017 (BUY + SELL phía Ask), ứng viên hủy / hết hạn, Dow TRANSITION, đầu vào chuỗi khác / thiếu nến / vùng không khớp / ứng viên lạ / trạng thái không phải nến, RISK-018 |
+| `test_risk_replay.py` | 11 | dữ liệu cắt tại lần chạm = toàn lịch sử (3 điểm), mức xác nhận sau lúc tạo không vào, deterministic, restart từ `EntrySnapshot` JSON (3 điểm), không sửa tầng trước + plan bất biến, gap không nến giả, chạm sau cuối tuần |
+| `test_risk_pipeline.py` | 6 | ReplayMarketDataSource → MarketDataService → Swing → Dow → Trendline → Entry → Risk (chuỗi công thức): bất biến thời gian, giới hạn RISK-008, config repo loại hết, deterministic, prefix = full |
+| `test_risk_leverage.py` | 14 | LEV-002 tính tay (3002/2996 → 3002/6), SHORT, margin ≠ loss, đầu vào lỗi, settings, config, không liquidation/lệnh |
+| `test_risk_safety.py` | 40 | không MT5/mạng/sàn/Telegram/tầng sau, không ghi file, tầng trước không import Risk, config LOCKED (11 giá trị bị từ chối, khóa thiếu), slippage/phí cấu hình được, rule ID trong docstring |
+
+**Lỗi tìm thấy và đã sửa:**
+
+| # | Loại / mức | Vị trí | Bằng chứng trước sửa | Sửa | Test |
+|---|---|---|---|---|---|
+| R1 | CODE_BUG / P2 | `risk/engine.py` `_members` | Ứng viên bị hỏng sau hợp đồng (ATR NaN) → `EntryCandidate.at()` dựng lại bản cũ và ném `ValueError` → `assess` crash | Bắt lỗi → `inputs_inconsistent` (`candidate_invalid`), fail closed | `test_corrupted_candidate_record_fails_closed_instead_of_crashing` |
+| T1 | TEST_BUG | `test_risk_engine.py` | Tiêm ATR NaN bằng `dataclasses.replace` – bị hợp đồng Entry chặn trước khi tới Risk | Kiểm cả hai: hợp đồng chặn, và lớp phòng vệ Risk trên đối tượng hỏng (run cắt ở nến 54) | `test_risk_008_invalid_atr_cannot_enter_and_is_rejected_if_corrupted` |
+| T2 | TEST_BUG | `test_risk_pipeline.py` | Kỳ vọng ≥ 3 chạm trên chuỗi công thức; thực tế 2 | Kỳ vọng giá trị thật (2 chạm, đều `obstacle_before_2r`) | `test_pipeline_assesses_every_touch` |
+
+**Ví dụ tính tay** (fixture `tests/risk_fixtures.py`; tick 0,01, spread 0,30, slippage 1 tick, phí khai báo 0 trong test):
+
+| | BUY (hợp lưu TL ∩ retest) | SELL (đối xứng) |
+|---|---|---|
+| Vùng / giá vào bất lợi nhất | Ask [97,575; 98,4] / 98,4 | Bid [101,9; 102,725] / 101,9 |
+| Pivot SL / buffer / SL | HL 97,5 / 0,9786 / 96,52 | LH 103 (LH 102,5 nằm trong vùng) / 0,9786 / 103,98 |
+| Risk net / TP_2R / TP_4R | 1,90 / 102,22 / 106,02 | 2,10 / 97,68 / 93,48 |
+| Cản trước 2R / L | không / 105 | không / 95 |
+| TP / quy tắc / R:R net | 104,60 / TP_EXTENDED / 3,2526 | 95,40 / TP_EXTENDED / 3,0857 |
+| Trạng thái với config repo | REJECTED `cost_model_incomplete` | REJECTED `cost_model_incomplete` |
+
+Từ chối có lý do: chạm replay nến 55 (vùng 2/3 leg 2): E 103,5667, SL 96,36, TP_2R 118,04, cản 105 / 109 / 113 → `obstacle_before_2r`. Chạm sau nến 52 (vùng hợp lưu nến 53): nến 52 high 113 ≥ TP 104,60 → `sl_tp_reached_before_entry` (TP).
+
+**E2E dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc; Swing/Dow/Trendline/Entry thật + Risk):
+- **Toàn lịch sử** (40 486 nến H1, 10 637 nến H4): 602 ứng viên, **151 chạm** theo mô hình nến (khớp Prompt #12); các tầng trước 382 s; Risk `assess_many` 151 chạm **5,4 s**; chạy hai lần giống hệt.
+  - Config repo (`fees: null`): **151 REJECTED**, 0 VALID. Lý do (một plan có thể nhiều lý do): `cost_model_incomplete` 151, `obstacle_before_2r` 144, `sl_exceeds_max_atr` 74, `sl_tp_reached_before_entry` 11.
+  - Phí khai báo 0 (**chỉ để kiểm thử**, không phải giá trị cấu hình): 3 VALID / 148 REJECTED – BUY CORRECTION_ZONE (E 1729,23, SL 1724,45, TP 1738,87, TP_2R, R:R 2,00, SL 1,04 ATR); BUY TRENDLINE_INTERACTION (E 1909,41, SL 1885,16, TP 1957,98, TP_2R, R:R 2,00, SL 3,14 ATR); SELL HL_LH_RETEST (E 1934,70, SL 1938,34, TP 1920,06, TP_4R_CAP, R:R ≈ 4,0, SL 1,05 ATR).
+  - Quy tắc TP: TP_2R 135, TP_EXTENDED 12, TP_4R_CAP 4. Pivot SL: 151/151 nhánh STRUCTURAL (nhánh dự phòng Protected không bao giờ dùng – Q-107). Khoảng SL / ATR: trung vị 3,97, tối đa 17,88.
+- **3 000 nến H1 cuối**: 30 ứng viên, 5 chạm, 5 REJECTED (`obstacle_before_2r` 5, `sl_exceeds_max_atr` 3; config repo thêm `cost_model_incomplete`).
+- Quan sát (không phải kết luận lợi nhuận – GEN-05; không được dùng để chỉnh tham số – TP-06): phần lớn chạm bị loại vì có đỉnh/đáy Structural trước 2R.
+
+**Chưa kiểm chứng / giới hạn:**
+- MT5 LIVE: UNVERIFIED. ATR parity SWING-017: UNVERIFIED → live alert tắt.
+- Phí thật chưa có → không plan nào VALID với config repo (đúng RISK-004/RISK-014).
+- Quote live: chặn do Q-074 ở tầng chạm; Risk không tự chọn ngưỡng tuổi quote.
+- Trùng setup qua restart: Risk chỉ nhận danh sách `alerted`; lưu bền là Context 08 (Q-004).
+- Mô phỏng khớp / SL / TP sau khi vào và nến chạm trong mô hình nến: Context 10.
+- Hàm leverage chưa gắn vào tín hiệu (Context 08); hiển thị (Context 09, Q-100); giá Entry (Q-099).
+- D-017 PROPOSED (Q-106); Python 3.11 (Q-096); coverage / type check không cấu hình.
+
+---
+
 ## 2026-11-19 – Context 06, Prompt #12 – Review, kiểm thử & nghiệm thu Entry Zone Engine
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.

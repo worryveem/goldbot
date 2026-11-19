@@ -153,6 +153,14 @@ CORE_MODULES = [
     "gold_forecast.strategy.entry.engine",
     "gold_forecast.strategy.entry.touch",
     "gold_forecast.strategy.entry.snapshot",
+    "gold_forecast.strategy.risk",
+    "gold_forecast.strategy.risk.settings",
+    "gold_forecast.strategy.risk.models",
+    "gold_forecast.strategy.risk.pricing",
+    "gold_forecast.strategy.risk.levels",
+    "gold_forecast.strategy.risk.pre_entry",
+    "gold_forecast.strategy.risk.engine",
+    "gold_forecast.strategy.risk.leverage",
 ]
 
 

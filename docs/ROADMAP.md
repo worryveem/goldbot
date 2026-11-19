@@ -17,7 +17,7 @@ Trạng thái: `TODO` · `IN PROGRESS` · `BLOCKED` (chờ câu hỏi mở) · `
 | 04 | Dow Structure Engine | #07, #08 | **READY FOR ACCEPTANCE (offline)** – #07 triển khai `strategy/dow/`; #08 kiểm toán + sửa R1–R3; **Q-101 đã đóng** (chủ dự án chấp nhận mặc định, D-014 LOCKED, 2026-11-17). Đề xuất **DONE về offline**; **live alert/Telegram vẫn DISABLED** | Chủ dự án nghiệm thu; live blockers: SWING-017 ATR parity UNVERIFIED, Q-097, Q-074, Q-096; Context 03 chờ nghiệm thu + Q-098 |
 | 05 | Trendline Engine | #09, #10 | **COMPLETED (offline)** – #09 triển khai `strategy/trendline/` (TREND-001…011, DEC-TREND-001); #10 (2026-11-17) review + sửa R1–R3 (fail closed), 41 test review, E2E dữ liệu thật; chủ dự án chấp nhận Q-102 (D-015 LOCKED). **Live alert/Telegram vẫn DISABLED** | Không (live blockers chung: SWING-017, Q-097, Q-074, Q-096) |
 | 06 | Entry Zone Engine | #11, #12 | **COMPLETED (offline)** – #11 (2026-11-18) triển khai `strategy/entry/`; #12 (2026-11-19) review độc lập + sửa R1–R4, thêm `EntryEngine` incremental + `EntrySnapshot` (G1), +47 test (review, pipeline, cấu trúc), E2E dữ liệu thật; chủ dự án chấp nhận Q-103 (D-016 LOCKED) và chốt ENTRY-013 (Q-104, DEC-ENTRY-002). **Live alert/Telegram vẫn DISABLED** | Không (live blockers chung: SWING-017, Q-074, Q-097, Q-096; ENTRY-005 "SL/TP chạm trước" chuyển Context 07; Q-105 cho 08/09) |
-| 07 | SL / TP / Risk Engine | #13, #14 | **NEXT** – rule đã LOCKED (RISK-001…013, **LEV-001…004**); đầu vào từ Context 06: `TouchEvent` + `EntryCandidate` (AGENT_HANDOFF); thêm điều kiện hủy ENTRY-005 "SL/TP lý thuyết bị chạm trước khi vào" | Không (hàm leverage nhận giá làm tham số; Q-099/Q-100 không chặn) |
+| 07 | SL / TP / Risk Engine | #13, #14 | **IMPLEMENTED – READY FOR REVIEW** – #13 (2026-11-19) triển khai `strategy/risk/` (RISK-001…018, DEC-RISK-001 chốt trước khi code: RISK-014…018) + hàm leverage LEV-002; ENTRY-005 "SL/TP chạm trước" kiểm tra ở Risk (RISK-017). Config `fees: null` → mọi plan REJECTED cho tới khi chủ dự án nhập phí. **Live alert/Telegram vẫn DISABLED**. Prompt #14 = review + kiểm thử sâu + bàn giao | Q-106 (xác nhận D-017) trước nghiệm thu; Q-107 (OPTIONAL); Q-099/Q-100 không chặn |
 | 08 | Signal Engine | #15, #16 | BLOCKED | Q-004, Q-070, Q-071, Q-074, Q-075 (Q-076 đã chốt: TG-08); Q-099 (giá Entry cho leverage) |
 | 09 | Telegram Notification | #17, #18 | BLOCKED | Q-072, Q-073, Q-077; Q-100 (hiển thị leverage, R:R) |
 | 10 | Backtest & Validation | #19, #20 | TODO | Q-080 |
@@ -53,6 +53,7 @@ Vùng Entry từ các nguồn ENT-04, kiểm tra nhất quán với Dow (ENT-06,
 ### 07 – SL / TP / Risk Engine (#13, #14)
 SL, TP, R:R theo SL-xx / TP-xx; đánh giá theo giá bất lợi nhất trong vùng (TP-04).
 *(DEC-LEV-001)* Thêm hàm thuần tính **đòn bẩy lý thuyết Binance Futures XAUUSDT** (LEV-002: `target_loss / (margin × |entry − SL| / entry)`, mặc định 5/5 USDT, LONG/SHORT) + test tính tay. Không phí/funding/trượt giá, không liquidation, không kết nối Binance.
+*Prompt #13:* hiện thực – [risk_engine.md](risk_engine.md). Prompt #14: review, kiểm thử sâu, bàn giao Context 08.
 
 ### 08 – Signal Engine (#15, #16)
 Ghép các tầng thành tín hiệu; vòng đời và chống trùng (TG-05); lưu trữ (Q-004).
@@ -72,6 +73,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-11-19 | #13 | Context 07 → IMPLEMENTED – READY FOR REVIEW: Risk Engine `strategy/risk/` (SL/TP/R:R, cản, mở rộng TP, chi phí, RISK-017), hàm leverage LEV-002, mục `risk` + `futures_leverage` trong `configs/strategy.yaml`, DEC-RISK-001 (RISK-014…018 LOCKED), D-017 (PROPOSED), Q-106, Q-107; test mới `tests/test_risk_*.py`. Market Data/Swing/Dow/Trendline/Entry không đổi. Live vẫn tắt. |
 | 2026-11-19 | #12 | Context 06 → COMPLETED (offline): review, sửa R1 (hash chain đầu vào), R2 (thời điểm chạm theo nến), R3 (quan sát không hợp lệ), R4 (leg sai chiều); `EntryEngine` + `EntrySnapshot` (G1); DEC-ENTRY-002 (D-016 LOCKED, ENTRY-013 thay ENTRY-011); Q-103/Q-104 đóng, Q-105 mới; Context 07 → NEXT. Live vẫn tắt. |
 | 2026-11-18 | #11 | Context 06 → IMPLEMENTED – READY FOR REVIEW: Entry Zone Engine `strategy/entry/`, mục `entry` trong `configs/strategy.yaml`, DEC-ENTRY-001 (ENTRY-009…012 LOCKED), D-016 (PROPOSED), Q-103, Q-104; test mới `tests/test_entry_*.py`. Market Data/Swing/Dow/Trendline không đổi. Live vẫn tắt. |
 | 2026-11-17 | #10 | Context 05 → COMPLETED (offline): review, sửa R1 (giá không hữu hạn), R2 (snapshot bị sửa neo/Close → fail closed), R3 (NaN trong JSON); +41 test; Q-102 đóng (D-015 LOCKED); Context 06 → NEXT. Live vẫn tắt. |

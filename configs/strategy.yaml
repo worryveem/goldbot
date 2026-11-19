@@ -1,6 +1,6 @@
 # Strategy configuration of the signal bot (TECHNICAL_SPEC §13). Only the sections of the
-# engines implemented so far are present (swing, dow, trendline, entry); later contexts add
-# risk / signal. Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
+# engines implemented so far are present (swing, dow, trendline, entry, risk, futures_leverage);
+# later contexts add signal. Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
 # checked on load: a different value is refused, it is never "tuned" (ENG-14, TP-06).
 # The analysis anchor (analysis_start_utc) is NOT a config value: it is chosen once at
 # provisioning and stored in the analysis manifest (DOW-20, SWING-015).
@@ -69,3 +69,42 @@ entry:                                       # Entry Zone Engine V1.1 (Context 0
   retest_pivot: latest_labeled               # ENTRY-012: latest confirmed Structural HL (UP) / LH (DOWN)
   structural_leg: dow_latest_impulse         # ENTRY-012: leg = Dow latest_impulse at creation
   confluence: intersection                   # ENTRY-004: overlapping zones -> intersection, never union
+
+risk:                                        # SL / TP / Risk Engine V1.1 (Context 07)
+  algorithm: risk_v1_1                       # SL-04, TP-01...06, RISK-001...018 (+ DEC-RISK-001)
+  sl_pivot_level: STRUCTURAL                 # RISK-001 / SWING-013: confirmed Structural pivots only
+  sl_pivot_selection: latest_confirmed_beyond_zone  # RISK-015: latest HL below entry_low / LH above entry_high
+  sl_fallback: active_protected              # RISK-001: else the ACTIVE Protected HL / LH beyond the zone
+  sl_buffer:                                 # RISK-001: buffer = max(0.25*ATR14, spread, 2*tick_size)
+    atr_mult: 0.25
+    spread_mult: 1
+    tick_mult: 2
+  atr_source: entry_candidate_atr14          # RISK-013: SWING-016 H1 ATR14 frozen at setup creation
+  worst_entry: zone_edge                     # RISK-003: BUY entry_high (Ask), SELL entry_low (Bid)
+  min_net_rr: 2.0                            # RISK-004 (TP-01): net R:R must be at least 2.0
+  tp_default_r: 2.0                          # RISK-006: default TP at net 2R
+  tp_extension:                              # RISK-006 / RISK-012
+    max_r: 4.0                               #   never beyond net 4R
+    min_net_r: 2.5                           #   extended only when net reward >= 2.5R
+    offset_atr_mult: 0.10                    #   TP_ext = L -/+ 0.10*ATR14
+  sr_lookback_h1_bars: 300                   # RISK-009: completed H1 bars as of setup creation
+  obstacle_rule: structural_pivots_inclusive_tp2r  # RISK-011: any Structural level up to TP_2R
+  max_sl_atr: 4.0                            # RISK-008: stop <= 4 ATR from the worst-case entry
+  max_spread_atr: 0.15                       # RISK-008: live spread <= 0.15 ATR
+  rounding: preserve_constraints             # RISK-016: SL / TP_2R away from entry, TP_ext / 4R toward
+  pre_entry_check: closed_bars_since_setup   # RISK-017 / ENTRY-005: SL or TP reached before entry
+  confluence_reference: latest_created_member  # RISK-018: ATR14 / creation of a confluence
+  # Configurable by RISK-007 ("default 1 tick per side (configurable)"):
+  slippage_ticks_per_side: 1
+  # RISK-007 / RISK-014 (owner decision DEC-RISK-001): null = fee data absent -> cost model
+  # incomplete -> every setup is REJECTED (cost_model_incomplete). To enable, the owner enters
+  # the real fee rates (fraction of the price per side), e.g.
+  #   fees: {model: rate_of_price, entry_rate: <owner value>, exit_rate: <owner value>}
+  # No value is invented here (no silent zero fee).
+  fees: null
+
+futures_leverage:                            # LEV-001...004 (DEC-LEV-001) - display only, no trading
+  exchange: binance_futures                  # reference label only (no connection, no API key)
+  contract: XAUUSDT                          # GEN-02: not hardcoded in logic
+  margin_usdt: 5.0                           # LEV-002 default
+  target_loss_usdt: 5.0                      # LEV-002 default
