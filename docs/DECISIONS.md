@@ -326,3 +326,10 @@ Mẫu một mục mới:
   9. `TradeSignal` lấy giá hiển thị từ RiskPlan (đã làm tròn – RISK-016), `rr` = `rr_net`, `trend_label` `UPTREND`/`DOWNTREND`, leverage theo SIGNAL-006; trường nội bộ (timeframe, nguồn, lý do) chỉ lưu (TG-03, TG-04). `status = CREATED`; trạng thái gửi thuộc Context 09.
 - Lý do: hiện thực đúng văn bản LOCKED và DEC-SIGNAL-001; điểm văn bản không quyết định → cách thận trọng/fail closed, mỗi điểm có test.
 - Ảnh hưởng: code `signals/`, `configs/strategy.yaml` (mục `signal`), `configs/base.yaml` (`paths.signals_dir`), `.gitignore` (`data/signals/*`), test `tests/test_signal_*.py`, `tests/signal_fixtures.py`, `test_project_structure.py`, tài liệu. Market Data/Swing/Dow/Trendline/Entry/Risk không đổi.
+- *Bổ sung Prompt #16 (2026-11-20, review – vẫn PROPOSED, Q-109 (g)…(k)):*
+  10. **Ràng buộc plan ↔ lần chạm** (`plan_matches_touch`): ngoài `touch_event_id` (không phụ thuộc quote) còn so `zone_id`, `symbol`, `side`, `timeframe`, `candidate_ids`, `computed_at = observed_at`, `structure_as_of = state_as_of`, `entry_low/high`, `observation_kind`, `price_basis` – lệch → `plan_touch_mismatch` (R2).
+  11. **Chạm khác symbol** của sổ → `BLOCKED symbol_mismatch` tạm thời, không lưu, không tiêu thụ (R1).
+  12. **Ghi trước, nhận sau**: `SignalEngine.process(..., persist=)` gọi callback (vd. `SignalStore.record`) với quyết định mới **trước** khi engine nhận sổ mới; lỗi ghi → ngoại lệ, không quyết định gì, chạm có thể thử lại (R3). Snapshot là nguồn sự thật; log có thể thiếu dòng cuối sau crash.
+  13. `process` tuần tự hóa bằng khóa (R5) – chỉ bảo vệ một engine; một thư mục store chỉ một tiến trình ghi (không khóa file).
+  14. Bất biến khi dựng/nạp (R4): `decision_id = signal_id(...)`; mã lý do ∈ `GateReason` / `RejectReason`; `observation_kind` ∈ `QUOTE`/`CLOSED_BAR`; READY ⇒ `QUOTE` và `observed_at ≤ processed_at`; `TradeSignal` cùng setup với quyết định; giá + R:R hữu hạn, R:R > 0; leverage trên `worst_entry` + `sl_price`; không ứng viên nào thuộc hai vùng đã quyết định; JSON `NaN`/`Infinity` bị từ chối. `processed_at` phải có múi giờ ở mọi nhánh (R6).
+

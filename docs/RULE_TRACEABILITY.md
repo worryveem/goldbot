@@ -509,3 +509,10 @@ Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository
 - **PARTIAL EVIDENCE:** TG-04, TG-05 (mức sự kiện chiến lược có; gửi / chống gửi trùng khi gửi: Context 09), LEV-001 (hiển thị: 09). TG-01…03, TG-10: NOT IMPLEMENTED (Context 09).
 - Live: không tín hiệu nào `READY` với cấu hình repository (`fees: null` ở Risk, `quote.max_age_seconds: null`, ATR parity UNVERIFIED) – đúng fail closed.
 
+### 4.15. Cập nhật 2026-11-20 – Context 08, Prompt #16 (Review, kiểm thử sâu & bàn giao Signal)
+
+- Kiểm toán lại SIGNAL-001…006, TG-04/05/08/09, TREND-006 (phía Signal), LEV-003/004, SWING-017 (cổng), ARCH-001…008 trên `signals/`. **Không** sai rule chiến lược. Lỗi đã sửa (tái hiện trước khi sửa; hồi quy `tests/test_signal_review.py`): R1 chạm khác symbol làm crash → `BLOCKED symbol_mismatch` không lưu; R2 plan của quote khác cùng vùng được chấp nhận → `plan_touch_mismatch`; R3 sổ trong bộ nhớ đi trước file → callback `persist` trước khi nhận sổ mới; R4 snapshot bị sửa được nạp → bất biến chéo + từ chối NaN/Infinity; R5 hai luồng cùng chạm → khóa; R6 `processed_at` naive lọt qua nhánh đã quyết định → từ chối mọi nhánh.
+- Phân loại: SIGNAL-001…006, TG-08, TG-09, LEV-003, LEV-004 **VERIFIED (offline)**; TG-04, TG-05, LEV-001 PARTIAL (gửi: Context 09); TG-01…03, TG-10 NOT IMPLEMENTED (Context 09). ARCH-001…008 / GEN-04 / TG-06 phía Signal: `test_signal_safety.py` (không import MT5/mạng/sàn/Telegram, không tên hàm gửi/đặt lệnh) – PASS.
+- Xung đột tài liệu ghi nhận (không sửa code): dải Entry không được làm tròn tick dù DATA_CONTRACTS §9 nói có (RISK-010 "price limits") → Q-111; RISK-010 giữ PARTIAL.
+- **LIVE BLOCKED:** Q-074 (`null`), SWING-017 (parity UNVERIFIED), `fees: null` (RISK-014), Q-097, Q-096. E2E `data/raw` (40 486 nến H1, 151 chạm): 151 REJECTED với cấu hình repo; bật cả ba công tắc mô phỏng vẫn 0 READY (3 plan VALID → BLOCKED `observation_not_live_quote`, chạm nến replay).
+

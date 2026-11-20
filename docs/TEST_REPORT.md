@@ -5,6 +5,62 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-20 – Context 08, Prompt #16 – Review, kiểm thử sâu & bàn giao Signal Engine
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5, không gửi Telegram, không gọi mạng. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Baseline trước sửa | `pytest` | 0 | 1996 passed, 6 skipped (khớp Prompt #15) |
+| Toàn bộ sau sửa | `pytest` | 0 | **PASS – 2060 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (test cũ), 461 s |
+| Signal + Risk, warning = lỗi | `pytest tests/test_signal_*.py tests/test_risk_*.py -W error` | 0 | **PASS** – **312 passed** (133 Signal + 179 Risk) |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** (290 file) |
+| Khoảng trắng | `git diff --check` | 0 | **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **NOT_RUN – MT5 LIVE: UNVERIFIED** (Signal không gọi MT5) |
+
+So với Prompt #15 (1996/6): +64 test (`tests/test_signal_review.py`). Không test cũ nào bị xóa, skip, xfail hay đổi kỳ vọng. Code sửa chỉ trong `src/gold_forecast/signals/` (`engine.py`, `models.py`, `store.py`); Market Data/Swing/Dow/Trendline/Entry/Risk không đổi.
+
+**Lỗi tìm thấy và đã sửa** (tái hiện trước khi sửa bằng script tạm ngoài repo; hồi quy trong `tests/test_signal_review.py`):
+
+| # | Loại / mức | Vị trí | Bằng chứng trước sửa | Nguyên nhân gốc | Sửa | Test |
+|---|---|---|---|---|---|---|
+| R1 | CODE_BUG / P2 | `engine.SignalEngine.process` | Chạm `symbol="OTHER"` → `ValueError: ledger decisions must share its symbol` (sau khi Risk đã chạy) | Không kiểm tra symbol trước khi tạo quyết định; sổ theo symbol từ chối | `BLOCKED symbol_mismatch` tạm, không lưu, không tiêu thụ | `test_r1_*` |
+| R2 | CODE_BUG / P1 | `engine.decide` | Plan của quote 07:05 + chạm 07:20 cùng vùng → **READY** (cổng tuổi đo trên chạm mới, giá/spread của plan cũ) | `touch_event_id` không phụ thuộc quote (ENTRY-010) nên không đủ để ràng buộc plan với lần quan sát | `plan_matches_touch`: id, vùng, symbol, chiều, timeframe, ứng viên, `computed_at = observed_at`, trạng thái, dải Entry, loại quan sát, cơ sở giá | `test_r2_*` (8) |
+| R3 | DESIGN_BUG / P1 | `engine.process` ↔ `store.record` | Ghi snapshot lỗi → lần thử lại `is_new=False`, `deliverable=True`, đĩa 0 quyết định → sau restart vùng bị quyết định lại (trái SIGNAL-002) | Engine nhận sổ mới trong bộ nhớ trước khi ghi | `process(..., persist=)` gọi callback trước khi nhận sổ; lỗi → ngoại lệ, chưa quyết định | `test_r3_*` (3) |
+| R4 | CONTRACT / P2 | `models.py`, `store.py` | 8/8 nội dung bị sửa được nạp: `rr` NaN, READY từ `CLOSED_BAR`, `decision_id` / `signal_id` lệch, loại quan sát lạ, leverage trên giá khác, ứng viên thuộc hai vùng, mã cổng lạ | Bất biến chỉ kiểm từng trường; `json.loads` nhận `NaN` | Bất biến chéo ở `TradeSignal` / `SignalDecision` / `SignalLedger`; `parse_constant` từ chối `NaN`/`Infinity` | `test_r4_*` (14) |
+| R5 | CONCURRENCY / P3 | `engine.process` | Hai luồng cùng chạm → `[True, "ValueError: setup … already decided"]` | Không tuần tự hóa đọc–quyết–ghi sổ | `threading.RLock` trong `process` (một engine; một tiến trình ghi mỗi store) | `test_r5_*` |
+| R6 | CODE_BUG / P3 | `engine.process` | `processed_at` naive được chấp nhận ở nhánh vùng đã quyết định | Kiểm tra UTC chỉ ở nhánh tạo quyết định | `require_utc` ở đầu `process` | `test_r6_*`, `test_processing_instant_in_another_zone_is_stored_in_utc` |
+
+**Ma trận kiểm thử** (fixture viết tay + engine thật; READY chỉ với công tắc mô phỏng phí 0 / tuổi 30 s / parity PASSED):
+
+| Nhóm | Bằng chứng (test) |
+|---|---|
+| Eligibility | BUY/SELL READY (`test_signal_ready_buy_and_sell_*`); Entry có ứng viên ≠ READY (`test_signal_untouched_candidates_*`); Risk REJECTED giữ mã (`test_signal_risk_rejection_*`); Risk VALID + cổng chưa qua = BLOCKED; H1/H4 None/DOWN/TRANSITION (`test_signal_h1_h4_*`); Dow TRANSITION trước chạm (`test_signal_dow_transition_*`); BUY không thành SELL (`test_contract_buy_never_becomes_sell`) |
+| Entry methods | Ba nguồn cùng đường quyết định (`test_signal_all_three_entry_sources_*`) |
+| Trigger | Mép dải BUY Ask 97,575 / 98,40, nhiễu float 1e-9, 1 tick trên (chưa chạm), 1 tick dưới (xuyên vùng, không chạm); SELL Bid 101,9 / 102,725 ± 1 tick (`test_trigger_*_band_edges_*`); quote MISSING/STALE/CLOCK_SKEW/FRESHNESS_UNKNOWN, khác symbol, cũ hơn trạng thái → không chạm; reconnect lặp → không chạm mới |
+| Market data / thời gian | Trạng thái chạm cũ (`test_signal_stale_touch_state_*`), trạng thái sau run → REJECTED (`test_touch_on_a_state_after_the_entry_run_*`), quote sau lúc xử lý → BLOCKED, tuổi đo UTC qua 4 mốc DST Mỹ/EU 2026 (30 s tươi, 31 s muộn), biên −1 ms / 0 / 29,999 / 30 s, `processed_at` múi giờ khác lưu UTC |
+| Freshness | `null` → `quote_freshness_unresolved` (cấu hình repo); đúng giới hạn tươi, +1 ms muộn |
+| Lifecycle | Lần chạm đầu tiêu thụ kể cả REJECTED; vùng có ứng viên đã tiêu thụ → SUPPRESSED_DUPLICATE; chặn tạm (`inputs_unverified`, `symbol_mismatch`) không tiêu thụ; không có đường phục hồi quyết định (bất biến, sổ từ chối lần hai) |
+| Identity | Polling 5 lần, chạm đến sai thứ tự, hai luồng, retry sau lỗi ghi, restart, replay; id không va chạm giữa symbol/timeframe/vùng/chiều; id không phụ thuộc lúc xử lý |
+| Replay | Hai lần giống hệt; batch = từng chạm với restart trước mỗi chạm (+ log khớp); dữ liệu cắt tại chạm = toàn lịch sử (2 điểm cắt); không sửa đầu vào |
+| Contract | Round-trip JSON READY/READY/BLOCKED/REJECTED bằng nhau tuyệt đối; thời gian `+00:00`; giá/R:R/leverage lấy nguyên từ RiskPlan; 14 kiểu nội dung bị sửa → `SignalStoreError` |
+| Safety | Ngoại lệ trong Risk / `TradeSignal` không hợp lệ → không quyết định, không lưu; không import MT5/mạng/sàn/Telegram; chỉ `store.py` ghi file; store không chứa khóa bí mật |
+| Regression | Toàn repo (`pytest`) |
+
+**E2E offline với engine thật** (nến viết tay → Swing → Dow → Trendline → Entry → chạm → Risk → Signal): BUY READY và SELL READY (mô phỏng); chạm chưa xảy ra → không quyết định; Risk REJECTED có lý do; Dow TRANSITION / H4 lệch → chặn; quote stale/thiếu/tương lai → không chạm hoặc BLOCKED; poll/retry/restart → đúng một quyết định; replay có thêm nến tương lai → quyết định lịch sử không đổi. Pipeline công thức `test_signal_replay.py::test_offline_pipeline_up_to_signal`: 2 chạm, 2 REJECTED `obstacle_before_2r`.
+
+**E2E dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc, ReplayMarketDataSource → MarketDataService → Swing → Dow H1/H4 → Trendline → Entry → `replay_bar_touches` → Risk → Signal): 40 486 nến H1, 602 ứng viên, 151 chạm (giống Prompt #13/#14). Cấu hình repo: **151 REJECTED** (`cost_model_incomplete` 151, `obstacle_before_2r` 144, `sl_exceeds_max_atr` 74, `sl_tp_reached_before_entry` 11), 151 quyết định lưu, 0 READY. Mô phỏng phí 0 + tuổi 30 s + parity PASSED (chỉ kiểm thử): 148 REJECTED + **3 BLOCKED `observation_not_live_quote`** (chạm nến replay không bao giờ gửi được – SIGNAL-004), 0 READY. Chạy lại: giống hệt. Các tầng ~490 s; Signal 151 chạm ~4,3 s.
+
+**Xung đột tài liệu ghi nhận (không sửa code):** dải Entry không làm tròn tick (vd. 97,575 với tick 0,01) trong khi DATA_CONTRACTS §9 nói "đã làm tròn (RISK-010)" → Q-111.
+
+**Chưa kiểm chứng / giới hạn:**
+- **LIVE BLOCKED**: không tín hiệu nào READY với cấu hình repository – phí `null` (RISK-014), `quote.max_age_seconds: null` (Q-074), ATR parity UNVERIFIED (SWING-017); quote live và runtime chưa có (Q-074, Q-097 – Context 11).
+- Chỉ một engine được khóa; nhiều tiến trình cùng ghi một store: không hỗ trợ (không khóa file). Sổ tăng tuyến tính, không TTL (chưa có rule).
+- Crash giữa snapshot và log: log có thể thiếu dòng cuối (snapshot là nguồn sự thật – test).
+- Gửi Telegram, chống gửi trùng khi gửi, hạn gửi một READY đã lưu: Context 09 (Q-077, Q-110). Không tuyên bố exactly-once.
+
+---
+
 ## 2026-11-20 – Context 08, Prompt #15 – Signal Engine V1.1 (triển khai)
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5, không gửi Telegram. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.

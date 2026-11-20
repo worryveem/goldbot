@@ -107,6 +107,31 @@ ruff format --check .
 
 ## Nhật ký
 
+### 2026-11-20 – Context 08, Prompt #16 – Review, kiểm thử sâu & bàn giao Signal Engine
+
+**Đã làm**
+- Khôi phục trạng thái: Prompt #15 có code + test (chưa commit, cùng #14); đối chiếu SIGNAL-001…006, TG-01…10, TREND-006, LEV-001…004, D-019, DATA_CONTRACTS §9; Q-004/070/071/075/099 đã đóng (DEC-SIGNAL-001), Q-074 vẫn `null`.
+- Baseline trước sửa: `pytest` 1996 passed / 6 skipped (khớp #15).
+- Rà từng nhánh `process` / `decide` / `live_gate_reasons` / ledger / store. Tái hiện 6 lỗi bằng script tạm (ngoài repo) rồi sửa tối thiểu trong `signals/` (Entry/Risk không đổi):
+  - R1 chạm khác symbol → `ValueError` thô từ sổ sau khi Risk chạy → `BLOCKED symbol_mismatch` tạm, không lưu.
+  - R2 `decide` chỉ so `touch_event_id` (không phụ thuộc quote) → plan của quote 07:05 + chạm 07:20 cùng vùng ra **READY** → `plan_matches_touch` (13 trường) → `plan_touch_mismatch`.
+  - R3 engine nhận sổ mới trước khi ghi → ghi lỗi, mọi lần thử lại `is_new=False`, không bao giờ lưu, restart quyết định lại vùng (trái SIGNAL-002) → `process(..., persist=)` gọi trước khi nhận sổ.
+  - R4 snapshot bị sửa (NaN, READY từ nến, id lệch, mã lạ, ứng viên thuộc hai vùng, leverage sai giá) được nạp → bất biến chéo + từ chối `NaN`/`Infinity`.
+  - R5 hai luồng cùng chạm → một luồng `ValueError` → `RLock` trong `process`.
+  - R6 `processed_at` naive lọt qua nhánh đã quyết định → kiểm tra ở đầu mọi nhánh.
+- Test mới `tests/test_signal_review.py` (64): hồi quy R1…R6, biên chạm BUY/SELL theo tick (mép, nhiễu float, 1 tick ngoài, xuyên vùng), quote MISSING/STALE/CLOCK_SKEW/FRESHNESS_UNKNOWN/khác symbol/cũ hơn trạng thái, reconnect, chặn tạm không tiêu thụ, chạm đến sai thứ tự, tuổi quote qua 4 mốc DST Mỹ/EU và ±biên, trạng thái sau run, ngoại lệ Risk, round-trip contract, giá lấy nguyên từ RiskPlan, BUY không thành SELL, batch = từng chạm có restart, store không chứa khóa bí mật.
+- E2E chỉ đọc `data/raw` tới Signal (script tạm): 40 486 nến H1, 602 ứng viên, 151 chạm; repo: 151 REJECTED; mô phỏng đủ cổng: 148 REJECTED + 3 BLOCKED `observation_not_live_quote`, 0 READY; chạy lại giống hệt.
+- Phát hiện xung đột tài liệu: dải Entry không làm tròn tick dù DATA_CONTRACTS §9 nói có → Q-111 (không sửa code). Câu mới cho 09: Q-110 (hạn gửi READY đã lưu).
+- Tài liệu: signal_engine.md, DATA_CONTRACTS §9, DECISIONS (D-019 mục 10–14), OPEN_QUESTIONS (Q-109 (g)…(k), Q-110, Q-111), RULE_TRACEABILITY (1.15, TG-05, 4.15), TECHNICAL_SPEC §10, TEST_REPORT, ROADMAP, CLAUDE.md, file này (bàn giao Context 09).
+
+**Quyết định áp dụng**: SIGNAL-001…006, TG-05/08/09, TREND-006, LEV-003/004, SWING-017, ARCH-001…008. Không sửa rule LOCKED; D-019 bổ sung vẫn PROPOSED (Q-109).
+
+**Khác biệt so với mô tả prompt** (repository thắng): đầu vào Risk là `RiskPlan VALID` (không phải `RiskAssessment ACCEPTED`); không có trạng thái PENDING/EXPIRED/INVALIDATED ở Signal (vòng đời ứng viên ở Entry; Signal chỉ quyết định lần chạm đầu – READY/BLOCKED/REJECTED/SUPPRESSED_DUPLICATE); không có outbox/transaction (SIGNAL-005: JSON + JSONL) – bảo đảm thật: tối đa một quyết định mỗi setup, ghi trước khi trả về, bàn giao at-least-once qua `ledger.ready()`.
+
+**Test**: `pytest` 2060 passed / 6 skipped; Signal + Risk `-W error` 312 passed (133 Signal + 179 Risk); ruff PASS; `git diff --check` PASS. MT5 LIVE UNVERIFIED.
+
+**Vấn đề tồn tại**: Q-109, Q-110, Q-111, Q-074 (`null`), phí chưa nhập, SWING-017 (live tắt), Q-097, Q-096, Q-098, Q-105, Q-108. Prompt #14, #15, #16 chưa commit.
+
 ### 2026-11-20 – Context 08, Prompt #15 – Signal Engine V1.1 (triển khai)
 
 **Đã làm**

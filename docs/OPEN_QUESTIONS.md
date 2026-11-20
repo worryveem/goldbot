@@ -200,7 +200,10 @@ Trước khi code, chủ dự án đã quyết định 7 điểm (phí, pivot SL
 | **IMPLEMENTATION GATE** | Chạy kiểm thử parity ATR theo SWING-017 (chưa chạy → ATR PARITY UNVERIFIED, live alert tắt) | Swing, Runtime | 03 (live alert) |
 | IMPORTANT | Q-001, Q-003, Q-007 | Quản trị, phạm vi | – (không chặn kỹ thuật) |
 | IMPORTANT | Q-026 *(một phần)*, Q-028 *(một phần)* | Dow, Entry (chỉ mô tả) | – |
-| IMPORTANT | Q-072 *(một phần)*, Q-073, Q-074 *(một phần)*, Q-075, Q-077 | Signal, Telegram, Runtime | 08, 09 |
+| IMPORTANT | Q-072 *(một phần)*, Q-073, Q-074 *(ngưỡng tuổi quote, nhịp chạy)*, Q-077 | Telegram, Runtime | 09, 11 (live) |
+| IMPORTANT | Q-109 (xác nhận diễn giải D-019 – Signal Engine, Prompt #15; bổ sung (g)…(k) ở Prompt #16) | Signal | – (nghiệm thu 08) |
+| IMPORTANT | Q-110 (gửi muộn một READY đã lưu sau crash/restart – hạn gửi, Prompt #16) | Telegram | 09 |
+| IMPORTANT | Q-111 (dải Entry chưa làm tròn tick ↔ DATA_CONTRACTS §9 nói đã làm tròn; hướng làm tròn khi hiển thị, Prompt #16) | Entry, Risk, Telegram | 09 |
 | IMPORTANT | Q-081 | Vận hành | 11 |
 | IMPORTANT | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy) | Market Data, môi trường | – / 02 DONE |
 | IMPORTANT | Q-098 (xác nhận diễn giải D-013 – Swing Engine, Prompt #05) | Swing | – (nghiệm thu 03) |
