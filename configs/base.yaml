@@ -120,6 +120,7 @@ paths:
   figures_dir: artifacts/figures
   reports_dir: artifacts/reports
   predictions_dir: artifacts/predictions
+  signals_dir: data/signals          # Signal Engine store (SIGNAL-005): JSON snapshot + JSONL log, generated
 
 logging:
   level: INFO

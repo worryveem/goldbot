@@ -21,7 +21,7 @@ Quy ước:
 | Q-001 | **Xung đột phạm vi.** `CLAUDE.md` cũ ghi "no trading signals, BUY/SELL logic" và `docs/architecture.md` §4 ghi bot Dow/Trendline nằm ngoài phạm vi; Prompt #00 yêu cầu bot tín hiệu. Prompt #00 đã sửa hai chỗ này để trỏ tới D-001 (vẫn cấm đặt lệnh). Chủ dự án xác nhận cách xử lý này? | GEN-01, D-001 | 01 |
 | Q-002 | Vai trò H1 và H4: tín hiệu tạo trên khung nào? Có phân tích đa khung (ví dụ xu hướng khung lớn, Entry khung nhỏ) không? **→ CLOSED 2026-11-17 (ENTRY-006, TG-08; DEC-PACK)** | GEN-06 | 03 |
 | Q-003 | Code nghiên cứu ML (models, walk-forward) và dashboard Streamlit: giữ nguyên đóng băng, tách ra, hay tái sử dụng dashboard làm giao diện quản trị nội bộ (TG-04)? | GEN-03 | 01 |
-| Q-004 | Lưu tín hiệu / vòng đời / log ở đâu? `CLAUDE.md` cấm thêm database khi chưa được yêu cầu, nhưng TG-04 nhắc tới "database". Phương án: file (JSON/CSV/Parquet), SQLite (file, không server), khác. | TG-04, TG-05, ENG-05 | 08 |
+| Q-004 | Lưu tín hiệu / vòng đời / log ở đâu? `CLAUDE.md` cấm thêm database khi chưa được yêu cầu, nhưng TG-04 nhắc tới "database". Phương án: file (JSON/CSV/Parquet), SQLite (file, không server), khác. | TG-04, TG-05, ENG-05 **→ CLOSED 2026-11-20 (SIGNAL-005: JSON snapshot + JSONL, không database; DEC-SIGNAL-001)** | 08 |
 | Q-005 | Mở rộng sang mã nào, khi nào? Mỗi mã có tham số riêng không? | GEN-02 | 11 |
 | Q-006 | Có muốn đổi `docs/architecture.md` thành `docs/ARCHITECTURE.md` (cần đổi link trong README/tài liệu và test cấu trúc)? | D-008 | – |
 | Q-007 | Công việc Stage 7 walk-forward và một số sửa đổi dashboard **chưa được commit** (xem [AGENT_HANDOFF.md](AGENT_HANDOFF.md)). Commit riêng trước khi commit tài liệu Prompt #00? | – | 01 |
@@ -204,9 +204,8 @@ Trước khi code, chủ dự án đã quyết định 7 điểm (phí, pivot SL
 | IMPORTANT | Q-081 | Vận hành | 11 |
 | IMPORTANT | Q-095 (xác nhận diễn giải D-012), Q-096 (Python 3.11 không có trên máy) | Market Data, môi trường | – / 02 DONE |
 | IMPORTANT | Q-098 (xác nhận diễn giải D-013 – Swing Engine, Prompt #05) | Swing | – (nghiệm thu 03) |
-| IMPORTANT | Q-099, Q-100 (đòn bẩy Binance XAUUSDT – DEC-LEV-001) | Risk (LEV), Signal, Telegram | 08, 09 |
-| IMPORTANT | Q-106 (xác nhận diễn giải D-017 – Risk Engine, Prompt #13) | Risk | – (nghiệm thu 07) |
-| OPTIONAL | Q-107 (nhánh dự phòng Protected của RISK-001 không bao giờ chạy với RISK-015) | Risk | – |
+| IMPORTANT | Q-100 (hiển thị đòn bẩy – DEC-LEV-001; Q-099 đã đóng: SIGNAL-006) | Telegram | 09 |
+| **CRITICAL (Prompt #23)** | Q-108 (chuyển nguồn sang Binance BTCUSDT đụng nhiều rule LOCKED gắn MT5 XAUUSD – D-018) | Market Data, Entry, Risk, LEV, Telegram | 23 |
 | **CRITICAL (live)** | Q-097 (lịch sử chưa đồng bộ ngay sau khi terminal khởi động – quan sát thật Prompt #04) | Runtime, Market Data | 08 (live) |
 | OPTIONAL | Q-005, Q-006 | Mở rộng symbol, đặt tên tài liệu | – |
 | *Đã đóng* | Q-002, Q-008, Q-009, Q-010, Q-012, Q-013, Q-014, Q-016, Q-017, Q-018, Q-020, Q-021, Q-022, Q-023, Q-024, Q-025, Q-027, Q-029, Q-030, Q-031, Q-032, Q-033, Q-040, Q-041, Q-042, Q-043, Q-044, Q-045, Q-046, Q-047, Q-050, Q-051, Q-060, Q-063, Q-064, Q-065, Q-066, Q-076, Q-090, Q-091, Q-092, Q-093, Q-094, Q-101, Q-102; một phần (phần còn lại nằm ở các dòng trên): Q-011, Q-015, Q-061, Q-062 | – | – |
@@ -427,6 +426,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 | Q-102 | Chấp nhận mặc định D-015 (Trendline): bộ neo liên tiếp, cửa sổ Close phá tới nến xác nhận pivot kế tiếp, luôn thay đường, Close trước `available_at` không so, Close strict cho lọc/chạm, log sự kiện không TOUCH | 2026-11-17 | Chủ dự án (Prompt #10) | – |
 | (ROADMAP 05) | "L2 > L1" theo nhãn HL/LH; Dow gating lúc hình thành; phá strict theo tick; dải chạm = `h` ENTRY-003 | 2026-11-17 | Chủ dự án (DEC-TREND-001, TREND-008…011) | Q-102 |
 | Q-103 / Q-104 | Chấp nhận D-016 (a)–(g); khóa trendline/retest gồm leg (ENTRY-013 thay ENTRY-011) | 2026-11-19 | Chủ dự án (DEC-ENTRY-002) | – |
+| Q-004, Q-070, Q-071, Q-075, Q-099 | JSON + JSONL; một sự kiện bất biến; khóa = `zone_id`; lần chạm đầu tiêu thụ; không gửi muộn; leverage trên `worst_entry` (Q-074 giữ `null`) | 2026-11-20 | Chủ dự án (DEC-SIGNAL-001, SIGNAL-001…006) | Q-074 (ngưỡng), Q-109 |
 | Q-106 / Q-107 | Chấp nhận D-017 (a)–(i) (gồm loại lần chạm đọc trên trạng thái cũ); giữ nguyên nhánh dự phòng Protected của RISK-001 | 2026-11-20 | Chủ dự án (Prompt #14; D-017 LOCKED) | – |
 | (Prompt #13, trước code) | Phí null → loại (phí = tỷ lệ của giá mỗi phía); pivot SL = HL/LH xác nhận muộn nhất ngoài vùng; làm tròn giữ ràng buộc; ENTRY-005 SL/TP chạm trước kiểm tra ở Risk; mốc hợp lưu = thành viên tạo muộn nhất; viết hàm leverage LEV-002 | 2026-11-19 | Chủ dự án (DEC-RISK-001, RISK-014…018) | Q-106, Q-107 |
 | (Prompt #11, trước code) | Spread của `h` = spread nến H1 đã đóng; chạm = quote nằm trong vùng, gồm biên, gap qua không tính; một ứng viên mỗi tham chiếu, không tạo lại; retest = HL/LH gần nhất, leg = `latest_impulse` | 2026-11-18 | Chủ dự án (DEC-ENTRY-001, ENTRY-009…012) | Q-103, Q-104 |

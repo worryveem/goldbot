@@ -107,6 +107,29 @@ ruff format --check .
 
 ## Nhật ký
 
+### 2026-11-20 – Context 08, Prompt #15 – Signal Engine V1.1 (triển khai)
+
+**Đã làm**
+- Khôi phục trạng thái: Prompt #14 xong (chưa commit), Context 07 COMPLETED (offline); xác minh Q-004, Q-070, Q-071, Q-074, Q-075, Q-099 còn mở.
+- Trình chủ dự án 6 câu trước khi code → DEC-SIGNAL-001 (SIGNAL-001…006); Q-074 giữ `null`.
+- Package `src/gold_forecast/signals/`: `settings.py`, `models.py`, `engine.py`, `store.py`, `__init__.py`. Mục `signal` trong `configs/strategy.yaml`; `paths.signals_dir` trong `configs/base.yaml`; `.gitignore` `data/signals/*` + `.gitkeep`; `docs/signal_engine.md`.
+- Test mới: `tests/signal_fixtures.py` + `test_signal_engine.py` (29), `test_signal_store.py` (7), `test_signal_replay.py` (7), `test_signal_safety.py` (26); `test_project_structure.py` (+5 module, +1 thư mục).
+- Tự rà và sửa trước bàn giao: S1 – khóa sổ không còn gồm ngưỡng tuổi quote (`ledger_hash`); S2 – lỗi đầu vào kỹ thuật không tiêu thụ vùng.
+- Tài liệu: STRATEGY_RULES (§8.1, lịch sử), DECISIONS (DEC-SIGNAL-001, D-019), `decisions/DEC-SIGNAL-001.md`, OPEN_QUESTIONS (5 câu đóng, Q-074 ghi chú, G.4 Q-109), RULE_TRACEABILITY (TG-04/05/08/09, LEV-001/003/004, TREND-006, 1.15, 4.14), DATA_CONTRACTS (§9), TECHNICAL_SPEC (§10, §13, §15), signal_engine.md, TEST_REPORT, ROADMAP, CLAUDE.md, AGENTS.md, file này.
+
+**Quyết định áp dụng**: SIGNAL-001…006, TG-05/08/09, TREND-006, LEV-001…004, SWING-017. Diễn giải mới: D-019 (PROPOSED, Q-109). Không sửa rule LOCKED nào; không sửa Market Data/Swing/Dow/Trendline/Entry/Risk.
+
+**Khác biệt so với mô tả prompt** (repository thắng):
+- Prompt gợi ý trạng thái `PENDING/READY/REJECTED/EXPIRED/INVALIDATED`: trạng thái chờ/hết hạn/hủy của ứng viên đã có ở Entry (`ACTIVE/CANCELLED/EXPIRED`) – không tạo hệ trạng thái song song; Signal chỉ có kết quả cho lần chạm đầu (READY/BLOCKED/REJECTED/SUPPRESSED_DUPLICATE) và `TradeSignal.status = CREATED` theo DATA_CONTRACTS §9.
+- Prompt gọi đầu vào Risk là `RiskAssessment ACCEPTED`: hợp đồng là `RiskPlan` `VALID`.
+- Thư mục `signals/` theo ENG-10 / DEC-AGENT-001 (không phải `signal/`).
+- READY chỉ có trong test với công tắc mô phỏng ghi rõ; cấu hình repository không cho phép READY (đúng fail closed).
+
+**Test**: `pytest` 1996 passed / 6 skipped; Signal + Risk `-W error` 248 passed; ruff PASS; `git diff --check` PASS. MT5 LIVE UNVERIFIED.
+
+**Vấn đề tồn tại**: Q-109, Q-074 (`null`), phí chưa nhập, SWING-017 (live tắt), Q-097, Q-096, Q-098, Q-105, Q-108. Prompt #14 và #15 chưa commit.
+
+
 ### 2026-11-20 – Context 07, Prompt #14 – Review, kiểm thử sâu & nghiệm thu Risk Engine
 
 **Đã làm**

@@ -5,6 +5,45 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-20 – Context 08, Prompt #15 – Signal Engine V1.1 (triển khai)
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5, không gửi Telegram. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS** – **1996 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (test cũ) |
+| Signal + Risk, warning = lỗi | `pytest tests/test_signal_*.py tests/test_risk_*.py -W error` | 0 | **PASS** – **248 passed** (69 Signal + 179 Risk) |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** (289 file) |
+| Khoảng trắng | `git diff --check` | 0 | **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **NOT_RUN – MT5 LIVE: UNVERIFIED** (Signal không gọi MT5) |
+
+So với Prompt #14 (1921/6): +75 test (69 trong `tests/test_signal_*.py`, +5 module và +1 thư mục `data/signals` trong `test_project_structure.py`). Không test cũ nào bị xóa, skip, xfail hay đổi kỳ vọng. Một lần chạy toàn bộ giữa chừng (trước bản sửa `ledger_hash` bên dưới): 1995 passed / 6 skipped.
+
+| File | Test | Nội dung |
+|---|---|---|
+| `test_signal_engine.py` | 29 | READY BUY/SELL (giá, nhãn, leverage tính tay), cấu hình repo không gửi được, Risk VALID + cổng chưa chốt → BLOCKED, lý do Risk giữ nguyên, ba nguồn Entry cùng đường quyết định, plan của lần chạm khác, H1/H4 không cùng chiều (None/DOWN/TRANSITION), Dow TRANSITION, cổng tuổi (đúng giới hạn tươi, +1 ms muộn), `null` → fail closed, quan sát sau lúc xử lý, parity UNVERIFIED/FAILED, chạm nến đóng không live, xử lý muộn, trạng thái chạm cũ, đầu vào không xác minh → không lưu, ứng viên chưa chạm → không quyết định, lần chạm đầu tiêu thụ (kể cả REJECTED), vùng có ứng viên đã tiêu thụ → SUPPRESSED_DUPLICATE, bất biến, polling không tạo quyết định thứ hai, id không va chạm / không phụ thuộc lúc xử lý, sổ từ chối nội dung lạ, chốt Q-074 giữ sổ |
+| `test_signal_store.py` | 7 | round-trip snapshot + log, ghi nguyên tử, restart không tạo quyết định thứ hai, store trống, snapshot hỏng / bị sửa / khác symbol hoặc tham số → `SignalStoreError`, log theo thứ tự, dòng log hỏng |
+| `test_signal_replay.py` | 7 | replay hai lần giống hệt (kể cả dựng lại toàn bộ tầng), restart giữa replay = lịch sử đầy đủ, dữ liệu cắt tại lần chạm = toàn lịch sử (2 điểm), chạm nến đóng không bao giờ gửi được, không sửa đầu vào, pipeline công thức với engine thật tới Signal |
+| `test_signal_safety.py` | 26 | không MT5/mạng/sàn/Telegram, chỉ `store.py` ghi file, tầng chiến lược không import Signal, config LOCKED (8 giá trị bị từ chối, khóa thiếu), ngưỡng tuổi phải là số dương, rule ID trong docstring |
+
+**Lỗi tìm thấy khi tự rà và đã sửa trước bàn giao:**
+
+| # | Loại / mức | Vị trí | Vấn đề | Sửa | Test |
+|---|---|---|---|---|---|
+| S1 | DESIGN_BUG / P1 | `signals/settings.py`, `models.SignalLedger` | Khóa tương thích của sổ gồm cả ngưỡng tuổi quote → khi chốt Q-074 (null → số) sổ cũ bị coi là lạ, phải bỏ, vùng đã tiêu thụ có thể được quyết định lại (trái SIGNAL-002) | `ledger_hash` = tham số quy tắc không gồm ngưỡng tuổi; mỗi quyết định vẫn ghi `config_hash` đầy đủ | `test_signal_002_resolving_the_quote_age_limit_keeps_the_ledger` |
+| S2 | DESIGN / P2 | `signals/engine.py` | Risk bị khóa vì đầu vào không xác minh được sẽ tạo quyết định REJECTED và tiêu thụ vùng vì lỗi hạ tầng | Trả `BLOCKED inputs_unverified` tạm thời, không lưu, không tiêu thụ | `test_signal_engine_with_unverified_inputs_stores_nothing` |
+
+**Ví dụ (fixture offline, không phải giá live):** BUY hợp lưu kịch bản E → cấu hình repo: REJECTED `cost_model_incomplete`; phí 0: BLOCKED `quote_freshness_unresolved` + `atr_parity_unverified`; mô phỏng đủ cổng (phí 0, giới hạn 30 s, parity PASSED): READY – UPTREND, Entry 97,575–98,4, SL 96,52, TP 104,60, R:R 3,2526, leverage 52,34 (= 98,4 / 1,88). SELL đối xứng: READY – DOWNTREND, Entry 101,9–102,725, SL 103,98, TP 95,40, R:R 3,0857, leverage 48,99 (= 101,9 / 2,08). Chạm replay nến 55/57/61: REJECTED `obstacle_before_2r`. Pipeline công thức (engine thật): 2 chạm, 2 REJECTED `obstacle_before_2r`, 0 READY.
+
+**Chưa kiểm chứng / giới hạn:**
+- Không tín hiệu nào READY với cấu hình repository: phí `null` (RISK-014), `quote.max_age_seconds: null` (Q-074), ATR parity UNVERIFIED (SWING-017). READY chỉ có với công tắc mô phỏng ghi rõ trong `tests/signal_fixtures.py`.
+- Quote live chưa có (Q-074); runtime (nhịp chạy, đồng hồ ở rìa, cập nhật run tới nến đóng mới nhất) – Context 11.
+- Gửi Telegram / chống gửi trùng khi gửi / trạng thái NOTIFIED – Context 09.
+- E2E dữ liệu thật không chạy lại riêng cho Signal: mọi chạm của dữ liệu thật là chạm theo mô hình nến → luôn `observation_not_live_quote` hoặc REJECTED (kết quả Risk ở Prompt #14 không đổi).
+- Python 3.11 (Q-096).
+
+---
+
 ## 2026-11-20 – Context 07, Prompt #14 – Review, kiểm thử sâu & nghiệm thu Risk Engine
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.

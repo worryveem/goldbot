@@ -1,6 +1,6 @@
 # Strategy configuration of the signal bot (TECHNICAL_SPEC §13). Only the sections of the
-# engines implemented so far are present (swing, dow, trendline, entry, risk, futures_leverage);
-# later contexts add signal. Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
+# engines implemented so far are present (swing, dow, trendline, entry, risk, futures_leverage,
+# signal). Values marked LOCKED come verbatim from docs/STRATEGY_RULES.md and are
 # checked on load: a different value is refused, it is never "tuned" (ENG-14, TP-06).
 # The analysis anchor (analysis_start_utc) is NOT a config value: it is chosen once at
 # provisioning and stored in the analysis manifest (DOW-20, SWING-015).
@@ -108,3 +108,17 @@ futures_leverage:                            # LEV-001...004 (DEC-LEV-001) - dis
   contract: XAUUSDT                          # GEN-02: not hardcoded in logic
   margin_usdt: 5.0                           # LEV-002 default
   target_loss_usdt: 5.0                      # LEV-002 default
+
+signal:                                      # Signal Engine V1.1 (Context 08) - all LOCKED (DEC-SIGNAL-001)
+  algorithm: signal_v1_1                     # SIGNAL-001...006
+  timeframe: H1                              # TG-08: H1 alone emits an alert
+  direction_timeframe: H4                    # TG-08 / ENTRY-006: H4 = direction filter
+  setup_identity: zone_id                    # SIGNAL-001 (Q-071): one signal per first-touched zone
+  first_touch: consumes                      # SIGNAL-002: a first touch consumes its zone, whatever the outcome
+  lifecycle: single_immutable_event          # SIGNAL-003 (Q-070): no update / cancel message
+  late_signals: never                        # SIGNAL-004 (Q-075, TREND-006): replayed / late touches are never sent
+  live_observation: quote_only               # SIGNAL-004: only a live quote touch can be deliverable
+  store: json_snapshot_jsonl_log             # SIGNAL-005 (Q-004): no database
+  leverage_entry: worst_entry                # SIGNAL-006 (Q-099): leverage on the worst-case entry + rounded SL
+  # The quote age limit is quote.max_age_seconds of configs/market_data.yaml (Q-074, still null
+  # -> no deliverable signal, fail closed).

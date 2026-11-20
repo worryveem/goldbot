@@ -18,6 +18,7 @@ REQUIRED_DIRS = [
     "data/raw",
     "data/interim",
     "data/processed",
+    "data/signals",
     "notebooks",
     "src/gold_forecast",
     "scripts",
@@ -161,6 +162,11 @@ CORE_MODULES = [
     "gold_forecast.strategy.risk.pre_entry",
     "gold_forecast.strategy.risk.engine",
     "gold_forecast.strategy.risk.leverage",
+    "gold_forecast.signals",
+    "gold_forecast.signals.settings",
+    "gold_forecast.signals.models",
+    "gold_forecast.signals.engine",
+    "gold_forecast.signals.store",
 ]
 
 

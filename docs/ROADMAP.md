@@ -77,6 +77,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-11-20 | #15 | Context 08 → IMPLEMENTED – READY FOR REVIEW: Signal Engine `signals/` (quyết định READY/BLOCKED/REJECTED, sổ chống trùng, store JSON + JSONL), mục `signal` trong `configs/strategy.yaml`, `paths.signals_dir`, DEC-SIGNAL-001 (SIGNAL-001…006 LOCKED), D-019 (PROPOSED), Q-109; Q-004/070/071/075/099 đóng, Q-074 giữ `null`; test mới `tests/test_signal_*.py`. Các engine trước không đổi. Live vẫn tắt. |
 | 2026-11-20 | #14 | Context 07 → COMPLETED (offline): review sâu, sửa R1 (trạng thái chạm cũ), R2 (`plan_id`), R3 (Entry/Dow run lệch cấu hình); +28 test; Q-106 (D-017 LOCKED), Q-107 đóng; D-018 + Q-108 (lộ trình #23/#24 Binance BTCUSDT); Context 08 → NEXT (chặn bởi câu hỏi Signal). Live vẫn tắt. |
 | 2026-11-19 | #13 | Context 07 → IMPLEMENTED – READY FOR REVIEW: Risk Engine `strategy/risk/` (SL/TP/R:R, cản, mở rộng TP, chi phí, RISK-017), hàm leverage LEV-002, mục `risk` + `futures_leverage` trong `configs/strategy.yaml`, DEC-RISK-001 (RISK-014…018 LOCKED), D-017 (PROPOSED), Q-106, Q-107; test mới `tests/test_risk_*.py`. Market Data/Swing/Dow/Trendline/Entry không đổi. Live vẫn tắt. |
 | 2026-11-19 | #12 | Context 06 → COMPLETED (offline): review, sửa R1 (hash chain đầu vào), R2 (thời điểm chạm theo nến), R3 (quan sát không hợp lệ), R4 (leg sai chiều); `EntryEngine` + `EntrySnapshot` (G1); DEC-ENTRY-002 (D-016 LOCKED, ENTRY-013 thay ENTRY-011); Q-103/Q-104 đóng, Q-105 mới; Context 07 → NEXT. Live vẫn tắt. |

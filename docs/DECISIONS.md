@@ -305,3 +305,24 @@ Mẫu một mục mới:
 - Chưa phải thay đổi rule: nhiều rule LOCKED đang gắn với MT5 XAUUSD (GEN-02 phạm vi XAUUSD, DOW-18 / ENTRY-003 / RISK-010 cơ sở giá Bid và quy đổi Ask/Bid, LEV-001/002 hợp đồng XAUUSDT, lịch phiên broker, SWING-017 parity `iATR`). Việc sửa các rule này phải đi qua STRATEGY_RULES §9 trước Prompt #23 → Q-108.
 - Ảnh hưởng hiện tại: ROADMAP (thêm #23, #24); Risk Engine không có phụ thuộc MT5 trực tiếp (chỉ nhận `CandleSeries`, `SymbolSpecification`, kết quả Entry/Dow).
 
+## DEC-SIGNAL-001 – Signal Engine: định danh setup, lần chạm đầu, vòng đời, không gửi muộn, lưu trữ, giá leverage
+- Ngày: 2026-11-20 · Loại: S · Trạng thái: **LOCKED** (quyết định trực tiếp của chủ dự án, trước khi code Prompt #15)
+- Bản ghi đầy đủ: [docs/decisions/DEC-SIGNAL-001.md](decisions/DEC-SIGNAL-001.md)
+- Rule mới: SIGNAL-001 (định danh = `zone_id`), SIGNAL-002 (lần chạm đầu tiêu thụ vùng), SIGNAL-003 (một sự kiện bất biến), SIGNAL-004 (không gửi muộn/hồi tố; chỉ quote live trong giới hạn tuổi; `null` → fail closed), SIGNAL-005 (JSON + JSONL), SIGNAL-006 (leverage trên `worst_entry`). Q-074: giữ `null`.
+- Ảnh hưởng: `signals/`, mục `signal` của `configs/strategy.yaml`, `paths.signals_dir`, test `tests/test_signal_*.py`; Q-004, Q-070, Q-071, Q-075, Q-099 đóng.
+
+## D-019 – Thiết kế kỹ thuật Signal Engine (Context 08, Prompt #15)
+- Ngày: 2026-11-20 · Loại: T · Trạng thái: **PROPOSED** – chờ chủ dự án xác nhận (Q-109)
+- Rule ID ảnh hưởng: SIGNAL-001…006, TG-05, TG-08, TG-09, TREND-006, LEV-001…004, RISK-004…008, SWING-017, ENG-10…16, ENG-30…33. Không rule chiến lược nào bị sửa.
+- Nội dung (chi tiết: [signal_engine.md](signal_engine.md)):
+  1. Package `src/gold_forecast/signals/` (ENG-10): `settings.py`, `models.py` (`TradeSignal`, `SignalDecision`, `SignalLedger`), `engine.py` (`decide` thuần, `live_gate_reasons`, `SignalEngine`), `store.py` (I/O ở rìa). Đầu vào: `TouchEvent`, `RiskEngine`, `EntryRunResult` H1, `LeverageSettings`; không tính lại swing/Dow/vùng/SL/TP.
+  2. **Kết quả**: `READY` (Risk VALID + mọi cổng an toàn qua – duy nhất được giao cho Context 09); `BLOCKED` (Risk VALID nhưng cổng an toàn chưa qua – giữ `TradeSignal` để kiểm toán, không bao giờ gửi); `REJECTED` (Risk REJECTED, giữ nguyên mã lý do Risk); `SUPPRESSED_DUPLICATE` (trả lời tạm, không lưu).
+  3. **Cổng an toàn** (`live_gate_reasons`): quan sát phải là `QUOTE` (`observation_not_live_quote`); giới hạn tuổi chưa chốt → `quote_freshness_unresolved`; `processed_at − observed_at` > giới hạn → `processed_late` (bằng giới hạn vẫn tươi); quan sát sau lúc xử lý → `observation_after_processing`; parity ATR khác PASSED → `atr_parity_unverified`. Nhất quán: plan của lần chạm khác → `plan_touch_mismatch`; H1/H4 tại trạng thái chạm không cùng chiều lệnh → `trend_state_inconsistent`; hàm leverage từ chối giá → `leverage_unavailable`.
+  4. `processed_at` do người gọi truyền (đồng hồ ở rìa khi live; khi replay = `observed_at`); logic không đọc đồng hồ.
+  5. **Lỗi kỹ thuật ≠ từ chối chiến lược**: `RiskEngine` bị khóa (đầu vào không xác minh được) → trả `BLOCKED inputs_unverified` tạm thời, **không lưu, không tiêu thụ** vùng.
+  6. **Idempotent**: vùng đã quyết định → trả lại đúng quyết định đã lưu (`is_new=False`); vùng mới nhưng chứa ứng viên đã tiêu thụ / `touch_event_id` đã biết → `SUPPRESSED_DUPLICATE`.
+  7. **Sổ (ledger)**: khóa tương thích = `ledger_hash` (tham số quy tắc, **không** gồm ngưỡng tuổi quote – chốt Q-074 không làm mất sổ); mỗi quyết định ghi `config_hash` đầy đủ. `touch_ledger()` dựng lại `TouchLedger` của Entry khi restart.
+  8. **Store**: `signal_ledger.json` (ghi nguyên tử: file tạm + `os.replace`) **trước**, rồi một dòng `signal_decisions.jsonl`; snapshot hỏng / của symbol hay tham số khác → `SignalStoreError` (không tự bắt đầu lại rỗng).
+  9. `TradeSignal` lấy giá hiển thị từ RiskPlan (đã làm tròn – RISK-016), `rr` = `rr_net`, `trend_label` `UPTREND`/`DOWNTREND`, leverage theo SIGNAL-006; trường nội bộ (timeframe, nguồn, lý do) chỉ lưu (TG-03, TG-04). `status = CREATED`; trạng thái gửi thuộc Context 09.
+- Lý do: hiện thực đúng văn bản LOCKED và DEC-SIGNAL-001; điểm văn bản không quyết định → cách thận trọng/fail closed, mỗi điểm có test.
+- Ảnh hưởng: code `signals/`, `configs/strategy.yaml` (mục `signal`), `configs/base.yaml` (`paths.signals_dir`), `.gitignore` (`data/signals/*`), test `tests/test_signal_*.py`, `tests/signal_fixtures.py`, `test_project_structure.py`, tài liệu. Market Data/Swing/Dow/Trendline/Entry/Risk không đổi.

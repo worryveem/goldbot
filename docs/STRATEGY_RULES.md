@@ -305,6 +305,19 @@ Ghi chú đối chiếu (không thêm điều kiện): với mặc định margi
 | TG-09 | LOCKED | One alert per stable setup identity; internal state/storage may include status, source, and timeframe even though message does not. *(DEC-PACK §4)* |
 | TG-10 | LOCKED | Thông báo hiển thị thêm **leverage** (LEV-001…004) và **R:R** cùng Entry, SL, TP. TG-02 (các trường bắt buộc) và TG-03 (cấm lý do, trạng thái chờ, timeframe) giữ nguyên. Định dạng số / làm tròn: Q-072, Q-100. *([DEC-LEV-001](decisions/DEC-LEV-001.md))* |
 
+### 8.1. Signal V1.1 (SIGNAL) — LOCKED (chủ dự án)
+
+Nguồn: [DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md), chủ dự án quyết định ngày 2026-11-20 trước khi code Prompt #15. Không đổi TG-01…10, TREND-006, ENTRY-004…010.
+
+| ID | Trạng thái | Quy tắc | Câu hỏi |
+|---|---|---|---|
+| SIGNAL-001 | LOCKED (chủ dự án) | *(Làm rõ TG-09)* Setup identity = `zone_id` của lần chạm đầu (một ứng viên, hoặc vùng hợp lưu theo ENTRY-004). Một quyết định / một tín hiệu cho mỗi setup identity; `signal_id` xác định từ (symbol, timeframe, `zone_id`), không phụ thuộc quote, đồng hồ máy hay tiến trình. | Q-071 |
+| SIGNAL-002 | LOCKED (chủ dự án) | *(Làm rõ ENTRY-007, ENTRY-010)* Lần chạm đầu **tiêu thụ** vùng và mọi ứng viên của nó, bất kể Risk chấp nhận hay loại; không xét lại ở lần chạm sau. | – |
+| SIGNAL-003 | LOCKED (chủ dự án) | *(Làm rõ TG-05, Q-070)* Mỗi tín hiệu là một sự kiện bất biến; không có tin cập nhật / hủy (nhất quán ENTRY-005, TG-09). | Q-070 |
+| SIGNAL-004 | LOCKED (chủ dự án) | *(Làm rõ TREND-006, ENTRY-007, Q-075)* Không bao giờ gửi tín hiệu muộn hay hồi tố: chỉ lần chạm từ **quote live**, được xử lý trong giới hạn tuổi quote (`quote.max_age_seconds`), mới có thể gửi; chạm phát hiện khi replay nến đã đóng hoặc sau restart chỉ được ghi nhận. Giới hạn tuổi chưa chốt (`null`) → không gì gửi được (fail closed). | Q-075, Q-074 |
+| SIGNAL-005 | LOCKED (chủ dự án) | *(Q-004)* Trạng thái chống trùng lưu bằng file JSON snapshot (ghi nguyên tử) + nhật ký JSONL append-only; không database. | Q-004 |
+| SIGNAL-006 | LOCKED (chủ dự án) | *(Q-099, LEV-003)* Leverage của tín hiệu tính trên `worst_entry` của RiskPlan (BUY `entry_high` Ask, SELL `entry_low` Bid) và `sl_price` đã làm tròn. | Q-099 |
+
 Mẫu thông báo (LOCKED về nội dung trường; định dạng số chưa chốt). *Từ DEC-LEV-001 (TG-10): thêm hai dòng Leverage và R:R – xem mẫu bổ sung dưới mẫu gốc; mẫu gốc giữ để lưu vết.*
 
 ```text
@@ -349,6 +362,7 @@ Leverage (Binance XAUUSDT): {leverage}x
 | 2026-11-17 | V1.1 + delegation | Thêm SWING-021…023 (2.3), TREND-007, RISK-011…013 – LOCKED by delegation; ghi chú giá trị mặc định V1.1. | DEC-AGENT-001 |
 | 2026-11-17 | V1.1 + LEV | Thêm 7.2 (LEV-001…004) và TG-10 – LOCKED (yêu cầu chủ dự án): đòn bẩy lý thuyết Binance Futures XAUUSDT, hiển thị cùng R:R trong tin. Không đổi rule LOCKED khác; TG-02/TG-03 giữ nguyên văn. | DEC-LEV-001 |
 | 2026-11-17 | V1.1 + Trendline | Thêm TREND-008…TREND-011 (4.1) – LOCKED, quyết định trực tiếp của chủ dự án trước Prompt #09: anchor_2 theo nhãn HL/LH, đường chỉ ACTIVE nếu Dow cùng chiều lúc hình thành, phá strict theo tick, dải chạm = `h` ENTRY-003. Không đổi rule khác. | DEC-TREND-001 |
+| 2026-11-20 | V1.1 + Signal (Prompt #15) | Thêm §8.1 SIGNAL-001…006 – LOCKED, quyết định trực tiếp của chủ dự án trước khi code Prompt #15: định danh = `zone_id`, lần chạm đầu tiêu thụ vùng, một sự kiện bất biến, không gửi muộn/hồi tố (chỉ quote live trong giới hạn tuổi), JSON + JSONL, leverage trên giá vào bất lợi nhất. Q-074 (ngưỡng tuổi) giữ `null`. Không đổi rule khác. | DEC-SIGNAL-001 |
 | 2026-11-19 | V1.1 + Risk (Prompt #13) | Thêm RISK-014…RISK-018 (7.1) – LOCKED, quyết định trực tiếp của chủ dự án trước khi code Prompt #13: phí null → loại (phí theo tỷ lệ giá mỗi phía), pivot SL = HL/LH xác nhận muộn nhất ngoài vùng, làm tròn giữ ràng buộc, ENTRY-005 SL/TP chạm trước kiểm tra ở Risk, mốc hợp lưu = thành viên tạo muộn nhất. Không đổi rule khác. | DEC-RISK-001 |
 | 2026-11-19 | V1.1 + Entry (Prompt #12) | ENTRY-011 → SUPERSEDED; thêm ENTRY-013 (khóa trendline/retest gồm leg) – LOCKED, quyết định của chủ dự án (Q-104). Không đổi rule khác. | DEC-ENTRY-002 |
 | 2026-11-18 | V1.1 + Entry | Thêm ENTRY-009…ENTRY-012 (5.1) – LOCKED, quyết định trực tiếp của chủ dự án trước Prompt #11: spread của `h` = spread nến H1 đã đóng, chạm = quote nằm trong vùng (gồm biên), một ứng viên mỗi tham chiếu (không tạo lại), retest = HL/LH gần nhất và leg = `latest_impulse`. Không đổi rule khác. | DEC-ENTRY-001 |

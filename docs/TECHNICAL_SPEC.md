@@ -286,6 +286,8 @@ compute_futures_leverage(side, entry_price, sl_price, *, margin_usdt, target_los
 - Khởi động lại: Store là nguồn sự thật; không gửi lại setup đã cảnh báo; tín hiệu lỡ trong lúc dừng: [UNRESOLVED → Q-075]. Lưu trữ: [UNRESOLVED → Q-004].
 - *(DEC-LEV-001, Context 08)* Khi chốt tín hiệu: gọi `compute_futures_leverage` với Entry/SL của `RiskPlan` (giá nào: [UNRESOLVED → Q-099]); gắn `FuturesLeverage` và `rr` (= `rr_net`, xác nhận Q-100 c) vào `TradeSignal`; lưu cả hai trong Store. Leverage không làm đổi trạng thái hợp lệ của tín hiệu (LEV-004).
 
+*Hiện thực (Prompt #15, [DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md), SIGNAL-001…006):* `src/gold_forecast/signals/` – `SignalEngine(risk_engine=, entry_run=, settings=, leverage_settings=, ledger=).process(touch, processed_at=)` → `SignalProcessing(decision, is_new, ledger)`; `decide(...)` thuần; `live_gate_reasons(...)`; `SignalStore` (JSON + JSONL). Khóa = `zone_id` (Q-071 đóng); lần chạm đầu tiêu thụ vùng; không tin cập nhật/hủy (Q-070 đóng); không gửi muộn/hồi tố (Q-075 đóng, TREND-006); lưu file (Q-004 đóng); leverage trên `worst_entry` (Q-099 đóng). Ngưỡng tuổi quote vẫn `null` (Q-074) → không tín hiệu nào `READY`. Diễn giải kỹ thuật: [D-019](DECISIONS.md) (PROPOSED, Q-109). Hướng dẫn: [signal_engine.md](signal_engine.md).
+
 ---
 
 ## 11. Telegram Notification (Context 09)
@@ -396,9 +398,9 @@ futures_leverage:               # LEV-001…004, DEC-LEV-001 (display only, no t
   entry_price_source: null      # Q-099 (PROPOSED: worst_entry of RiskPlan)
   display_rounding: null        # Q-100
   max_exchange_leverage: null   # Q-100 (from config, never from an API call)
-signal:
-  setup_identity: null          # TG-09 / Q-071
-  stale_quote_seconds: null     # RISK-008 "stale" (Q-074)
+signal:                         # implemented (Prompt #15) - see configs/strategy.yaml (all LOCKED, DEC-SIGNAL-001)
+  setup_identity: zone_id       # SIGNAL-001 (Q-071)
+  # quote age limit = configs/market_data.yaml quote.max_age_seconds (null, Q-074)
 ```
 
 `configs/telegram.yaml` [PROPOSED]: retry, timeout, định dạng số (Q-072). Bí mật chỉ trong `.env`.
