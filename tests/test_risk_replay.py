@@ -5,7 +5,7 @@
 - Same inputs -> same plan (deterministic id and content); restarting the Entry Engine from a
   JSON snapshot gives the same plans as the batch run.
 - Assessing never modifies the Entry / Dow results; plans are immutable.
-- Real bars only across data gaps (no fabricated bar).
+- Real bars only across data gaps (no fabricated bar); a quote read on an old state is refused.
 """
 
 from __future__ import annotations
@@ -107,11 +107,14 @@ def test_swing_011_gap_without_fabricated_bars(up):
     assert plans == eng.assess_many(replay_bar_touches(run.res, run.series, run.spec).events)
 
 
-def test_touch_after_a_weekend_reads_the_last_closed_bar_before_it():
-    """A quote observed long after the state close (weekend) still uses that close only."""
+def test_quote_long_after_the_state_close_never_uses_the_old_state():
+    """A quote 50 h after bar 51 (17 H1 bars closed meanwhile - no weekend in this calendar)
+    is never assessed as VALID on the bar-51 state (Prompt #14 R1, ENTRY-007). Prompt #13
+    expected VALID here (TEST_BUG); a real weekend is in ``test_risk_review.py``."""
     run, _ = buy_confluence()
     (touch,) = quote_touches(run, 51, 97.8, minutes=60 * 50)  # 50 h later
     plan = engine(run).assess(touch)
     assert plan.structure_as_of == run.close_time(51)
     assert plan.computed_at > plan.structure_as_of
-    assert plan.status is RiskStatus.VALID
+    assert plan.status is RiskStatus.REJECTED
+    assert "touch_state_stale" in plan.reject_reasons

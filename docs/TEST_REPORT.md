@@ -5,6 +5,49 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-20 – Context 07, Prompt #14 – Review, kiểm thử sâu & nghiệm thu Risk Engine
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS** – **1921 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (test cũ, không từ Risk), 425 s |
+| Risk, warning = lỗi | `pytest tests/test_risk_*.py -W error` | 0 | **PASS** – **179 passed** |
+| Entry, warning = lỗi | `pytest tests/test_entry_*.py -W error` | 0 | **PASS** – **188 passed** (không đổi) |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** (277 file) |
+| Khoảng trắng | `git diff --check` | 0 | **PASS** |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **NOT_RUN – MT5 LIVE: UNVERIFIED** (Risk không gọi MT5) |
+
+So với Prompt #13 (1893/6): +28 test (`tests/test_risk_review.py`). 1 test cũ đổi kỳ vọng (TEST_BUG của #13, xem T1). Không test nào bị xóa, skip hay xfail. Market Data/Swing/Dow/Trendline/Entry: không file code nào bị sửa.
+
+**Lỗi tìm thấy và đã sửa** (tái hiện trước khi sửa; test hồi quy trong `tests/test_risk_review.py`):
+
+| # | Loại / mức | Vị trí | Bằng chứng trước sửa | Sửa | Test |
+|---|---|---|---|---|---|
+| R1 | CODE_BUG / P1 | `risk/engine.py` `_Assessment.run` | Quote 50 giờ sau nến 51 (17 nến H1 đã đóng, gồm nến 61 chuyển Dow sang TRANSITION) vẫn được đánh giá trên trạng thái nến 51 → **VALID** | Nến đã xử lý đóng trong (`state_as_of`, `window_start`] → `touch_state_stale` (ENTRY-007, RISK-008; D-017 (i) được chủ dự án chấp nhận) | `test_r1_*` (5) |
+| R2 | CONTRACT / P3 | `risk/models.py` `plan_id` | Cấu hình Dow khác (`prior_protection`) → cùng `plan_id`, nội dung plan khác | `plan_id` gồm hash cấu hình Dow + tham số Swing | `test_r2_another_dow_configuration_gives_another_plan_id` |
+| R3 | CONTRACT / P2 | `risk/engine.py` `_input_problems` | Entry run (Dow `updated_protection`) + Dow run `prior_protection` cùng nến → engine **không** bị chặn | So identity snapshot Entry (`dow_params_hash`, `swing_params_hash`) với Dow run → `entry_dow_params_mismatch` / `entry_swing_params_mismatch` | `test_r3_dow_run_with_other_parameters_than_the_entry_run_blocks` |
+| T1 | TEST_BUG | `test_risk_replay.py` (Prompt #13) | Test "chạm sau cuối tuần" khẳng định VALID; thực tế 50 giờ sau nến 51 không phải cuối tuần trong lịch fixture | Đổi thành `test_quote_long_after_the_state_close_never_uses_the_old_state` (kỳ vọng `touch_state_stale`); cuối tuần thật ở `test_r1_weekend_between_state_and_quote_is_not_stale` | – |
+
+**Ma trận kiểm thử biên bổ sung** (kỳ vọng tính tay, fixture viết tay + engine thật):
+
+| Nhóm | Bằng chứng |
+|---|---|
+| 5.1 SL / tick | BUY/SELL đối xứng (#13); HL chưa xác nhận, Protected bị phá, không có pivot (#13); buffer do ATR / spread / tick chi phối (#13); làm tròn sát biên + nhiễu float (#13); tick 0,1 (GEN-02: SL 96,5, TP_2R 102,8, TP 104,6); tick 0 / âm / NaN → `SymbolSpecification` từ chối; spec khác tick → engine BLOCKED |
+| 5.2 Vùng / khoảng rủi ro | Vùng đảo ngược → `TouchEvent` từ chối; vùng không khớp `executable_band` → `inputs_inconsistent` (#13); SL **đúng 4·ATR** (ATR 2,3075, khoảng 9,23) qua, **vượt 1 tick** (ATR 2,305, giới hạn 9,22) → `sl_exceeds_max_atr`; spread đúng 0,15·ATR qua; ba nguồn Entry (#13) |
+| 5.3 TP / R:R / chi phí | R:R đúng 2 với nhiễu float (#13); `TP_ext` đúng 2,5R (#13); `TP_ext = TP_4R` → TP_EXTENDED (không phải cap); bất biến: thêm phí/slippage không bao giờ tăng R:R net (lưới 4 × 4, BUY/SELL); TP xa hơn không giảm R:R gross; giá vào lệch lưới vẫn giữ `SL < E < TP_2R ≤ TP ≤ TP_4R` và ≥ 2R; phí thiếu → loại (#13) |
+| 5.4 Thị trường / dữ liệu | Dow TRANSITION (#13); H4 UNAVAILABLE tại nến trạng thái → `dow_not_aligned`; spread NaN / inf / âm → `spread_invalid`; ATR 0 / NaN / âm (#13); trạng thái cũ (R1): quote đúng lúc nến kế đóng → cũ, quote trong nến đang hình thành → hợp lệ, cuối tuần thật (nến thứ Sáu cuối → quote Chủ nhật 13:00) → VALID, quote thứ Hai sau nến đầu tuần → cũ; `confirmed_at` đúng bằng thời điểm đánh giá (L3 xác nhận ở nến 57 dùng được tại 57, không tại 56 – #13) |
+| 5.5 Replay / restart | Entry chạy từng nến (`EntryEngine.update` trên dữ liệu cắt dần 45 → 69 nến) = batch → cùng chạm, cùng plan; restart JSON, dữ liệu cắt = toàn lịch sử, deterministic (#13); RISK-018 với thành viên tạo ở nến 54 và 57 (ATR 4,1286 của nến 57, SL 96,46) |
+| Context 08 | Plan VALID BUY/SELL đưa thẳng vào `compute_futures_leverage(side, worst_entry, sl_price)` không cần tính lại (= entry / \|entry − SL\| với 5/5 USDT) |
+
+**E2E offline với engine thật** (bars viết tay → Swing → Dow → Trendline → Entry → Risk): BUY ACCEPTED và SELL ACCEPTED (kịch bản E và bản đối xứng, phí khai báo 0 trong test); REJECTED do cản trước 2R (5 chạm replay), cost model thiếu phí (config repo), Dow TRANSITION, trạng thái cũ, ATR/spread hỏng, ứng viên không còn hiệu lực, SL/TP chạm trước. Không có setup nào bị loại vì `net_rr_below_min`: theo RISK-005/006 TP không bao giờ dưới `TP_2R`, setup không đạt 2R là setup có cản trước 2R.
+
+**E2E dữ liệu thật `data/raw`** (script tạm ngoài repo, chỉ đọc), chạy lại sau sửa: kết quả **giống hệt** Prompt #13 – 40 486 nến H1, 602 ứng viên, 151 chạm; config repo 151 REJECTED (`cost_model_incomplete` 151, `obstacle_before_2r` 144, `sl_exceeds_max_atr` 74, `sl_tp_reached_before_entry` 11); phí 0 (chỉ kiểm thử) 3 VALID với cùng giá; không chạm nào `touch_state_stale` (mô hình nến luôn đọc nến ngay trước); chạy hai lần giống hệt; Risk 151 chạm ~5,4–6,0 s.
+
+**Chưa kiểm chứng / giới hạn:** MT5 LIVE, ATR parity SWING-017 (live alert tắt); độ tươi quote (Q-074); phí thật chưa nhập; trùng setup qua restart cần Signal Store (Q-004); mô phỏng khớp sau khi vào (Context 10); runtime phải cập nhật Entry/Dow tới nến đóng mới nhất trước khi đánh giá quote (R1 chỉ phát hiện trên các nến đã có trong run); Python 3.11 (Q-096).
+
+---
+
 ## 2026-11-19 – Context 07, Prompt #13 – SL / TP / Risk Engine V1.1 (triển khai)
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.

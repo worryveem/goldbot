@@ -225,6 +225,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 | 09 – Telegram | Q-072, Q-073, Q-077, Q-100 | |
 | 10 – Backtest | Q-080 | |
 | 11 – Paper run | Q-005, Q-081 | |
+| 23 – Chuyển nguồn Binance BTCUSDT (D-018) | Q-108 | Sau Prompt #22; không chặn 08…22 |
 
 ## K. Phân tích phương án
 
@@ -426,6 +427,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 | Q-102 | Chấp nhận mặc định D-015 (Trendline): bộ neo liên tiếp, cửa sổ Close phá tới nến xác nhận pivot kế tiếp, luôn thay đường, Close trước `available_at` không so, Close strict cho lọc/chạm, log sự kiện không TOUCH | 2026-11-17 | Chủ dự án (Prompt #10) | – |
 | (ROADMAP 05) | "L2 > L1" theo nhãn HL/LH; Dow gating lúc hình thành; phá strict theo tick; dải chạm = `h` ENTRY-003 | 2026-11-17 | Chủ dự án (DEC-TREND-001, TREND-008…011) | Q-102 |
 | Q-103 / Q-104 | Chấp nhận D-016 (a)–(g); khóa trendline/retest gồm leg (ENTRY-013 thay ENTRY-011) | 2026-11-19 | Chủ dự án (DEC-ENTRY-002) | – |
+| Q-106 / Q-107 | Chấp nhận D-017 (a)–(i) (gồm loại lần chạm đọc trên trạng thái cũ); giữ nguyên nhánh dự phòng Protected của RISK-001 | 2026-11-20 | Chủ dự án (Prompt #14; D-017 LOCKED) | – |
 | (Prompt #13, trước code) | Phí null → loại (phí = tỷ lệ của giá mỗi phía); pivot SL = HL/LH xác nhận muộn nhất ngoài vùng; làm tròn giữ ràng buộc; ENTRY-005 SL/TP chạm trước kiểm tra ở Risk; mốc hợp lưu = thành viên tạo muộn nhất; viết hàm leverage LEV-002 | 2026-11-19 | Chủ dự án (DEC-RISK-001, RISK-014…018) | Q-106, Q-107 |
 | (Prompt #11, trước code) | Spread của `h` = spread nến H1 đã đóng; chạm = quote nằm trong vùng, gồm biên, gap qua không tính; một ứng viên mỗi tham chiếu, không tạo lại; retest = HL/LH gần nhất, leg = `latest_impulse` | 2026-11-18 | Chủ dự án (DEC-ENTRY-001, ENTRY-009…012) | Q-103, Q-104 |
 

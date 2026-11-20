@@ -281,7 +281,7 @@ Mẫu một mục mới:
 - Ảnh hưởng: `strategy/risk/`, mục `risk` + `futures_leverage` của `configs/strategy.yaml`, test `tests/test_risk_*.py`; TECHNICAL_SPEC §9 (đề xuất làm tròn cũ bị thay).
 
 ## D-017 – Thiết kế kỹ thuật SL / TP / Risk Engine (Context 07, Prompt #13)
-- Ngày: 2026-11-19 · Loại: T · Trạng thái: **PROPOSED** – chờ chủ dự án xác nhận (Q-106)
+- Ngày: 2026-11-19 · Loại: T · Trạng thái: **LOCKED** – chủ dự án chấp nhận (a)–(i) (Q-106, Prompt #14, 2026-11-20)
 - Rule ID ảnh hưởng: SL-04, TP-01…04, TP-06, RISK-001…018, LEV-001…004, DOW-18, ENTRY-005, ENTRY-006, ENG-10…16, ENG-30…33. **Không** rule chiến lược nào bị sửa.
 - Nội dung (chi tiết: [risk_engine.md](risk_engine.md)):
   1. Package `src/gold_forecast/strategy/risk/` (ENG-10): `settings.py`, `models.py` (`RiskPlan`, mã lý do), `pricing.py` (buffer, làm tròn, mô hình chi phí), `levels.py` (pivot SL, mức đối diện, cản, TP), `pre_entry.py` (RISK-017), `engine.py` (`RiskEngine`, `assess_risk`), `leverage.py`. Đầu vào: `EntryRunResult` + `DowRunResult` H1 của **cùng** chuỗi H1 + `SymbolSpecification` + `TouchEvent`. Kiểm tra một lần khi dựng engine: symbol, khung H1, mốc phân tích, tick, cơ sở giá, số nến và **hash chain** nến H1 so với snapshot của Entry và Dow → sai thì mọi plan REJECTED `inputs_inconsistent` (không sửa).
@@ -294,5 +294,14 @@ Mẫu một mục mới:
   8. **Trùng setup** (RISK-008): người gọi truyền `alerted` (zone_id / touch_event_id / candidate id đã cảnh báo); lưu bền là việc của Signal Store (Context 08, Q-004).
   9. **RISK-017**: chỉ xét nến đã đóng `c+1 … state_bar`; nến đang hình thành và nến chạm của mô hình nến không xét (thứ tự trong nến không biết – ENTRY-007; mô phỏng khớp là Context 10). Nến chạm cả SL và TP → báo `SL`.
   10. Ứng viên bị hỏng (giá trị sai sau hợp đồng) → `inputs_inconsistent`, không crash. `RiskPlan.alerts_enabled` luôn False.
+  11. *Bổ sung Prompt #14 (review, 2026-11-20):* (a) R1 – lần chạm phải được đọc trên nến H1 đóng gần nhất **trước** khoảng giá của nó (ENTRY-007): có nến đã xử lý đóng trong (`state_as_of`, `window_start`] (gồm nến đóng đúng lúc quote) → loại `touch_state_stale` (RISK-008 "stale structural reference") – đây là điểm (i) chủ dự án chấp nhận; chạm theo mô hình nến không bị ảnh hưởng (nến chạm đóng ở `observed_at`); (b) R2 – `plan_id` gồm cả hash cấu hình Dow và tham số Swing; (c) R3 – `RiskEngine` kiểm tra identity snapshot của Entry (`dow_params_hash`, `swing_params_hash`) khớp Dow run truyền vào → `entry_dow_params_mismatch` / `entry_swing_params_mismatch`. Sửa lỗi kỹ thuật fail closed, không đổi kết quả trên đầu vào hợp lệ.
 - Lý do: hiện thực đúng văn bản LOCKED và DEC-RISK-001; điểm văn bản không quyết định → cách thận trọng/fail closed, mỗi điểm có test.
 - Ảnh hưởng: code `strategy/risk/`, `configs/strategy.yaml`, test `tests/test_risk_*.py`, `tests/risk_fixtures.py`, `test_project_structure.py`, tài liệu. Market Data/Swing/Dow/Trendline/Entry không đổi.
+- Phê duyệt: chủ dự án, 2026-11-20 (Q-106 chấp nhận (a)–(i); Q-107 giữ nguyên RISK-001/RISK-015).
+
+## D-018 – Ghi nhận lộ trình sau Prompt #22: chuyển nguồn dữ liệu sang Binance USDⓈ-M Futures BTCUSDT (Prompt #23, #24)
+- Ngày: 2026-11-20 · Loại: G (lộ trình) · Trạng thái: **GHI NHẬN** – chủ dự án nêu trong yêu cầu Prompt #14 ("Quyết định roadmap đã thống nhất")
+- Nội dung: sau Prompt #22, Prompt #23 chuyển nguồn dữ liệu từ MT5 sang **Binance USDⓈ-M Futures BTCUSDT**; Prompt #24 kiểm thử / backtest lại. Prompt #14…#22 **không** làm migration, nhưng tránh tạo phụ thuộc MT5 mới không cần thiết (dùng data contract / adapter có sẵn).
+- Chưa phải thay đổi rule: nhiều rule LOCKED đang gắn với MT5 XAUUSD (GEN-02 phạm vi XAUUSD, DOW-18 / ENTRY-003 / RISK-010 cơ sở giá Bid và quy đổi Ask/Bid, LEV-001/002 hợp đồng XAUUSDT, lịch phiên broker, SWING-017 parity `iATR`). Việc sửa các rule này phải đi qua STRATEGY_RULES §9 trước Prompt #23 → Q-108.
+- Ảnh hưởng hiện tại: ROADMAP (thêm #23, #24); Risk Engine không có phụ thuộc MT5 trực tiếp (chỉ nhận `CandleSeries`, `SymbolSpecification`, kết quả Entry/Dow).
+

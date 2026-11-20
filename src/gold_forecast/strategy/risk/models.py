@@ -53,6 +53,7 @@ class RejectReason(StrEnum):
     SPREAD_INVALID = "spread_invalid"  # RISK-008
     PRECISION_INVALID = "precision_invalid"  # RISK-008, RISK-010: tick size disagrees
     DUPLICATE_SETUP = "duplicate_setup"  # RISK-008: setup already alerted
+    STALE_TOUCH_STATE = "touch_state_stale"  # RISK-008, ENTRY-007: a newer H1 bar had closed
     SPREAD_TOO_WIDE = "spread_exceeds_max_atr"  # RISK-008: spread > 0.15 ATR
     NO_STOP_REFERENCE = "no_stop_reference"  # RISK-001: no HL / LH nor protected beyond zone
     SL_WRONG_SIDE = "sl_inside_or_wrong_side"  # RISK-008
@@ -91,9 +92,26 @@ def _digest(prefix: str, *parts: str) -> str:
     return prefix + hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:24]
 
 
-def plan_id(touch_event_id: str, risk_params_hash: str, entry_config_hash: str) -> str:
-    """Deterministic plan id: same touch + same parameters -> same id (ENG-31)."""
-    return _digest("risk_", touch_event_id, risk_params_hash, entry_config_hash)
+def plan_id(
+    touch_event_id: str,
+    risk_params_hash: str,
+    entry_config_hash: str,
+    dow_config_hash: str = "",
+    swing_params_hash: str = "",
+) -> str:
+    """Deterministic plan id: same touch + same parameters of every layer -> same id (ENG-31).
+
+    The Dow and Swing parameter hashes are part of the id (review R2, Prompt #14): another
+    Dow configuration can change the structure and the stop for the same touch id.
+    """
+    return _digest(
+        "risk_",
+        touch_event_id,
+        risk_params_hash,
+        entry_config_hash,
+        dow_config_hash,
+        swing_params_hash,
+    )
 
 
 def _iso(t: pd.Timestamp | None) -> str | None:

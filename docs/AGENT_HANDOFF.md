@@ -107,6 +107,34 @@ ruff format --check .
 
 ## Nhật ký
 
+### 2026-11-20 – Context 07, Prompt #14 – Review, kiểm thử sâu & nghiệm thu Risk Engine
+
+**Đã làm**
+- Khôi phục trạng thái: working tree sạch, Prompt #13 đã commit + push (`75fe096`).
+- Review sâu `strategy/risk/` theo SL-04, TP-01…04, TP-06, RISK-001…018, LEV-001…004 (10 hạng mục của prompt). **Không** sai công thức chiến lược. Tìm và sửa 3 lỗi (tái hiện trước khi sửa, test hồi quy `tests/test_risk_review.py`):
+  - R1 (P1): quote đọc trên trạng thái cũ hơn nến H1 đóng gần nhất → `touch_state_stale`.
+  - R2 (P3): `plan_id` thêm hash cấu hình Dow/Swing.
+  - R3 (P2): Entry run phải tính từ đúng Dow run (identity snapshot) → nếu không, BLOCKED.
+- T1: test cuối tuần của #13 khẳng định hành vi sai (VALID) → sửa kỳ vọng; thêm kịch bản cuối tuần thật (đệm 98 nến, nến 109 = nến thứ Sáu cuối).
+- Trình chủ dự án Q-106, Q-107: chấp nhận D-017 (a)–(i) → LOCKED; giữ nguyên RISK-001/RISK-015 → Q-107 đóng.
+- Ghi nhận lộ trình #23/#24 (Binance BTCUSDT) của chủ dự án → D-018, Q-108.
+- Test mới: 28 (`tests/test_risk_review.py`): R1–R3, 4·ATR ± 1 tick, RISK-018 thành viên tạo khác nến, tick 0,1, spread hỏng, H4 UNAVAILABLE, metadata tick lỗi, vùng đảo ngược, bất biến chi phí/TP/làm tròn, `TP_ext = TP_4R`, Entry từng nến = batch, plan → leverage.
+- E2E dữ liệu thật chạy lại: kết quả giống hệt #13.
+- Tài liệu: DECISIONS (D-017 LOCKED + bổ sung 11, D-018), OPEN_QUESTIONS (Q-106/107 đóng, G.3 Q-108), RULE_TRACEABILITY (RISK-008, RISK-018, 4.13), DATA_CONTRACTS (§8: `touch_state_stale`, `plan_id`), TECHNICAL_SPEC (§9, §15), risk_engine.md (§1, §3, §8), TEST_REPORT, ROADMAP (07 COMPLETED offline, 08 NEXT – BLOCKED, #23/#24), CLAUDE.md, file này.
+
+**Quyết định áp dụng**: D-017 LOCKED (chủ dự án, Q-106); Q-107 giữ nguyên. Không sửa rule LOCKED nào; không sửa Market Data/Swing/Dow/Trendline/Entry.
+
+**Khác biệt so với mô tả prompt** (repository thắng):
+- Prompt nói "không thay đổi Futures Leverage Calculator đã có": hàm được viết ở #13 theo DEC-RISK-001 §6; #14 không đổi, chỉ kiểm tra tương thích với `RiskPlan`.
+- Prompt dùng trạng thái `ACCEPTED`; hợp đồng là `RiskStatus.VALID` / `REJECTED` – giữ nguyên.
+- Case "REJECTED do Net R:R": theo RISK-005/006 TP luôn ≥ `TP_2R`; setup < 2R bị loại `obstacle_before_2r`, còn net R:R không xác minh được bị loại `cost_model_incomplete` (đều có test).
+- Prompt yêu cầu "BUY/SELL accepted": có trên fixture với phí **khai báo trong test**; với config repo (`fees: null`) không plan nào VALID – đúng RISK-014, không nới rule.
+
+**Test**: `pytest` 1921 passed / 6 skipped; Risk `-W error` 179 passed; Entry `-W error` 188 passed; ruff PASS; `git diff --check` PASS. MT5 LIVE UNVERIFIED.
+
+**Vấn đề tồn tại**: phí chưa nhập, Q-074, SWING-017 (live tắt), Q-097, Q-096, Q-098, Q-105, Q-108. Chưa commit.
+
+
 ### 2026-11-19 – Context 07, Prompt #13 – SL / TP / Risk Engine V1.1 (triển khai)
 
 **Đã làm**

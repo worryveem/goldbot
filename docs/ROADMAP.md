@@ -22,6 +22,7 @@ Trạng thái: `TODO` · `IN PROGRESS` · `BLOCKED` (chờ câu hỏi mở) · `
 | 09 | Telegram Notification | #17, #18 | BLOCKED | Q-072, Q-073, Q-077; Q-100 (hiển thị leverage, R:R) |
 | 10 | Backtest & Validation | #19, #20 | TODO | Q-080 |
 | 11 | Paper Run & Deployment | #21, #22 | TODO | Q-005, Q-081 |
+| 12* | Chuyển nguồn dữ liệu Binance USDⓈ-M Futures BTCUSDT (ngoài kế hoạch gốc, D-018) | #23, #24 | TODO – sau #22: #23 migration, #24 kiểm thử / backtest lại | Q-108 (sửa các rule LOCKED gắn MT5 XAUUSD) |
 
 ## Mô tả từng context
 
@@ -53,7 +54,7 @@ Vùng Entry từ các nguồn ENT-04, kiểm tra nhất quán với Dow (ENT-06,
 ### 07 – SL / TP / Risk Engine (#13, #14)
 SL, TP, R:R theo SL-xx / TP-xx; đánh giá theo giá bất lợi nhất trong vùng (TP-04).
 *(DEC-LEV-001)* Thêm hàm thuần tính **đòn bẩy lý thuyết Binance Futures XAUUSDT** (LEV-002: `target_loss / (margin × |entry − SL| / entry)`, mặc định 5/5 USDT, LONG/SHORT) + test tính tay. Không phí/funding/trượt giá, không liquidation, không kết nối Binance.
-*Prompt #13:* hiện thực – [risk_engine.md](risk_engine.md). Prompt #14: review, kiểm thử sâu, bàn giao Context 08.
+*Prompt #13:* hiện thực – [risk_engine.md](risk_engine.md). *Prompt #14:* review sâu, sửa R1–R3, nghiệm thu (D-017 LOCKED), bàn giao Context 08.
 
 ### 08 – Signal Engine (#15, #16)
 Ghép các tầng thành tín hiệu; vòng đời và chống trùng (TG-05); lưu trữ (Q-004).
@@ -66,6 +67,9 @@ Ghép các tầng thành tín hiệu; vòng đời và chống trùng (TG-05); l
 ### 10 – Backtest & Validation (#19, #20)
 Backtest tuần tự bằng chính engine live (ENG-33), **chỉ mô phỏng**, không lệnh thật (ARCH-007, ENG-57), đánh giá ngoài mẫu (GEN-05); có thể tái sử dụng ý tưởng fold/kiểm định từ `walk_forward/`.
 
+### 12* – Chuyển nguồn dữ liệu sang Binance BTCUSDT (#23, #24 – D-018)
+Ghi nhận từ yêu cầu Prompt #14 của chủ dự án: sau #22, #23 thay nguồn MT5 XAUUSD bằng Binance USDⓈ-M Futures BTCUSDT, #24 kiểm thử/backtest lại. Phải chốt Q-108 (các rule LOCKED gắn MT5/XAUUSD) trước khi làm. Các prompt #14…#22 không làm migration và tránh thêm phụ thuộc MT5 mới.
+
 ### 11 – Paper Run & Deployment (#21, #22)
 Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu vận hành. "Deployment" = triển khai **bot thông báo** trên máy có MT5 (đọc dữ liệu); không bao gồm bất kỳ chức năng giao dịch nào (DEC-ARCH-002, ARCH-005, ARCH-008).
 
@@ -73,6 +77,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-11-20 | #14 | Context 07 → COMPLETED (offline): review sâu, sửa R1 (trạng thái chạm cũ), R2 (`plan_id`), R3 (Entry/Dow run lệch cấu hình); +28 test; Q-106 (D-017 LOCKED), Q-107 đóng; D-018 + Q-108 (lộ trình #23/#24 Binance BTCUSDT); Context 08 → NEXT (chặn bởi câu hỏi Signal). Live vẫn tắt. |
 | 2026-11-19 | #13 | Context 07 → IMPLEMENTED – READY FOR REVIEW: Risk Engine `strategy/risk/` (SL/TP/R:R, cản, mở rộng TP, chi phí, RISK-017), hàm leverage LEV-002, mục `risk` + `futures_leverage` trong `configs/strategy.yaml`, DEC-RISK-001 (RISK-014…018 LOCKED), D-017 (PROPOSED), Q-106, Q-107; test mới `tests/test_risk_*.py`. Market Data/Swing/Dow/Trendline/Entry không đổi. Live vẫn tắt. |
 | 2026-11-19 | #12 | Context 06 → COMPLETED (offline): review, sửa R1 (hash chain đầu vào), R2 (thời điểm chạm theo nến), R3 (quan sát không hợp lệ), R4 (leg sai chiều); `EntryEngine` + `EntrySnapshot` (G1); DEC-ENTRY-002 (D-016 LOCKED, ENTRY-013 thay ENTRY-011); Q-103/Q-104 đóng, Q-105 mới; Context 07 → NEXT. Live vẫn tắt. |
 | 2026-11-18 | #11 | Context 06 → IMPLEMENTED – READY FOR REVIEW: Entry Zone Engine `strategy/entry/`, mục `entry` trong `configs/strategy.yaml`, DEC-ENTRY-001 (ENTRY-009…012 LOCKED), D-016 (PROPOSED), Q-103, Q-104; test mới `tests/test_entry_*.py`. Market Data/Swing/Dow/Trendline không đổi. Live vẫn tắt. |

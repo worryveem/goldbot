@@ -3,8 +3,8 @@
 Hướng dẫn kỹ thuật cho `src/gold_forecast/strategy/risk/`. Luật nằm ở [STRATEGY_RULES.md](STRATEGY_RULES.md) §6, §7, §7.1, §7.2 (SL-04, TP-01…04, TP-06, RISK-001…018, LEV-001…004). File này chỉ mô tả cách hiện thực.
 
 - Quyết định của chủ dự án trước khi code: [DEC-RISK-001](decisions/DEC-RISK-001.md) (RISK-014…018, hàm leverage).
-- Thiết kế kỹ thuật: [D-017](DECISIONS.md) – **PROPOSED**, chờ xác nhận (Q-106).
-- Trạng thái: Prompt #13 triển khai. Prompt #14 = review + kiểm thử sâu + bàn giao. **Không** cảnh báo/Telegram: Signal Engine (Context 08) chưa có, ATR parity UNVERIFIED (SWING-017).
+- Thiết kế kỹ thuật: [D-017](DECISIONS.md) – **LOCKED** (chủ dự án chấp nhận Q-106, Prompt #14).
+- Trạng thái: Prompt #13 triển khai, Prompt #14 review + sửa R1–R3 → **COMPLETED (offline)**. **Không** cảnh báo/Telegram: Signal Engine (Context 08) chưa có, ATR parity UNVERIFIED (SWING-017).
 
 ## 1. Vị trí trong pipeline
 
@@ -20,7 +20,7 @@ quote / nến đã đóng ─► TouchObservation ─► detect_touches ─► T
 
 - Engine chỉ **đọc**: `EntryRunResult.candidate/state_at`, `DowRunResult.structure_at`, nến H1 (high/low/spread cho RISK-017). Không tính lại swing, Dow, trendline hay vùng Entry; không sửa kết quả của chúng (ENG-13; có test so trước/sau).
 - Không gọi MT5, không Telegram, không sàn giao dịch, không ghi file, không lệnh (ARCH-001…008). Test quét tĩnh: `tests/test_risk_safety.py`.
-- `RiskEngine` kiểm tra **một lần** khi dựng: symbol, khung H1, mốc phân tích, tick, cơ sở giá, số nến và **hash chain** nến H1 so với snapshot của Entry và Dow. Sai → `is_blocked`, mọi plan `REJECTED inputs_inconsistent` (không sửa dữ liệu).
+- `RiskEngine` kiểm tra **một lần** khi dựng: symbol, khung H1, mốc phân tích, tick, cơ sở giá, số nến, **hash chain** nến H1 so với snapshot của Entry và Dow, và identity snapshot Entry (hash tham số Dow/Swing) khớp Dow run truyền vào (Prompt #14 R3). Sai → `is_blocked`, mọi plan `REJECTED inputs_inconsistent` (không sửa dữ liệu).
 
 ## 2. API
 
@@ -54,7 +54,7 @@ Hàm thuần dùng lại được (unit test, backtest): `sl_buffer`, `round_to_
 
 | # | Bước | Chi tiết | Rule |
 |---|---|---|---|
-| 1 | Nhất quán đầu vào | Lần chạm cùng symbol/H1/cơ sở giá; `state_as_of` là close của một nến đã xử lý; mỗi thành viên tồn tại, **ACTIVE** tại `state_as_of`, cùng chiều và leg; vùng thực thi khớp `executable_band(analysis, spread)` | RISK-008 |
+| 1 | Nhất quán đầu vào | Lần chạm cùng symbol/H1/cơ sở giá; `state_as_of` là close của một nến đã xử lý **và** là nến đóng gần nhất trước `window_start` (có nến mới hơn đã đóng → `touch_state_stale`, Prompt #14 R1); mỗi thành viên tồn tại, **ACTIVE** tại `state_as_of`, cùng chiều và leg; vùng thực thi khớp `executable_band(analysis, spread)` | RISK-008 |
 | 2 | Mốc tham chiếu | Thành viên tạo muộn nhất (hòa → thứ tự nguồn ENTRY-004, rồi id). ATR14 = `atr14` đóng băng của thành viên đó; spread = spread live của lần chạm | RISK-018, RISK-013 |
 | 3 | Dow | H1 và H4 (bản ghi Entry tại `state_as_of`) cùng chiều lệnh; Dow H1 READY và cùng chiều; TRANSITION/UNDETERMINED → loại | ENTRY-006, DOW-21 |
 | 4 | Hợp lệ | ATR > 0 hữu hạn, spread ≥ 0, tick khớp; trùng setup; spread > 0,15·ATR (strict) → loại | RISK-008 |
@@ -118,3 +118,10 @@ Với config của repository (`fees: null`) cả hai bị **REJECTED** chỉ v�
 - RISK-017 không xét nến chạm của mô hình nến (thứ tự trong nến không biết); mô phỏng khớp/SL/TP sau khi vào là Context 10.
 - Nhánh dự phòng Protected của RISK-001 không bao giờ chạy trên dữ liệu Dow nhất quán (Q-107).
 - Giá MT5 XAUUSD ≠ Binance XAUUSDT: không quy đổi (Q-105).
+
+## 8. Review Prompt #14
+
+- R1 (P1): quote quan sát sau khi đã có nến H1 mới đóng vẫn được đánh giá trên trạng thái cũ (ví dụ quote 50 giờ sau nến 51, 17 nến đã đóng gồm nến 61 chuyển Dow sang TRANSITION → VALID). Nay `touch_state_stale`. Cuối tuần thật (nến thứ Sáu cuối → quote Chủ nhật) vẫn hợp lệ.
+- R2 (P3): `plan_id` gồm hash cấu hình Dow/Swing (cấu hình Dow khác → id khác).
+- R3 (P2): Entry run tính từ Dow run khác cấu hình (cùng nến) → engine BLOCKED (`entry_dow_params_mismatch`).
+- Runtime (Context 08) phải luôn cập nhật Entry/Dow tới nến đóng mới nhất trước khi đánh giá quote; Risk chỉ phát hiện được trạng thái cũ so với các nến đã có trong run.

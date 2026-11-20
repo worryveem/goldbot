@@ -8,7 +8,8 @@ repaired) and then assesses touches with ``assess``; ``assess_risk`` is the one-
 
 Order of one assessment (every applicable reason is collected; ``VALID`` = no reason):
 
-1. touch / candidate consistency, candidate still ACTIVE at the touch state (RISK-008);
+1. touch / candidate consistency, touch read on the latest H1 bar closed before its price
+   window (ENTRY-007), candidate still ACTIVE at the touch state (RISK-008);
 2. reference member of a confluence = latest created (RISK-018); ATR14 frozen at its
    creation (RISK-013), live spread of the touch (RISK-007, RISK-013);
 3. H1 and H4 Dow in the trade direction, Dow data READY (ENTRY-006, DOW-21, RISK-008);
@@ -107,6 +108,14 @@ def _input_problems(
     for name, snap in (("entry", entry.snapshot), ("dow", dow.snapshot)):
         if snap is None or snap.chain != chain:
             problems.append(f"{name}_series_mismatch")
+    # review R3 (Prompt #14): the Entry run must have been built from THIS Dow run (same Dow
+    # and Swing parameters), not only from the same bars
+    if entry.snapshot is not None:
+        identity = entry.snapshot.identity()
+        if identity.get("dow_params_hash") != dow.structure.config_hash:
+            problems.append("entry_dow_params_mismatch")
+        if identity.get("swing_params_hash") != dow.structure.swing_params_hash:
+            problems.append("entry_swing_params_mismatch")
     return problems
 
 
@@ -241,6 +250,14 @@ class _Assessment:
         if idx < 0 or entry.close_time(idx) != t.state_as_of:
             self.reject(RejectReason.INPUTS_INCONSISTENT, "touch_state_not_a_processed_bar")
             return
+        # review R1 (Prompt #14, D-017 (i)): the touch must be read on the latest H1 bar closed
+        # before its price window (ENTRY-007); a newer closed bar makes the state stale (RISK-008)
+        latest = entry.last_index_at(t.window_start)
+        if latest > idx:
+            self.reject(
+                RejectReason.STALE_TOUCH_STATE,
+                f"state_bar={idx},latest_closed_bar_before_window={latest}",
+            )
         members = self._members(idx)
         if members is None:
             return
@@ -468,8 +485,11 @@ class _Assessment:
         e, t, s = self.e, self.t, self.s
         fees = s.fees
         dow_hash = "" if e._dow.is_blocked else e._dow.structure.config_hash
+        swing_hash = "" if e._dow.is_blocked else e._dow.structure.swing_params_hash
         return RiskPlan(
-            plan_id=plan_id(t.touch_event_id, s.params_hash, e._entry.config_hash),
+            plan_id=plan_id(
+                t.touch_event_id, s.params_hash, e._entry.config_hash, dow_hash, swing_hash
+            ),
             touch_event_id=t.touch_event_id,
             zone_id=t.zone_id,
             candidate_ids=t.candidate_ids,

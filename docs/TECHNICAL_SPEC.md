@@ -254,7 +254,7 @@ Validation hình học (PROPOSED): BUY `sl < entry_low <= entry_high < tp`; SELL
 
 *Bổ sung (DEC-RISK-001, 2026-11-19):* phí null → loại (RISK-014); pivot SL = HL/LH xác nhận muộn nhất ngoài vùng (RISK-015); làm tròn giữ ràng buộc (RISK-016); SL/TP chạm trước khi vào kiểm tra ở Risk (RISK-017); mốc hợp lưu = thành viên tạo muộn nhất (RISK-018).
 
-*Hiện thực (Prompt #13):* `src/gold_forecast/strategy/risk/` – `RiskEngine(entry_run, dow_run, h1_series, spec, settings).assess(touch, alerted=)` → `RiskPlan`; `assess_risk` (một lần). Phía giá: BUY SL/TP theo Bid, SELL SL/TP theo Ask; spread chỉ tính một lần. Công thức chi phí và các bước: [risk_engine.md](risk_engine.md) §3. Diễn giải kỹ thuật: [D-017](DECISIONS.md) (PROPOSED, Q-106).
+*Hiện thực (Prompt #13):* `src/gold_forecast/strategy/risk/` – `RiskEngine(entry_run, dow_run, h1_series, spec, settings).assess(touch, alerted=)` → `RiskPlan`; `assess_risk` (một lần). Phía giá: BUY SL/TP theo Bid, SELL SL/TP theo Ask; spread chỉ tính một lần. Công thức chi phí và các bước: [risk_engine.md](risk_engine.md) §3. Diễn giải kỹ thuật: [D-017](DECISIONS.md) (LOCKED, Prompt #14 – gồm (i): lần chạm đọc trên trạng thái cũ hơn nến đóng gần nhất → loại).
 
 ### 9.1. Đòn bẩy Binance Futures (Context 07 – LEV-001…004, DEC-LEV-001)
 
