@@ -5,6 +5,52 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-21 – Context 09, Prompt #17 – Telegram Notification Engine V1.1 (triển khai)
+
+Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5, **không gửi Telegram thật, không request mạng nào** (fixture `no_network` chặn socket / `urlopen` trong mọi test Telegram; transport là `FakeTelegramTransport` hoặc opener giả). Coverage, mypy/pyright: repository không cấu hình – không chạy.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS – 2311 passed, 0 failed, 0 error, 6 skipped** (`mt5_live`, cần `--run-mt5`), 118 warnings (test cũ, không thuộc Telegram), 514 s |
+| Telegram (mới) | `pytest tests/test_notify_*.py` | 0 | **PASS – 242 passed** |
+| Notify + Signal + cấu trúc + an toàn toàn repo, warning = lỗi | `pytest tests/test_notify_*.py tests/test_signal_*.py tests/test_project_structure.py tests/test_trading_safety.py -W error` | 0 | **PASS – 545 passed** |
+| Lint / format | `ruff check .` / `ruff format --check .` | 0 / 0 | **PASS** / **PASS** (308 file, gồm khối code Python trong Markdown) |
+| Khoảng trắng | `git diff --check` | 0 | **PASS** (chỉ cảnh báo LF→CRLF của Git, không phải lỗi) |
+| Script offline | `python scripts/11_telegram.py --preview` | 0 | Cấu hình hợp lệ; `TELEGRAM_BOT_TOKEN is not set`; `LIVE BLOCKED`; sổ Signal của repo: 0 quyết định, 0 READY |
+| **Telegram API live smoke test** | – | – | **NOT RUN – UNVERIFIED** (không có token/chat thật, chưa được chủ dự án cho phép) |
+| MT5 integration | `pytest --run-mt5 tests/integration` | – | **NOT_RUN – MT5 LIVE: UNVERIFIED** (Telegram không gọi MT5) |
+
+So với Prompt #16 (2060/6): +242 test Telegram, +9 test cấu trúc (8 module `notify` trong `CORE_MODULES`, `configs/notify.yaml` trong `REQUIRED_FILES`). Không test cũ nào bị xóa, skip, xfail hay đổi kỳ vọng. Code chiến lược (Market Data … Signal) **không** đổi; thay đổi ngoài `notify/`: `config.py` (`load_notify_config`), `tests/conftest.py` (fixture `no_network`), `tests/test_project_structure.py`.
+
+**Lỗi phát hiện khi kiểm thử và đã sửa:** regex token / chat id / nhãn dùng `re.match` với `$` → chấp nhận chuỗi có ký tự xuống dòng ở cuối (`test_eng_41_credentials_are_validated_and_hidden` thất bại) → đổi sang `fullmatch`. Ngoài ra hai lỗi của chính test (reload module làm định nghĩa lại enum; kiểm tra "ghi file" bắt nhầm `opener.open`) đã sửa ở test.
+
+**Ma trận kiểm thử** (fixture viết tay + Signal Engine thật; READY chỉ với công tắc mô phỏng phí 0 / tuổi 30 s / parity PASSED; gửi chỉ với `LIVE_SIM` = `enabled` + hạn 60 s):
+
+| Nhóm (prompt §12) | Bằng chứng (test) |
+|---|---|
+| A. Eligibility | BUY/SELL READY đủ điều kiện, hạn = `processed_at` + 60 s (`test_tg_11_ready_decision_is_eligible_within_the_deadline`); BLOCKED (kể cả có `TradeSignal`, cổng `quote_freshness_unresolved` + `atr_parity_unverified`) / REJECTED / SUPPRESSED_DUPLICATE → `not_ready`; object lạ / `TradeSignal` đơn lẻ → `invalid_event`; định danh bị sửa, `CLOSED_BAR`, thiếu signal, symbol khác; cấu hình repo → `notifications_disabled` + `delivery_deadline_unresolved`; hạn gồm bằng, +1 µs → `delivery_deadline_passed`; đồng hồ trước `processed_at`; đồng hồ naive → lỗi; không sửa quyết định. PENDING/EXPIRED/INVALIDATED không tồn tại trong contract Signal (vòng đời ứng viên ở Entry) |
+| B. Formatter | Văn bản BUY và SELL **chính xác từng ký tự** (tính tay từ fixture); TG-03: không H1/H4, phương pháp, nguồn, trạng thái, id nội bộ, đúng 10 dòng; số chữ số theo tick (0.01, 0.05, 0.1, 0.25, 0.5, 1, 5, 1e-5); dải Entry mở rộng (97.575→97.57, 98.39999999999999→98.40, 102.725→102.73; không bao giờ thu hẹp); SL/TP lệch lưới tick → lỗi; dải chạm SL sau làm tròn → lỗi; R:R làm tròn xuống (3.2526→3.25, nhiễu 2.9999999999996→3.00); leverage ⌊x⌋, < 1 / NaN / Inf / None → `N/A` mà vẫn giữ SL/TP/R:R; nhãn từ config (BTCUSDT + "Binance Futures": không còn XAUUSD/MT5 trong tin); ký tự đặc biệt HTML/Markdown, emoji, tiếng Việt giữ nguyên (văn bản thuần); symbol quá dài / xuống dòng / ký tự định hướng U+202E / rỗng → lỗi; giới hạn 4096; thuần + không sửa tín hiệu |
+| C. Transport | 23 phản hồi Bot API viết tay (`ok` + `message_id`, `ok` không/sai `message_id`, HTML, rỗng, byte hỏng, 400 chat not found / message too long / `migrate_to_chat_id`, 401, 403, 404, 429 có/không `retry_after`, 500, 502 HTML, 302); HTTP 200 một mình không phải thành công; request POST JSON đúng URL, header, timeout, không `parse_mode`, nội dung UTF-8 nguyên văn; `HTTPError` 429/403/401/502/301, `URLError` (từ chối, DNS, timeout, SSL), `TimeoutError`, reset, `RemoteDisconnected`, `IncompleteRead`, ngoại lệ chứa URL – **không lỗi nào chứa token, host hay chat id**; độ dài sai → không request; `repr` che token; chỉ https; khởi tạo không gửi; redirect bị từ chối; opener mặc định bị chặn trong test |
+| D. Delivery / dedup | Gửi một lần, bằng chứng `message_id`, `delivered_at` = đồng hồ sau gửi, log `SENDING` → `DELIVERED`; poll 5 lần không gửi lại; 2 đích độc lập (403 + thành công); 2 sự kiện cùng giá khác ID đều gửi; retry 500 sau 5 s, `WAITING` khi chưa tới hạn; 429 chờ `max(backoff, retry_after)` (30→30, 1→5, None→5); 3 lần thất bại → FAILED, 10 lần poll sau không gọi thêm; 400/401/403/404 không retry; retry sau hạn → EXPIRED; quá hạn trước lần đầu → EXPIRED không gửi; UNKNOWN đếm + retry; ngoại lệ / giá trị trả về sai của transport → UNKNOWN; restart không gửi lại; restart tiếp tục retry; **crash trước gửi** (ghi claim lỗi) → không gửi; **crash sau gửi trước ghi** → trong tiến trình không gửi lại, sau restart **gửi lại một lần** (cửa sổ trùng at-least-once, `unknown_outcomes = 1`); **crash sau ghi** → không gửi lại; claim treo + hết lượt → FAILED không gửi; quá hạn sau crash → EXPIRED; 8 luồng đồng thời → 1 lần gửi; store hỏng / schema lạ / NaN / DELIVERED không `message_id` / id giả / chat id thô → `DeliveryStoreError`; không ghi đè bản ghi cuối |
+| E. Integration (E1…E8) | `test_notify_pipeline.py`: E1/E2 BUY/SELL READY → tin chính xác → fake → DELIVERED; E3 BLOCKED (cổng repo) và REJECTED (phí null) → 0 lần gọi; E4 thiếu token/đích → `TelegramConfigError` không lộ giá trị; E5 429 → 3 lần gọi trong 40 lần poll, không spin; E6 poll + restart cả `SignalStore` lẫn `DeliveryStore` → không gửi lại, `signal_ledger.json` không đổi byte; E7 leverage `worst_entry` → `52x`; E8 replay nến đã đóng → không READY, 0 lần gọi, 0 bản ghi; READY đã lưu xử lý sau 1 giờ → EXPIRED không gửi |
+| F. Regression / safety | Toàn repo `pytest`; `notify` không import MT5, client sàn, thư viện Telegram/HTTP bên thứ ba, engine chiến lược, hàm leverage, Signal engine/store; chỉ `transport.py` dùng mạng, chỉ `store.py` ghi file; không tên lệnh / `getUpdates` / `setWebhook`; chỉ endpoint `sendMessage`; `signals/` và `strategy/` không import `notify`; cấu hình repo không gửi; 15 giá trị LOCKED khác bị từ chối; thiếu khóa → ENG-15; giá trị kỹ thuật sai bị từ chối; `.env.example` chỉ placeholder rỗng, không chuỗi giống token trong config; docstring mang rule ID; import không có lời gọi cấp module; quét lệnh MT5 toàn repo (`test_trading_safety.py`) vẫn PASS |
+
+**Ví dụ tin (fixture, không phải giá live):** xem [telegram_engine.md](telegram_engine.md) §3 và STRATEGY_RULES §8.2 (BUY `sig_964577aec85f070fb3187b64`: Entry 97.57 - 98.40, SL 96.52, TP 104.60, R:R 3.25, 52x; SELL `sig_d43773f7b2a9a4c5b0711524`: Entry 101.90 - 102.73, SL 103.98, TP 95.40, R:R 3.08, 48x).
+
+**Kết luận tách riêng:**
+- **OFFLINE FUNCTIONAL / VERIFIED:** eligibility, formatter, phân loại phản hồi, transport với opener giả, trạng thái giao nhận, retry/429/hạn gửi, restart, cửa sổ crash, đồng thời trong một tiến trình, bí mật.
+- **TELEGRAM API LIVE SMOKE TEST:** NOT RUN – UNVERIFIED.
+- **END-TO-END LIVE READY:** KHÔNG.
+- **LIVE BLOCKED:** `telegram.enabled: false`; `delivery.max_delay_seconds: null` (TG-11); phía trên không có READY: `fees: null` (RISK-014), `quote.max_age_seconds: null` (Q-074), ATR parity UNVERIFIED (SWING-017); runtime chưa có (Q-074, Q-097).
+
+**Chưa kiểm chứng / giới hạn:**
+- Hành vi thật của Bot API (định dạng lỗi, giới hạn tốc độ thực tế, độ trễ) chỉ được mô phỏng theo tài liệu công khai.
+- Nhiều tiến trình cùng một thư mục store: không hỗ trợ (không khóa file) – có thể gửi trùng.
+- Cửa sổ trùng at-least-once là có chủ đích (TG-11); không tuyên bố exactly-once.
+- Store tăng tuyến tính, không TTL (chưa có rule).
+
+---
+
 ## 2026-11-20 – Context 08, Prompt #16 – Review, kiểm thử sâu & bàn giao Signal Engine
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5, không gửi Telegram, không gọi mạng. Coverage, mypy/pyright: repository không cấu hình – **NOT_RUN**.

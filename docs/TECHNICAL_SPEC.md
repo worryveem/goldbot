@@ -288,6 +288,8 @@ compute_futures_leverage(side, entry_price, sl_price, *, margin_usdt, target_los
 
 *Hiện thực (Prompt #15, [DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md), SIGNAL-001…006):* `src/gold_forecast/signals/` – `SignalEngine(risk_engine=, entry_run=, settings=, leverage_settings=, ledger=).process(touch, processed_at=)` → `SignalProcessing(decision, is_new, ledger)`; `decide(...)` thuần; `live_gate_reasons(...)`; `SignalStore` (JSON + JSONL). Khóa = `zone_id` (Q-071 đóng); lần chạm đầu tiêu thụ vùng; không tin cập nhật/hủy (Q-070 đóng); không gửi muộn/hồi tố (Q-075 đóng, TREND-006); lưu file (Q-004 đóng); leverage trên `worst_entry` (Q-099 đóng). Ngưỡng tuổi quote vẫn `null` (Q-074) → không tín hiệu nào `READY`. Diễn giải kỹ thuật: [D-019](DECISIONS.md) (PROPOSED, Q-109). Hướng dẫn: [signal_engine.md](signal_engine.md).
 
+*Review (Prompt #16):* `process(touch, processed_at=, persist=)` – callback ghi chạy trước khi nhận sổ mới (lỗi ghi = chưa quyết định); plan phải khớp đúng lần quan sát (`plan_matches_touch`); chạm khác symbol → `BLOCKED symbol_mismatch` không lưu; khóa trong engine; bất biến chéo khi nạp store. Trạng thái: OFFLINE VERIFIED, LIVE BLOCKED. Bàn giao Telegram: [AGENT_HANDOFF.md](AGENT_HANDOFF.md) "Bàn giao Context 09 – Prompt #17"; hạn gửi một READY đã lưu: Q-110.
+
 ---
 
 ## 11. Telegram Notification (Context 09)
@@ -304,7 +306,7 @@ SL: 2996
 TP: 3014
 ```
 
-Mẫu hiện hành (TG-10, DEC-LEV-001) – thêm R:R và leverage; nhãn/định dạng chưa chốt (Q-072, Q-100):
+Mẫu TG-10 (DEC-LEV-001) – thêm R:R và leverage *(mẫu hiện hành đã chốt theo TG-13…TG-16: STRATEGY_RULES §8.2)*:
 
 ```text
 XAUUSD — BUY
@@ -328,6 +330,8 @@ Leverage (Binance XAUUSDT): {leverage}x
 | Số trong tin | Giá đã làm tròn theo `trade_tick_size` (RISK-010); định dạng hiển thị | Q-072 |
 | Test | Mock HTTP; tin gồm 6 trường TG-02 + R:R + leverage (TG-10), không timeframe/lý do/trạng thái | – |
 | Leverage | Hiển thị `FuturesLeverage.leverage_display`; làm tròn / giới hạn sàn / leverage < 1 | Q-100 |
+
+*Đã chốt (2026-11-21, [DEC-TG-001](decisions/DEC-TG-001.md), TG-11…TG-17) và hiện thực (Prompt #17 – [telegram_engine.md](telegram_engine.md), `src/gold_forecast/notify/`, D-020 PROPOSED – Q-112):* bảng trên chỉ còn để lưu vết. Thực tế: Bot API `sendMessage` bằng thư viện chuẩn (không thư viện Telegram, không import nặng); bí mật `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_IDS` (danh sách, thay cho `TELEGRAM_CHAT_ID`); giao nhận at-least-once trong hạn gửi `telegram.delivery.max_delay_seconds` (`null` → không gửi); trạng thái `DeliveryRecord` riêng (`SENDING`/`RETRY_WAIT`/`DELIVERED`/`FAILED`/`EXPIRED`, DATA_CONTRACTS §9.2) – `TradeSignal` không đổi; retry 3 lần, 5 s × 2^(n−1) hoặc `retry_after`; định dạng theo TG-13…TG-16 (mẫu hiện hành: STRATEGY_RULES §8.2); leverage hiển thị tính trong formatter (không có trường `leverage_display`). Trạng thái: OFFLINE FUNCTIONAL, LIVE BLOCKED.
 
 ---
 
@@ -432,7 +436,7 @@ signal:                         # implemented (Prompt #15) - see configs/strateg
 | Dow | FSM DOW-11…22 trên pivot viết tay | Phụ thuộc Swing; thứ tự pivot/Close cùng nến ở tầng Dow (PROPOSED §6.2) |
 | Trendline | TREND-001…011 – **đã hiện thực** (Prompt #09) | Không (D-015 LOCKED; review Prompt #10 xong) |
 | Entry | ENTRY-001…012 – **đã hiện thực** (Prompt #11) | D-016 (Q-103), Q-104 chờ nghiệm thu; ENTRY-005 "SL/TP chạm trước" cần Risk (07); quote live cần Q-074; live alert cần parity |
-| Risk | RISK-001…018; LEV-001…004 (hàm leverage nhận giá làm tham số) – **đã hiện thực** (Prompt #13) | D-017 (Q-106) chờ xác nhận; phí chưa nhập (RISK-014); live cần parity ATR |
-| Signal | Khung, TG-08; gắn leverage + R:R | Q-004, Q-071, Q-070, Q-074, Q-075, Q-099 |
-| Telegram | 6 trường + R:R + leverage (TG-10) | Q-072, Q-073, Q-077, Q-100 |
+| Risk | RISK-001…018; LEV-001…004 (hàm leverage nhận giá làm tham số) – **đã hiện thực** (Prompt #13) | D-017 LOCKED (Prompt #14); phí chưa nhập (RISK-014); live cần parity ATR |
+| Signal | SIGNAL-001…006, TG-05/08/09; gắn leverage + R:R – **đã hiện thực** (Prompt #15), **review xong** (Prompt #16, OFFLINE VERIFIED) | D-019 (Q-109) chờ xác nhận; Q-074 ngưỡng tuổi quote `null` → không tín hiệu READY; live cần parity ATR (LIVE BLOCKED) |
+| Telegram | TG-01…06, TG-08…TG-17 – **đã hiện thực** (Prompt #17, offline) | D-020 (Q-112) chờ xác nhận; hạn gửi `null` (TG-11) + mọi live gate phía trên → LIVE BLOCKED; smoke test Telegram live chưa chạy |
 | Backtest | – | Q-080 |

@@ -194,6 +194,7 @@ src/gold_forecast/            # subpackages below (ENG-10); project name unchang
     pipeline.py    analyze(candles, config) -> AnalysisSnapshot
   signals/       engine.py (decide), store.py (Q-004), lifecycle.py (Q-070)
   notify/        telegram.py (format + send, lazy import), formatting.py
+                 *(hiện thực Prompt #17: settings, models, eligibility, formatter, transport, store, service – [telegram_engine.md](telegram_engine.md); thư viện chuẩn, không import nặng)*
   backtest/      runner.py (bar-by-bar, Context 10)
   runtime/       live_runner.py (lịch chạy Q-074)
 configs/strategy.yaml, configs/telegram.yaml (khóa UNRESOLVED = null)
@@ -225,7 +226,7 @@ scripts/1x_*.py  điểm vào mỏng (collect H1/H4, analyze, backtest, run bot)
 | Không đủ dữ liệu (chưa có swing, chưa có Protected) | Không phải lỗi: trả trạng thái `UNDEFINED` / danh sách rỗng. |
 | Không xác định được SL/TP / hình học sai | `RiskPlan.status = REJECTED` + mã lý do; không phát tín hiệu (ENT-08). |
 | MT5 mất kết nối | Live runner bỏ qua chu kỳ, thử lại chu kỳ sau; không ghi file nửa vời. |
-| Telegram lỗi | Retry có giới hạn; trạng thái `NOTIFY_FAILED`; không bao giờ tạo lại tín hiệu (Q-077). |
+| Telegram lỗi | Retry có giới hạn; trạng thái `NOTIFY_FAILED`; không bao giờ tạo lại tín hiệu (Q-077). *(Đã chốt TG-11/TG-17: 3 lần thử, hạn gửi, `DeliveryRecord` FAILED/EXPIRED – [telegram_engine.md](telegram_engine.md).)* |
 
 ### 6.5. Trạng thái bền vững
 

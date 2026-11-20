@@ -212,13 +212,13 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 
 | ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
 |---|---|---|---|---|---|---|---|
-| TG-01 | Chỉ thông báo, không đặt lệnh | LOCKED | D-001 | Telegram | – | – | NOT IMPLEMENTED |
-| TG-02 | Tin có symbol, chiều, xu hướng, Entry khoảng, SL, TP | LOCKED | Prompt #00, Prompt #01 | Telegram | – | – | NOT IMPLEMENTED |
-| TG-03 | Tin không có lý do, trạng thái chờ, timeframe | LOCKED | Prompt #00, Prompt #01 | Telegram | – | – | NOT IMPLEMENTED |
-| TG-04 | Dữ liệu bổ sung ở storage/log/giao diện nội bộ | LOCKED | Prompt #00 | Signal, Telegram | – | – | BLOCKED (Q-004) |
-| TG-05 | Chống gửi trùng, vòng đời tín hiệu | LOCKED | Prompt #00 | Signal | – | – | BLOCKED (Q-004, Q-071 một phần) |
-| TG-06 | Không gửi lệnh tới broker | LOCKED | D-001 | Toàn repo | như GEN-04 | như GEN-04 | PARTIAL EVIDENCE |
-| TG-07 | Cập nhật sau phát, định dạng số, nhãn SELL | UNRESOLVED (thu hẹp: chỉ còn định dạng số – Q-072) | Q-070, Q-072, DEC-PACK | Telegram | – | – | N/A |
+| TG-01 | Chỉ thông báo, không đặt lệnh | LOCKED | D-001 | Telegram | `notify/` (chỉ `sendMessage` đi; không nhận lệnh, không client sàn/broker) | `test_notify_safety.py` `test_tg_01_no_order_or_command_reception_names`, `test_arch_notify_imports_no_trading_exchange_or_strategy_engine`, `test_tg_12_only_send_message_endpoint`; `test_trading_safety.py` | VERIFIED (static + offline) |
+| TG-02 | Tin có symbol, chiều, xu hướng, Entry khoảng, SL, TP | LOCKED | Prompt #00, Prompt #01 | Telegram | `notify/formatter.py` (`format_signal_message`) | `test_notify_formatter.py` `test_tg_02_tg_10_tg_13_buy_message_exact_text`, `..._sell_message_exact_text`, `test_tg_02_side_and_trend_label_follow_the_signal`; `test_notify_pipeline.py` `test_e1_e2_*` | VERIFIED (offline) |
+| TG-03 | Tin không có lý do, trạng thái chờ, timeframe | LOCKED | Prompt #00, Prompt #01 | Telegram | `notify/formatter.py` (không dòng phương pháp / nguồn / H1-H4 / trạng thái) | `test_notify_formatter.py` `test_tg_03_message_has_no_reason_timeframe_status_or_internal_id` | VERIFIED (offline). Xung đột prompt #17 (hiển thị phương pháp, H4/H1) → giữ TG-03 (DEC-TG-001 §3) |
+| TG-04 | Dữ liệu bổ sung ở storage/log/giao diện nội bộ | LOCKED | Prompt #00 | Signal, Telegram | `signals/store.py`; `notify/store.py` (`DeliveryRecord`: trạng thái, lần thử, lỗi – không có trong tin) | `test_signal_store.py` `test_signal_005_*`; `test_notify_service.py` `test_tg_05_ready_buy_is_delivered_once_with_telegram_evidence` | VERIFIED (offline; không có giao diện quản trị – rule chỉ cho phép, không bắt buộc) |
+| TG-05 | Chống gửi trùng, vòng đời tín hiệu | LOCKED | Prompt #00 | Signal, Telegram | `signals/` (một quyết định mỗi setup); `notify/service.py` (bản ghi cuối → không gửi lại), `notify/store.py` | Signal: như Prompt #16; `test_notify_service.py` `test_tg_09_repeated_polling_never_sends_twice`, `test_tg_05_restart_from_the_store_does_not_resend`, `test_concurrent_calls_send_once`, `test_crash_*`; `test_notify_pipeline.py` `test_e6_*` | VERIFIED (offline) – at-least-once, cửa sổ trùng sau crash được ghi nhận (TG-11) |
+| TG-06 | Không gửi lệnh tới broker | LOCKED | D-001 | Toàn repo | như GEN-04; `notify/` không import client MT5/sàn | như GEN-04; `test_notify_safety.py` `test_arch_*` | PARTIAL EVIDENCE (như GEN-04) |
+| TG-07 | Cập nhật sau phát, định dạng số, nhãn SELL | SUPERSEDED by SIGNAL-003, TG-14, TG-15 (DEC-TG-001) | Q-070, Q-072, DEC-PACK, DEC-TG-001 | Telegram | – | – | N/A |
 
 ### 1.9. V1.1 – DOW-11…22 (DEC-PACK)
 
@@ -321,9 +321,36 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 |---|---|---|---|---|---|---|---|
 | LEV-001 | Tính + hiển thị đòn bẩy lý thuyết Binance Futures XAUUSDT; không giao dịch Binance/MT5 | LOCKED | DEC-LEV-001 | Risk (Context 07), Signal, Telegram | `strategy/risk/leverage.py`; gắn vào `TradeSignal.leverage` (`signals/engine.decide`) | `test_risk_leverage.py`; `test_signal_engine.py` `test_signal_ready_buy_and_sell_with_every_gate_simulated`; `test_signal_safety.py` `test_arch_signals_import_no_mt5_network_exchange_or_telegram` | VERIFIED (offline: tính – Context 07, gắn – 08, hiển thị – 09 `test_tg_15_*`, `test_e7_*`) |
 | LEV-002 | `leverage = target_loss_usdt / (margin_usdt × abs(entry − SL) / entry)`; mặc định 5 / 5 USDT từ config | LOCKED | DEC-LEV-001 | Risk | `strategy/risk/leverage.py` (`compute_futures_leverage`), `settings.py` (`LeverageSettings`) | `test_risk_leverage.py` `test_lev_002_*`, `test_lev_config_defaults_and_missing_keys` | VERIFIED (không làm tròn – Q-100) |
-| LEV-003 | Entry/SL từ tín hiệu đã có; LONG và SHORT cùng công thức | LOCKED | DEC-LEV-001 | Risk, Signal | `strategy/risk/leverage.py` | `test_risk_leverage.py` `test_lev_003_short_uses_the_same_formula`, `test_lev_002_invalid_input_raises` | PARTIAL EVIDENCE (công thức hai chiều VERIFIED; chọn giá Entry: Q-099, Context 08) |
-| LEV-004 | Chỉ lý thuyết: không phí, funding, trượt giá; không liquidation; không lọc tín hiệu theo leverage | LOCKED | DEC-LEV-001 | Risk, Signal | `strategy/risk/leverage.py` (`includes_costs=False`) | `test_risk_leverage.py` `test_lev_004_record_has_no_liquidation_or_order_field` | PARTIAL EVIDENCE ("không lọc tín hiệu" kiểm ở Signal – Context 08) |
-| TG-10 | Tin Telegram hiển thị thêm leverage và R:R cùng Entry/SL/TP; TG-02/TG-03 giữ nguyên | LOCKED | DEC-LEV-001 | Telegram (Context 09) | – | `test_tg_10_message_has_rr_and_leverage_but_no_reason_state_timeframe` | NOT IMPLEMENTED (định dạng: Q-072, Q-100) |
+| LEV-003 | Entry/SL từ tín hiệu đã có; LONG và SHORT cùng công thức | LOCKED | DEC-LEV-001 | Risk, Signal | `strategy/risk/leverage.py`; `signals/engine.decide` (SIGNAL-006: `worst_entry` + `sl_price`) | `test_risk_leverage.py` `test_lev_003_*`; `test_signal_engine.py` `test_signal_ready_buy_and_sell_with_every_gate_simulated` | VERIFIED (offline) |
+| LEV-004 | Chỉ lý thuyết: không phí, funding, trượt giá; không liquidation; không lọc tín hiệu theo leverage | LOCKED | DEC-LEV-001 | Risk, Signal | `strategy/risk/leverage.py` (`includes_costs=False`); `signals/engine.decide` (leverage không là cổng lọc, chỉ `leverage_unavailable` khi hàm từ chối giá) | `test_risk_leverage.py` `test_lev_004_*`; `test_signal_engine.py` | VERIFIED (offline) |
+| TG-10 | Tin Telegram hiển thị thêm leverage và R:R cùng Entry/SL/TP; TG-02/TG-03 giữ nguyên | LOCKED | DEC-LEV-001 | Telegram | `notify/formatter.py` (`format_rr`, `format_leverage`) | `test_notify_formatter.py` `test_tg_02_tg_10_tg_13_*`, `test_tg_15_*`; `test_notify_pipeline.py` `test_e7_leverage_line_follows_the_signal_contract` | VERIFIED (offline) |
+
+### 1.15. SIGNAL – Signal V1.1 (DEC-SIGNAL-001)
+
+*Prompt #15 (2026-11-20):* code `src/gold_forecast/signals/`; test `tests/test_signal_*.py` (đã chạy, PASS – [TEST_REPORT.md](TEST_REPORT.md)). Văn bản: [STRATEGY_RULES.md](STRATEGY_RULES.md) §8.1. *Prompt #16 (2026-11-20):* review, 6 lỗi sửa (R1…R6) + ma trận biên, test `tests/test_signal_review.py` (64, PASS); bằng chứng bổ sung ghi trong cột Test. "VERIFIED" ở đây = **offline** (fixture + replay); live vẫn BLOCKED (Q-074, SWING-017, phí).
+
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
+|---|---|---|---|---|---|---|---|
+| SIGNAL-001 | Setup identity = `zone_id` của lần chạm đầu; `signal_id` xác định | LOCKED (chủ dự án) | DEC-SIGNAL-001 | Signal | `signals/models.py` (`signal_id`, `SignalLedger`), `engine.py` | `test_signal_engine.py` `test_signal_001_*`, `test_signal_id_does_not_depend_on_the_processing_instant`; `test_signal_review.py` `test_out_of_order_touches_*`, `test_r5_concurrent_processing_*`, `test_batch_and_event_by_event_with_restart_*` | VERIFIED (offline) |
+| SIGNAL-002 | Lần chạm đầu tiêu thụ vùng, không xét lại | LOCKED (chủ dự án) | DEC-SIGNAL-001 | Signal | `signals/engine.py` (`process`), `models.SignalLedger.add` | `test_signal_002_*` (3); `test_signal_review.py` `test_r3_*` (3), `test_r4_tampered_snapshot_fails_closed[shared_candidate]`, `test_trigger_reconnect_repeats_*`, `test_transient_block_leaves_the_zone_detectable` | VERIFIED (offline) |
+| SIGNAL-003 | Một sự kiện bất biến, không cập nhật/hủy | LOCKED (chủ dự án) | DEC-SIGNAL-001 | Signal | `signals/models.py` (frozen) | `test_signal_003_decisions_are_immutable`, `test_signal_001_polling_never_creates_a_second_decision`; `test_signal_review.py` `test_contract_round_trip_*`, `test_r2_*` | VERIFIED (offline) |
+| SIGNAL-004 | Không gửi muộn/hồi tố; chỉ quote live trong giới hạn tuổi; `null` → fail closed | LOCKED (chủ dự án) | DEC-SIGNAL-001 | Signal | `signals/engine.live_gate_reasons` | `test_signal_004_*`, `test_swing_017_parity_not_passed_blocks`, `test_signal_repository_configuration_is_never_deliverable`, `test_replayed_closed_bar_touches_are_never_deliverable`; `test_signal_review.py` `test_age_limit_*` (DST, biên ±), `test_r4_tampered_snapshot_fails_closed[ready_from_closed_bar]`, `test_trigger_unusable_quote_*`; E2E `data/raw` (151 chạm, 0 READY) | VERIFIED (offline; ngưỡng tuổi `null` – Q-074; quote live chưa có → LIVE BLOCKED) |
+| SIGNAL-005 | JSON snapshot (nguyên tử) + JSONL, không database | LOCKED (chủ dự án) | DEC-SIGNAL-001 | Signal Store | `signals/store.py` | `test_signal_store.py` `test_signal_005_*` (7); `test_signal_review.py` `test_r3_*` (ghi lỗi → không quyết định; crash giữa snapshot và log), `test_r4_*` (14 nội dung bị sửa / NaN → `SignalStoreError`) | VERIFIED (offline; một tiến trình ghi – không khóa file) |
+| SIGNAL-006 | Leverage trên `worst_entry` + `sl_price` đã làm tròn | LOCKED (chủ dự án) | DEC-SIGNAL-001 | Signal | `signals/engine.decide` | `test_signal_ready_buy_and_sell_with_every_gate_simulated`; `test_signal_review.py` `test_contract_signal_fields_are_copied_from_the_risk_plan`, `test_r4_tampered_snapshot_fails_closed[leverage_entry]` | VERIFIED (offline) |
+
+### 1.16. TG – Telegram V1.1 (DEC-TG-001)
+
+*Prompt #17 (2026-11-21):* code `src/gold_forecast/notify/`; test `tests/test_notify_*.py` (đã chạy, PASS – [TEST_REPORT.md](TEST_REPORT.md)). Văn bản: [STRATEGY_RULES.md](STRATEGY_RULES.md) §8.2. Mọi VERIFIED ở đây là **offline** (transport giả, không mạng); live Telegram **UNVERIFIED**.
+
+| ID | Tóm tắt | Trạng thái | Nguồn | Module | File | Test | Tuân thủ |
+|---|---|---|---|---|---|---|---|
+| TG-11 | At-least-once trong hạn gửi từ `processed_at`; `null` → không gửi; quá hạn → EXPIRED; có thể trùng sau crash | LOCKED (chủ dự án) | DEC-TG-001 | Telegram | `notify/eligibility.py`, `notify/service.py` (`_expire_all`, `_after_send`) | `test_notify_eligibility.py` `test_tg_11_*`; `test_notify_service.py` `test_tg_11_*` (6); `test_notify_pipeline.py` `test_e8_stored_ready_replayed_after_the_deadline_expires_unsent` | VERIFIED (offline); giá trị hạn gửi chưa chốt (`null`) → LIVE BLOCKED |
+| TG-12 | Bot API `sendMessage` stdlib; token + chat ids trong `.env`; đích độc lập | LOCKED (chủ dự án) | DEC-TG-001 | Telegram | `notify/transport.py` (`BotApiTransport`), `settings.py` (`TelegramCredentials`), `service.py` (`build_notification_service`) | `test_notify_transport.py` `test_tg_12_request_is_a_plain_text_post_to_send_message`; `test_notify_service.py` `test_tg_12_*` (4); `test_notify_safety.py` `test_tg_12_*` | VERIFIED (offline); live smoke test UNVERIFIED |
+| TG-13 | Ba dòng phụ: ID, giờ chạm UTC, cảnh báo | LOCKED (chủ dự án) | DEC-TG-001 | Telegram | `notify/formatter.py` | `test_notify_formatter.py` `test_tg_02_tg_10_tg_13_*`, `test_time_line_is_the_touch_time_in_utc` | VERIFIED (offline) |
+| TG-14 | Giá theo `trade_tick_size`; dải Entry mở rộng khi hiển thị; SL/TP trên lưới | LOCKED (chủ dự án) | DEC-TG-001 | Telegram | `notify/formatter.py` (`price_decimals`, `format_price`) | `test_notify_formatter.py` `test_tg_14_*` (6 nhóm) | VERIFIED (offline) |
+| TG-15 | Leverage ⌊x⌋, < 1 → N/A, không trần; R:R net 2 chữ số xuống | LOCKED (chủ dự án) | DEC-TG-001 | Telegram | `notify/formatter.py` (`format_leverage`, `format_rr`) | `test_notify_formatter.py` `test_tg_15_*` (5 nhóm) | VERIFIED (offline) |
+| TG-16 | Giá nguồn không quy đổi; nhãn sàn/hợp đồng/nguồn từ config | LOCKED (chủ dự án) | DEC-TG-001 | Telegram | `notify/formatter.py`, `configs/notify.yaml` (`format.price_source_label`, `leverage_exchange_label`) | `test_notify_formatter.py` `test_tg_16_labels_come_from_config_and_signal_not_from_code` | VERIFIED (offline) |
+| TG-17 | 3 lần thử, 5 s × 2^(n−1) hoặc `retry_after`, 4xx không retry | LOCKED (chủ dự án) | DEC-TG-001 | Telegram | `notify/transport.py` (`classify_response`), `service.py` (`_after_send`), `settings.py` (`backoff_seconds`) | `test_notify_transport.py` `test_tg_17_*`; `test_notify_service.py` `test_tg_17_*` (4); `test_notify_pipeline.py` `test_e5_rate_limit_is_honoured_and_bounded` | VERIFIED (offline) |
 
 ## 2. Quy tắc kỹ thuật (ENGINEERING_RULES) liên quan trực tiếp tới tín hiệu
 
@@ -341,7 +368,7 @@ Code: `src/gold_forecast/strategy/swing/` (`zigzag.py` = state machine một c�
 | ENG-30…ENG-32 | `confirmed_at`, test cắt dữ liệu, bất biến | Swing…Signal | [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §0, §10 (thiết kế); kinh nghiệm `test_dl_leakage.py`, `test_wf_leakage.py` (ML) | NOT IMPLEMENTED cho bot (phía dữ liệu: `test_no_look_ahead_truncated_equals_full`, `test_replay_across_dst_weekend_never_exposes_unclosed_h4`) |
 | ENG-33 | Backtest dùng đúng code live | Backtest | – | NOT IMPLEMENTED |
 | ENG-34 | Không chọn tham số trên OOS | Backtest | Cơ chế `--retrain-after-test`, manifest khóa hash (ML) | N/A cho bot tới Context 10 |
-| ENG-40, ENG-41 | Bí mật trong `.env`; không log bí mật | Telegram, Market Data | `test_env_example_contains_no_values_for_secrets` (MT5) | PARTIAL EVIDENCE |
+| ENG-40, ENG-41 | Bí mật trong `.env`; không log bí mật | Telegram, Market Data | `test_env_example_contains_no_values_for_secrets` (MT5); `test_notify_safety.py` `test_eng_40_env_example_has_empty_placeholders_only`, `test_eng_41_credentials_are_validated_and_hidden`; `test_notify_transport.py` `test_eng_41_*`, `test_tg_17_network_and_http_errors_are_classified_without_leaking_the_token`; `test_notify_service.py` `test_tg_12_live_build_uses_the_bot_api_transport_without_network`, `test_eng_41_errors_mentioning_a_chat_id_are_redacted` | VERIFIED (offline) cho Telegram; MT5 như trước |
 | ENG-50, ENG-51 | Cấm hàm giao dịch MT5; không auto-trade | Toàn repo | `tests/test_trading_safety.py` (AST toàn repo + notebook, tự kiểm tra bộ quét) | VERIFIED (Prompt #03) |
 | ENG-53…ENG-57 | MT5 read-only (allowlist), không EA/script giao dịch, thuật toán trong Python, Telegram là kênh xuất, backtest mô phỏng (DEC-ARCH-002) | Toàn repo | `tests/test_trading_safety.py`: allowlist ENG-53, MQL ENG-54 | PARTIAL EVIDENCE – ENG-53, ENG-54 VERIFIED (Prompt #03); ENG-55…57 chưa có tầng tương ứng |
 | ENG-60…ENG-64 | Test viết tay, rule ID trong test, xfail strict, mock, ghi TEST_REPORT | Mọi tầng | `xfail_strict = true` trong `pyproject.toml`; `FakeMT5` | PARTIAL EVIDENCE (hạ tầng có sẵn) |
@@ -492,6 +519,7 @@ Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository
 - TP-06: N/A (quy trình) – phía Risk mọi tham số LOCKED được kiểm tra khi load.
 - Phát hiện: nhánh dự phòng Protected của RISK-001 không chạy được trên dữ liệu Dow nhất quán khi áp RISK-015 (Q-107).
 - Live alert vẫn tắt (SWING-017); config `fees: null` → mọi plan REJECTED `cost_model_incomplete` cho tới khi chủ dự án nhập phí (RISK-014).
+
 ### 4.13. Cập nhật 2026-11-20 – Context 07, Prompt #14 (Review, kiểm thử sâu & nghiệm thu Risk)
 
 - Chủ dự án chấp nhận Q-106 (D-017 LOCKED, gồm (i) trạng thái chạm cũ → loại) và giữ nguyên RISK-001/RISK-015 (Q-107 đóng).
@@ -516,3 +544,9 @@ Không rule chiến lược nào được đánh dấu `VERIFIED` vì repository
 - Xung đột tài liệu ghi nhận (không sửa code): dải Entry không được làm tròn tick dù DATA_CONTRACTS §9 nói có (RISK-010 "price limits") → Q-111; RISK-010 giữ PARTIAL.
 - **LIVE BLOCKED:** Q-074 (`null`), SWING-017 (parity UNVERIFIED), `fees: null` (RISK-014), Q-097, Q-096. E2E `data/raw` (40 486 nến H1, 151 chạm): 151 REJECTED với cấu hình repo; bật cả ba công tắc mô phỏng vẫn 0 READY (3 plan VALID → BLOCKED `observation_not_live_quote`, chạm nến replay).
 
+### 4.16. Cập nhật 2026-11-21 – Context 09, Prompt #17 (Telegram Notification Engine)
+
+- Trước khi code: chủ dự án quyết định Q-072, Q-073, Q-077, Q-100, Q-105, Q-110, Q-111 + chính sách retry → TG-11…TG-17 ([DEC-TG-001](decisions/DEC-TG-001.md)); TG-07 → SUPERSEDED. Xung đột prompt ↔ TG-03 (phương pháp Entry, H4/H1 trong tin) → giữ TG-03.
+- Hiện thực `notify/` (D-020 PROPOSED, Q-112). **VERIFIED (offline):** TG-01 (static), TG-02, TG-03, TG-04, TG-05, TG-10, TG-11…TG-17, LEV-001 (hiển thị), ENG-40/41 phía Telegram. TG-06 như GEN-04 (PARTIAL).
+- Không VERIFIED: **Telegram API live smoke test** (chưa có token/chat, chưa được phép), giao nhận live end-to-end.
+- **LIVE BLOCKED:** `telegram.enabled: false`, `delivery.max_delay_seconds: null` (TG-11), và phía trên: `fees: null`, `quote.max_age_seconds: null` (Q-074), SWING-017 parity UNVERIFIED, Q-097, Q-096.

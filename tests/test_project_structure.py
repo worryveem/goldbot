@@ -45,6 +45,7 @@ REQUIRED_FILES = [
     "configs/walk_forward.yaml",
     "configs/market_data.yaml",
     "configs/strategy.yaml",
+    "configs/notify.yaml",
     "docs/architecture.md",
     "docs/walk_forward_validation.md",
     "docs/dashboard.md",
@@ -167,6 +168,14 @@ CORE_MODULES = [
     "gold_forecast.signals.models",
     "gold_forecast.signals.engine",
     "gold_forecast.signals.store",
+    "gold_forecast.notify",
+    "gold_forecast.notify.settings",
+    "gold_forecast.notify.models",
+    "gold_forecast.notify.eligibility",
+    "gold_forecast.notify.formatter",
+    "gold_forecast.notify.transport",
+    "gold_forecast.notify.store",
+    "gold_forecast.notify.service",
 ]
 
 

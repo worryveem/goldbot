@@ -367,7 +367,7 @@ Checkpoint để `EntryEngine.update` chạy tiếp sau nến H1 cuối đã x�
 | `target_loss_usdt` | `float` | R | Mặc định 5 (LEV-002, config), > 0. |
 | `distance_ratio` | `float` | R (tính) | `abs(entry_price − sl_price) / entry_price`. |
 | `leverage_theoretical` | `float` | R (tính) | `target_loss_usdt / (margin_usdt × distance_ratio)` – không làm tròn (LEV-002). |
-| `leverage_display` | `str` \| `int` \| `None` | O | Giá trị hiển thị; làm tròn / giới hạn của sàn: [UNRESOLVED → Q-100]. |
+| `leverage_display` | `str` \| `int` \| `None` | O | Giá trị hiển thị; *(2026-11-21, TG-15)* không lưu trên đối tượng – formatter Telegram tính khi hiển thị: làm tròn xuống số nguyên (`52x`), < 1 hoặc không hữu hạn → `N/A`, không trần sàn. |
 | `notional_usdt` | `float` | O (tính) | `margin_usdt × leverage_theoretical` (= `target_loss_usdt / distance_ratio`). Thông tin, không phải lệnh. |
 | `includes_costs` | `bool` | R | Luôn `False`: chưa gồm phí, funding, trượt giá (LEV-004). |
 | `computed_at` | `datetime` UTC | R | = `RiskPlan.computed_at`. |
@@ -389,7 +389,7 @@ Tạo khi quote live chạm lần đầu một ứng viên đủ điều kiện 
 | `setup_identity` | `str` | R | Một cảnh báo mỗi setup (TG-09; thành phần: Q-071 một phần). |
 | `symbol`, `side` | | R | Hiển thị. |
 | `trend_label` | `{"UPTREND","DOWNTREND"}` | R | Hiển thị; từ `UP`/`DOWN` của H1 (khớp H4). |
-| `entry_low`, `entry_high`, `sl_price`, `tp_price` | `float` | R | Hiển thị; giá đã làm tròn theo `trade_tick_size` (RISK-010); định dạng hiển thị: Q-072. |
+| `entry_low`, `entry_high`, `sl_price`, `tp_price` | `float` | R | Hiển thị; giá đã làm tròn theo `trade_tick_size` (RISK-010); định dạng hiển thị: Q-072. *(Sửa 2026-11-21, Q-111 đóng – TG-14):* chỉ `sl_price`/`tp_price` được làm tròn (RISK-016); `entry_low`/`entry_high` là dải thực thi **chưa** làm tròn (vd. 97,575 với tick 0,01) và chỉ được làm tròn **khi hiển thị** ở Telegram, mở rộng ra ngoài (`entry_low` xuống, `entry_high` lên). |
 | `rr` | `float` | R | Hiển thị (TG-10). Mặc định = `RiskPlan.rr_net` (R:R net, RISK-004) – xác nhận: Q-100 (c). |
 | `leverage` | `FuturesLeverage` | R | Hiển thị (TG-10, LEV-001…004); tính ở Context 07, gắn vào tín hiệu ở Context 08. |
 | `timeframe` | `"H1"` | R | **Chỉ nội bộ** (TG-03, TG-08). |
@@ -408,6 +408,8 @@ Tạo khi quote live chạm lần đầu một ứng viên đủ điều kiện 
 - `SignalLedger`: `symbol`, `params_hash` (= `ledger_hash`, không gồm ngưỡng tuổi quote), `decisions` (thứ tự xử lý); `consumed`, `touch_event_ids`, `touch_ledger()`, `ready()`; JSON `signal_ledger/v1`. Store: `signal_ledger.json` + `signal_decisions.jsonl` trong `paths.signals_dir` (SIGNAL-005).
 - *Prompt #16 (review):* thêm mã `symbol_mismatch` (tạm, không lưu – chạm khác symbol của sổ). Bất biến kiểm tra khi dựng **và** khi nạp snapshot/log: `decision_id = signal_id(symbol, timeframe, setup_identity)`; `gate_reasons` ⊂ `GateReason`, `risk_reasons` ⊂ `RejectReason` (mã lạ → lỗi); `observation_kind ∈ {QUOTE, CLOSED_BAR}`; `READY` ⇒ `observation_kind = QUOTE` và `observed_at ≤ processed_at`; `signal` (nếu có) cùng `signal_id`/`setup_identity`/`symbol`/`side`/`timeframe`/`touch_event_id`/`plan_id`/`candidate_ids`/`touched_at = observed_at`/`structure_as_of` với quyết định; giá và `rr`, `rr_gross` hữu hạn, `rr > 0`; `leverage.entry_price = worst_entry` (BUY `entry_high`, SELL `entry_low`), `leverage.sl_price = sl_price` (SIGNAL-006); sổ: không ứng viên nào thuộc hai quyết định, không lưu `SUPPRESSED_DUPLICATE`; JSON `NaN`/`Infinity` bị từ chối. Thời gian lưu ISO-8601 UTC (`+00:00`). Plan chỉ được dùng cho đúng lần quan sát đã tạo ra nó (`plan_matches_touch`).
 - Ý nghĩa thời gian: `setup_created_at` (= `EntryCandidate.created_at`, đóng nến) ≤ `structure_as_of` (nến H1 đóng cuối trước cửa sổ quan sát) ≤ `touched_at` (= `observed_at`: lúc quote được biết; nến replay: lúc nến đóng) ≤ `processed_at` (đồng hồ ở rìa do người gọi truyền) với READY. `confirmed_at` của pivot/đường không xuất hiện ở Signal (đã kiểm ở Swing/Dow/Trendline/Entry). Không có `created_at`/`event_time` riêng.
+- `NotificationRecord`: hiện thực ở Context 09 dưới tên `DeliveryRecord` (§9.2), lưu riêng – `TradeSignal.status` giữ `CREATED` (tín hiệu bất biến, SIGNAL-003).
+
 ### 9.1. Thông điệp Telegram (LOCKED – TG-02, TG-03, DEC-PACK §4; bổ sung TG-10 – DEC-LEV-001)
 
 *Mẫu gốc (giữ để lưu vết):*
@@ -433,6 +435,51 @@ TP: {tp_price}
 R:R: {rr}
 Leverage ({leverage.contract}): {leverage.leverage_display}x
 ```
+
+
+*Mẫu hiện hành từ DEC-TG-001 (TG-11…TG-17, Prompt #17 – `notify/formatter.py`):* văn bản thuần (không `parse_mode`, D-020). Thứ tự dòng cố định; giá theo số chữ số của `trade_tick_size` (TG-14), dải Entry mở rộng ra ngoài khi hiển thị; R:R = `rr` (`rr_net`) 2 chữ số làm tròn xuống, leverage làm tròn xuống số nguyên hoặc `N/A` (TG-15); nhãn sàn + hợp đồng và tên nguồn giá từ config (TG-16); ba dòng phụ (TG-13). **Không** có phương pháp Entry, nguồn, timeframe, trạng thái, lý do (TG-03).
+
+```text
+{symbol} — {side}
+Xu hướng: {trend_label}
+Entry: {entry_low ↓tick} - {entry_high ↑tick}
+SL: {sl_price}
+TP: {tp_price}
+R:R: {rr ↓0.01}
+Leverage ({leverage_exchange_label} {leverage.contract}, tham khảo): {⌊leverage_theoretical⌋}x | N/A
+ID: {signal_id}
+Time: {touched_at:%Y-%m-%d %H:%M} UTC
+Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu {price_source_label}, có thể lệch giá sàn giao dịch.
+```
+
+Không hiển thị được đầy đủ và đúng (SL/TP lệch lưới tick, thứ tự SL/Entry/TP sai sau làm tròn, symbol/nhãn có ký tự điều khiển hoặc > 32 ký tự, tin > 4096 ký tự) → `MessageFormatError`, không gửi.
+
+### 9.2. DeliveryRecord (Prompt #17 – `notify/models.py`, D-020 PROPOSED, DEC-TG-001)
+
+Trạng thái giao nhận của **một** tín hiệu, **một** loại tin (`trade_signal` – SIGNAL-003 không có tin cập nhật/hủy), **một** đích. Lưu ở `telegram_deliveries.json` (snapshot nguyên tử) + `telegram_deliveries.jsonl` (nhật ký) trong `paths.signals_dir`; không chứa token hay chat id.
+
+| Field | Type | Req | Ý nghĩa / Validation |
+|---|---|---|---|
+| `delivery_id` | `str` | R | `"dlv_" + sha256(signal_id \| notification_type \| channel \| destination_ref)[:24]` – xác định, không đồng hồ/ngẫu nhiên. |
+| `signal_id`, `symbol` | `str` | R | Từ `SignalDecision` (không đổi). |
+| `notification_type` | `"trade_signal"` | R | Loại tin duy nhất của V1.1. |
+| `channel` | `"telegram"` | R | TG-12. |
+| `destination_ref` | `str` | R | `"dst_" + sha256(channel \| chat_id)[:16]` – bút danh; chat id không được lưu. |
+| `status` | `DeliveryStatus` | R | `SENDING` (claim đã ghi trước khi gọi API) · `RETRY_WAIT` · `DELIVERED` · `FAILED` · `EXPIRED`; ba trạng thái cuối là cuối cùng (không ghi đè). Tương ứng PROPOSED §9: NOTIFYING / NOTIFIED / NOTIFY_FAILED. |
+| `attempts` | `int` | R | Số lần gọi API đã claim (≤ 3 – TG-17). |
+| `unknown_outcomes` | `int` | R | Lần thử có kết quả không rõ (timeout, crash khi `SENDING`, thành công hỏng) – mỗi lần là một khả năng trùng (TG-11); `0 ≤ unknown_outcomes ≤ attempts`. |
+| `processed_at` | `datetime` UTC | R | `SignalDecision.processed_at`. |
+| `deadline_at` | `datetime` UTC | R | `processed_at + max_delay_seconds` (TG-11). |
+| `first_attempt_at`, `last_attempt_at` | `datetime` UTC \| `None` | O | Có khi `attempts > 0`. |
+| `next_attempt_at` | `datetime` UTC \| `None` | O | Đúng khi `RETRY_WAIT`: `max(5 s × 2^(n−1), retry_after)` sau lần thứ n (TG-17). |
+| `delivered_at` | `datetime` UTC \| `None` | O | Đồng hồ ở rìa ngay sau khi Telegram xác nhận; chỉ khi `DELIVERED`. |
+| `message_id` | `int` \| `None` | O | Bằng chứng của Telegram (> 0); chỉ khi `DELIVERED`. |
+| `text_sha256` | `str` \| `None` | O | SHA-256 nội dung đã gửi (không lưu nội dung). |
+| `last_outcome` | `SendOutcome` \| `None` | O | `DELIVERED` / `RATE_LIMITED` / `TRANSIENT` / `UNKNOWN` / `PERMANENT`. |
+| `last_error` | `str` | R | Mã + `description` của Telegram, đã che token/chat id (ENG-41), ≤ 200 ký tự. |
+| `updated_at` | `datetime` UTC | R | Lúc ghi bản ghi. |
+
+Ba mốc thời gian tách biệt: `TradeSignal.touched_at` (sự kiện), `processed_at` (quyết định Signal), `delivered_at` (Telegram xác nhận).
 
 ---
 

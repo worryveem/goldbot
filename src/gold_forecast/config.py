@@ -40,6 +40,7 @@ DASHBOARD_CONFIG_PATH: Path = CONFIG_DIR / "dashboard.yaml"
 WALK_FORWARD_CONFIG_PATH: Path = CONFIG_DIR / "walk_forward.yaml"
 MARKET_DATA_CONFIG_PATH: Path = CONFIG_DIR / "market_data.yaml"
 STRATEGY_CONFIG_PATH: Path = CONFIG_DIR / "strategy.yaml"
+NOTIFY_CONFIG_PATH: Path = CONFIG_DIR / "notify.yaml"
 
 
 def load_yaml(path: str | Path) -> dict[str, Any]:
@@ -92,6 +93,11 @@ def load_market_data_config(path: str | Path | None = None) -> dict[str, Any]:
 def load_strategy_config(path: str | Path | None = None) -> dict[str, Any]:
     """Load the strategy configuration (defaults to ``configs/strategy.yaml``)."""
     return load_yaml(path or STRATEGY_CONFIG_PATH)
+
+
+def load_notify_config(path: str | Path | None = None) -> dict[str, Any]:
+    """Load the Telegram notification configuration (defaults to ``configs/notify.yaml``)."""
+    return load_yaml(path or NOTIFY_CONFIG_PATH)
 
 
 def resolve_path(relative: str | Path) -> Path:

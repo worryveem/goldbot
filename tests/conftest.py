@@ -81,3 +81,28 @@ def dl_trained_project(trained_project, tmp_path_factory):
     settings = make_dl_settings(root)
     result = run_dl_training(settings, tune=False)
     return root, settings, result
+
+
+# ---------------------------------------------------------------------------
+# Telegram notification tests: no real network (ENG-63)
+# ---------------------------------------------------------------------------
+
+
+class NetworkDisabledError(RuntimeError):
+    """Raised when a test tries to open a real network connection."""
+
+
+@pytest.fixture
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Block every socket connection and ``urlopen`` call (Telegram tests use fakes only)."""
+    import socket
+    import urllib.request
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise NetworkDisabledError("real network access is disabled in tests (ENG-63)")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect_ex", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse)

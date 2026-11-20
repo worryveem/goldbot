@@ -4,7 +4,7 @@
 > Code, test, tài liệu khác và Agent phải tuân theo file này. Nếu có mâu thuẫn, file này thắng;
 > ghi xung đột vào [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) thay vì tự chọn.
 
-- Phiên bản bộ luật: **V1** (khởi tạo ngày 2026-11-17, Prompt #00, quyết định [D-001](DECISIONS.md)); **Risk bổ sung** RISK-014…018 ngày 2026-11-19 ([DEC-RISK-001](decisions/DEC-RISK-001.md)); **Entry bổ sung** ENTRY-009…012 ngày 2026-11-18 ([DEC-ENTRY-001](decisions/DEC-ENTRY-001.md)); **LEV** (đòn bẩy Binance Futures hiển thị, mục 7.2, TG-10 – [DEC-LEV-001](decisions/DEC-LEV-001.md)); **Swing V1.0** bổ sung cùng ngày ([DEC-SWING-001](decisions/DEC-SWING-001.md), mục 2.1); **V1.1** (Dow, Trendline, Entry, Risk) cùng ngày ([DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md), mục 3.1, 4.1, 5.1, 7.1).
+- Phiên bản bộ luật: **V1** (khởi tạo ngày 2026-11-17, Prompt #00, quyết định [D-001](DECISIONS.md)); **Risk bổ sung** RISK-014…018 ngày 2026-11-19 ([DEC-RISK-001](decisions/DEC-RISK-001.md)); **Signal** SIGNAL-001…006 ngày 2026-11-20 ([DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md)); **Telegram** TG-11…TG-17 ngày 2026-11-21 ([DEC-TG-001](decisions/DEC-TG-001.md)); **Entry bổ sung** ENTRY-009…012 ngày 2026-11-18 ([DEC-ENTRY-001](decisions/DEC-ENTRY-001.md)); **LEV** (đòn bẩy Binance Futures hiển thị, mục 7.2, TG-10 – [DEC-LEV-001](decisions/DEC-LEV-001.md)); **Swing V1.0** bổ sung cùng ngày ([DEC-SWING-001](decisions/DEC-SWING-001.md), mục 2.1); **V1.1** (Dow, Trendline, Entry, Risk) cùng ngày ([DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md), mục 3.1, 4.1, 5.1, 7.1).
 - Chủ sở hữu: chủ dự án. Chỉ chủ dự án mới chuyển một quy tắc sang `LOCKED`.
 
 ## 0. Trạng thái và cách đọc
@@ -300,7 +300,7 @@ Ghi chú đối chiếu (không thêm điều kiện): với mặc định margi
 | TG-04 | LOCKED | Dữ liệu bổ sung (lý do, timeframe, trạng thái...) được phép tồn tại trong storage, logs hoặc giao diện quản trị nội bộ. |
 | TG-05 | LOCKED | Bot phải có cơ chế **chống gửi trùng** và **quản lý vòng đời tín hiệu**. Chi tiết: UNRESOLVED → Q-070, Q-071 |
 | TG-06 | LOCKED | Không bao giờ gửi lệnh giao dịch thực tế tới broker (trùng GEN-04, nhắc lại vì đây là ràng buộc của bot). |
-| TG-07 | UNRESOLVED (thu hẹp 2026-11-17) | Cập nhật sau khi đã phát tín hiệu; định dạng số / làm tròn giá; nhãn xu hướng cho SELL. → Q-070, Q-072. *Đã chốt theo DEC-PACK: không gửi tin hủy/trạng thái trong V1.1 (ENTRY-005, TG-09); nhãn `UPTREND/DOWNTREND`; SL/TP/giới hạn giá làm tròn thận trọng theo `trade_tick_size` (RISK-010). Còn mở: định dạng hiển thị số trong tin.* |
+| TG-07 | SUPERSEDED by SIGNAL-003, TG-14, TG-15 ([DEC-TG-001](decisions/DEC-TG-001.md), 2026-11-21) | *(Văn bản cũ, UNRESOLVED thu hẹp 2026-11-17)* Cập nhật sau khi đã phát tín hiệu; định dạng số / làm tròn giá; nhãn xu hướng cho SELL. → Q-070, Q-072. *Đã chốt theo DEC-PACK: không gửi tin hủy/trạng thái trong V1.1 (ENTRY-005, TG-09); nhãn `UPTREND/DOWNTREND`; SL/TP/giới hạn giá làm tròn thận trọng theo `trade_tick_size` (RISK-010). Còn mở: định dạng hiển thị số trong tin.* |
 | TG-08 | LOCKED | H1 alone emits a candidate alert; H4 is a direction filter. This avoids H1/H4 duplicate Telegram alerts. *(DEC-PACK §4)* |
 | TG-09 | LOCKED | One alert per stable setup identity; internal state/storage may include status, source, and timeframe even though message does not. *(DEC-PACK §4)* |
 | TG-10 | LOCKED | Thông báo hiển thị thêm **leverage** (LEV-001…004) và **R:R** cùng Entry, SL, TP. TG-02 (các trường bắt buộc) và TG-03 (cấm lý do, trạng thái chờ, timeframe) giữ nguyên. Định dạng số / làm tròn: Q-072, Q-100. *([DEC-LEV-001](decisions/DEC-LEV-001.md))* |
@@ -328,7 +328,7 @@ SL: 2996
 TP: 3014
 ```
 
-Mẫu bổ sung theo TG-10 (nhãn, thứ tự dòng và định dạng số là minh họa – chưa chốt, Q-072/Q-100; giá trị trong ví dụ chưa tính chi phí):
+Mẫu bổ sung theo TG-10 (nhãn, thứ tự dòng và định dạng số là minh họa – chưa chốt, Q-072/Q-100; giá trị trong ví dụ chưa tính chi phí; *mẫu hiện hành: §8.2*):
 
 ```text
 XAUUSD — BUY
@@ -338,6 +338,35 @@ SL: 2996
 TP: 3014
 R:R: {rr}
 Leverage (Binance XAUUSDT): {leverage}x
+```
+
+### 8.2. Telegram V1.1 – giao nhận và hiển thị (TG) — LOCKED (chủ dự án)
+
+Nguồn: [DEC-TG-001](decisions/DEC-TG-001.md), chủ dự án quyết định ngày 2026-11-21 trước khi code tầng gửi (Context 09 – Prompt #17). Không đổi TG-01…06, TG-08…10, SIGNAL-001…006. TG-03 giữ nguyên: tin **không** có phương pháp Entry, nguồn, timeframe, trạng thái.
+
+| ID | Trạng thái | Quy tắc | Câu hỏi |
+|---|---|---|---|
+| TG-11 | LOCKED (chủ dự án) | *(Làm rõ TG-05)* Giao nhận **at-least-once trong hạn gửi**: một quyết định `READY` chỉ được gửi khi `now − processed_at ≤ telegram.delivery.max_delay_seconds` (gồm bằng); quá hạn → trạng thái `EXPIRED`, chỉ lưu, không gửi. Hạn gửi chưa chốt (`null`) → không gửi gì (fail closed). Đã có bản ghi giao nhận thành công (Telegram trả `message_id`) cho (tín hiệu, loại tin, đích) → không gửi lại. Crash giữa lúc Telegram nhận và lúc ghi trạng thái có thể gây gửi trùng – chấp nhận; không tuyên bố exactly-once. | Q-077, Q-110 |
+| TG-12 | LOCKED (chủ dự án) | Gửi bằng Bot API `sendMessage` qua HTTPS với thư viện chuẩn Python. Token trong `.env` (`TELEGRAM_BOT_TOKEN`), danh sách đích trong `.env` (`TELEGRAM_CHAT_IDS`, phân tách bằng dấu phẩy); mỗi đích theo dõi giao nhận độc lập. Đích chỉ từ cấu hình tin cậy, không bao giờ từ tín hiệu/dữ liệu thị trường. Chỉ gửi đi (không nhận lệnh). | Q-073 |
+| TG-13 | LOCKED (chủ dự án) | *(Làm rõ TG-03)* Ngoài các trường TG-02/TG-10, tin có đúng ba dòng phụ: `ID: <signal_id>`, `Time: <giờ chạm, YYYY-MM-DD HH:MM> UTC`, câu cảnh báo "Tín hiệu tham khảo — không tự đặt lệnh." | – |
+| TG-14 | LOCKED (chủ dự án) | Giá hiển thị với số chữ số thập phân của `trade_tick_size`. SL/TP (đã làm tròn theo RISK-016) hiển thị nguyên giá trị; dải Entry làm tròn **khi hiển thị** theo hướng mở rộng ra ngoài (`entry_low` xuống, `entry_high` lên). Logic chạm/R:R/leverage không đổi. | Q-072, Q-111 |
+| TG-15 | LOCKED (chủ dự án) | Leverage hiển thị = `leverage_theoretical` làm tròn **xuống** số nguyên (`52x`); < 1 → `N/A`; không áp mức tối đa của sàn. R:R hiển thị = `rr_net` của RiskPlan, 2 chữ số thập phân, làm tròn xuống. | Q-100 |
+| TG-16 | LOCKED (chủ dự án) | Giá trong tin là giá của nguồn dữ liệu tín hiệu, **không quy đổi**; dòng leverage ghi hợp đồng tham chiếu ("Leverage (<sàn> <hợp đồng>, tham khảo)"); câu cảnh báo thêm "Giá theo nguồn dữ liệu <nguồn>, có thể lệch giá sàn giao dịch."; tên nguồn/sàn lấy từ config (GEN-02). | Q-105 |
+| TG-17 | LOCKED (chủ dự án) | Retry: tối đa **3** lần thử mỗi đích (kể cả lần có kết quả không rõ); sau lần thứ n chờ `5 s × 2^(n−1)`, hoặc `retry_after` của Telegram nếu lớn hơn; luôn trong hạn gửi TG-11; lỗi cấu hình/quyền/nội dung (400/401/403/404 và 4xx khác) không retry. | – |
+
+Mẫu thông báo hiện hành (TG-02, TG-03, TG-10, TG-13…TG-16; văn bản thuần, không Markdown/HTML – D-020; giá trị lấy từ fixture offline, **không** phải giá live):
+
+```text
+XAUUSD — BUY
+Xu hướng: UPTREND
+Entry: 97.57 - 98.40
+SL: 96.52
+TP: 104.60
+R:R: 3.25
+Leverage (Binance XAUUSDT, tham khảo): 52x
+ID: sig_964577aec85f070fb3187b64
+Time: 2026-01-14 07:05 UTC
+Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu MT5, có thể lệch giá sàn giao dịch.
 ```
 
 ## 9. Quy trình thay đổi quy tắc
@@ -363,6 +392,7 @@ Leverage (Binance XAUUSDT): {leverage}x
 | 2026-11-17 | V1.1 + LEV | Thêm 7.2 (LEV-001…004) và TG-10 – LOCKED (yêu cầu chủ dự án): đòn bẩy lý thuyết Binance Futures XAUUSDT, hiển thị cùng R:R trong tin. Không đổi rule LOCKED khác; TG-02/TG-03 giữ nguyên văn. | DEC-LEV-001 |
 | 2026-11-17 | V1.1 + Trendline | Thêm TREND-008…TREND-011 (4.1) – LOCKED, quyết định trực tiếp của chủ dự án trước Prompt #09: anchor_2 theo nhãn HL/LH, đường chỉ ACTIVE nếu Dow cùng chiều lúc hình thành, phá strict theo tick, dải chạm = `h` ENTRY-003. Không đổi rule khác. | DEC-TREND-001 |
 | 2026-11-20 | V1.1 + Signal (Prompt #15) | Thêm §8.1 SIGNAL-001…006 – LOCKED, quyết định trực tiếp của chủ dự án trước khi code Prompt #15: định danh = `zone_id`, lần chạm đầu tiêu thụ vùng, một sự kiện bất biến, không gửi muộn/hồi tố (chỉ quote live trong giới hạn tuổi), JSON + JSONL, leverage trên giá vào bất lợi nhất. Q-074 (ngưỡng tuổi) giữ `null`. Không đổi rule khác. | DEC-SIGNAL-001 |
+| 2026-11-21 | V1.1 + Telegram (Prompt #17) | Thêm §8.2 TG-11…TG-17 – LOCKED, quyết định trực tiếp của chủ dự án trước khi code tầng gửi: at-least-once trong hạn gửi (`null` → không gửi), Bot API stdlib + danh sách chat trong `.env`, ba dòng phụ ID/giờ/cảnh báo, giá theo tick + dải Entry mở rộng khi hiển thị, leverage nguyên làm tròn xuống, R:R net 2 chữ số xuống, giá nguồn không quy đổi, retry 3 lần 5 s × 2^n. TG-07 → SUPERSEDED. Không đổi rule khác. | DEC-TG-001 |
 | 2026-11-19 | V1.1 + Risk (Prompt #13) | Thêm RISK-014…RISK-018 (7.1) – LOCKED, quyết định trực tiếp của chủ dự án trước khi code Prompt #13: phí null → loại (phí theo tỷ lệ giá mỗi phía), pivot SL = HL/LH xác nhận muộn nhất ngoài vùng, làm tròn giữ ràng buộc, ENTRY-005 SL/TP chạm trước kiểm tra ở Risk, mốc hợp lưu = thành viên tạo muộn nhất. Không đổi rule khác. | DEC-RISK-001 |
 | 2026-11-19 | V1.1 + Entry (Prompt #12) | ENTRY-011 → SUPERSEDED; thêm ENTRY-013 (khóa trendline/retest gồm leg) – LOCKED, quyết định của chủ dự án (Q-104). Không đổi rule khác. | DEC-ENTRY-002 |
 | 2026-11-18 | V1.1 + Entry | Thêm ENTRY-009…ENTRY-012 (5.1) – LOCKED, quyết định trực tiếp của chủ dự án trước Prompt #11: spread của `h` = spread nến H1 đã đóng, chạm = quote nằm trong vùng (gồm biên), một ứng viên mỗi tham chiếu (không tạo lại), retest = HL/LH gần nhất và leg = `latest_impulse`. Không đổi rule khác. | DEC-ENTRY-001 |

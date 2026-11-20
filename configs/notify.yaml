@@ -1,0 +1,43 @@
+# Telegram Notification Engine V1.1 (signal bot, Context 09). OUTBOUND NOTIFICATION ONLY:
+# nothing here places, modifies or closes an order, connects to a broker / exchange account or
+# receives commands (TG-01, TG-06, ARCH-001...008, ENG-56).
+#
+# Values marked LOCKED restate the owner decision DEC-TG-001 (TG-11...TG-17) and are checked on
+# load: a different value is refused (ENG-14, ENG-52). Secrets are NOT stored here: the bot token
+# and the chat id allowlist are read from `.env` through the variable names below (ENG-40).
+telegram:
+  algorithm: telegram_v1_1                 # TG-11...TG-17 (DEC-TG-001)
+  # Master switch (technical). false -> nothing is ever sent, whatever the signal (default).
+  enabled: false
+  channel: telegram                        # ARCH-006, TG-12
+  transport: bot_api_https_stdlib          # TG-12 (Q-073): Bot API sendMessage, Python stdlib HTTP
+  api_base_url: https://api.telegram.org   # trusted constant, https only; never taken from an event
+  request_timeout_seconds: 10              # technical (D-020 PROPOSED), > 0
+  parse_mode: plain_text                   # D-020: no Markdown / HTML entity parsing -> no escaping
+  secrets:                                 # names of the .env variables, never their values (ENG-40)
+    token_env: TELEGRAM_BOT_TOKEN          # TG-12
+    chat_ids_env: TELEGRAM_CHAT_IDS        # TG-12: comma-separated allowlist of destinations
+  delivery:
+    semantics: at_least_once_with_deadline # TG-11 (Q-077, Q-110)
+    # TG-11: deadline counted from SignalDecision.processed_at. null = not decided yet ->
+    # nothing is sent (fail closed); decide together with quote.max_age_seconds (Q-074).
+    max_delay_seconds: null
+    max_attempts: 3                        # TG-17 (per destination, unknown outcomes included)
+    backoff_base_seconds: 5.0              # TG-17: wait 5 s x 2^(n-1) after attempt n
+    backoff_factor: 2.0                    # TG-17
+    honor_retry_after: true                # TG-17: wait max(backoff, Telegram retry_after)
+  format:
+    extra_lines: [signal_id, touched_at_utc, disclaimer]   # TG-13 (no method, no timeframe: TG-03)
+    price_decimals: trade_tick_size        # TG-14 (Q-072): decimals of the symbol tick size
+    entry_band_rounding: outward           # TG-14 (Q-111): entry_low down, entry_high up (display)
+    rr_value: rr_net                       # TG-15 (Q-100 c)
+    rr_decimals: 2                         # TG-15
+    rr_rounding: down                      # TG-15
+    leverage_rounding: floor_integer       # TG-15 (Q-100 a)
+    leverage_below_one: not_available      # TG-15 (Q-100 b): "N/A"
+    leverage_exchange_cap: none            # TG-15: no exchange maximum applied (no API call)
+    price_conversion: none                 # TG-16 (Q-105): prices of the data source, unconverted
+    # TG-16: display labels (configuration, never hardcoded - GEN-02). They change with the data
+    # source / reference contract (Prompt #23), not in code.
+    price_source_label: MT5
+    leverage_exchange_label: Binance

@@ -5,20 +5,22 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 
 ## Trạng thái hiện tại
 
-- **Current Context:** 07 – SL / TP / Risk Engine · **Completed Prompt:** #13 (triển khai – 2026-11-19). Trạng thái ROADMAP: **IMPLEMENTED – READY FOR REVIEW**. Trước khi code, chủ dự án quyết định 7 điểm → [DEC-RISK-001](decisions/DEC-RISK-001.md) (RISK-014…018 LOCKED + viết hàm leverage). **Live alert / Telegram vẫn DISABLED.**
-- **Next Prompt:** #14 (Context 07 B – Review, kiểm thử sâu, bàn giao). Bàn giao chi tiết: mục "Bàn giao Context 07 – Prompt #14" bên dưới. **Không** làm Signal Engine (Context 08) trước khi #14 xong.
+- **Current Context:** 09 – Telegram Notification · **Completed Prompt:** #17 (triển khai – 2026-11-21). Trạng thái ROADMAP: **IMPLEMENTED – OFFLINE FUNCTIONAL; LIVE BLOCKED**. D-020 PROPOSED (Q-112). **Telegram live: chưa gửi tin thật nào; smoke test live chưa chạy.**
+- **Next Prompt:** #18 (Context 09 B – Telegram Notification Engine – Deep Review, Regression Testing & Final Handoff). Bàn giao chi tiết: mục "Bàn giao Context 09 – Prompt #18" bên dưới.
+- Context 08: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-109), không đổi ở Prompt #17.
 - Code:
-  - `src/gold_forecast/market_data/` (02), `strategy/swing/` (03), `strategy/dow/` (04), `strategy/trendline/` (05), `strategy/entry/` (06), **`strategy/risk/` (07)**.
-  - Config `configs/strategy.yaml`: `swing`, `dow`, `trendline`, `entry`, **`risk`** (LOCKED kiểm tra khi load; `slippage_ticks_per_side: 1`, **`fees: null`** → mọi plan REJECTED), **`futures_leverage`** (5/5 USDT, nhãn `binance_futures` / `XAUUSDT`).
-  - Hướng dẫn: [swing_engine.md](swing_engine.md), [dow_engine.md](dow_engine.md), [trendline_engine.md](trendline_engine.md), [entry_engine.md](entry_engine.md), **[risk_engine.md](risk_engine.md)**.
-  - Chưa có Signal/Telegram/Store.
-- Test (2026-11-19, Prompt #13, Python 3.13.7):
-  - `pytest` **1893 passed / 6 skipped** (1734 + 151 test Risk + 8 module cấu trúc).
-  - Risk `-W error`: **151 passed**.
-  - `ruff check .` / `ruff format --check .`: PASS.
-  - **MT5 LIVE: UNVERIFIED.** Chi tiết + E2E dữ liệu thật: [TEST_REPORT.md](TEST_REPORT.md).
-- Dữ liệu: `data/raw` không bị sửa. E2E chỉ đọc qua script tạm ngoài repo.
-- Git: Prompt #13 đã commit + push lên `main` theo yêu cầu của chủ dự án (2026-11-19).
+  - `src/gold_forecast/market_data/` (02), `strategy/swing/` (03), `strategy/dow/` (04), `strategy/trendline/` (05), `strategy/entry/` (06), `strategy/risk/` (07), `signals/` (08), **`notify/` (09)**.
+  - Config: `configs/strategy.yaml` `swing`, `dow`, `trendline`, `entry`, `risk` (`fees: null`), `futures_leverage`, `signal` (LOCKED); `configs/market_data.yaml` `quote.max_age_seconds: null` (Q-074); `configs/base.yaml` `paths.signals_dir: data/signals`; **`configs/notify.yaml` `telegram` (LOCKED TG-11…TG-17 kiểm tra khi load; `enabled: false`, `delivery.max_delay_seconds: null`)**; `.env.example` thêm `TELEGRAM_BOT_TOKEN=`, `TELEGRAM_CHAT_IDS=` (rỗng).
+  - Hướng dẫn: [swing_engine.md](swing_engine.md), [dow_engine.md](dow_engine.md), [trendline_engine.md](trendline_engine.md), [entry_engine.md](entry_engine.md), [risk_engine.md](risk_engine.md), [signal_engine.md](signal_engine.md), **[telegram_engine.md](telegram_engine.md)**.
+  - Script: `scripts/11_telegram.py` (kiểm tra cấu hình/bí mật + xem trước tin, **offline, không bao giờ gửi**). Chưa có runtime (Context 11).
+- Test (2026-11-21, Prompt #17, Python 3.13.7 – `.venv`):
+  - `pytest` **2311 passed / 6 skipped** (`mt5_live`).
+  - Telegram: **242** test mới (`tests/test_notify_*.py`); Notify + Signal + cấu trúc + an toàn `-W error`: **545 passed**.
+  - `ruff check .` / `ruff format --check .` / `git diff --check`: PASS.
+  - **TELEGRAM LIVE SMOKE TEST: NOT RUN (UNVERIFIED). MT5 LIVE: UNVERIFIED.** Chi tiết: [TEST_REPORT.md](TEST_REPORT.md).
+- Dữ liệu: `data/raw` không bị sửa; test Telegram chỉ ghi vào `tmp_path`; không request mạng nào (fixture `no_network`).
+- Git: Prompt #13 đã commit + push (`75fe096`); thay đổi Prompt #14, #15, #16 **và** #17 **chưa commit** (chờ chủ dự án cho phép; quy ước: một commit mỗi prompt – thay đổi nằm chung trong cây làm việc).
+- **Lộ trình (D-018):** sau Prompt #22 – #23 chuyển nguồn sang Binance USDⓈ-M Futures BTCUSDT, #24 kiểm thử lại; Q-108 phải chốt trước #23. Telegram Engine không phụ thuộc MT5/symbol: chỉ đổi `price_source_label` / `leverage_exchange_label` / `futures_leverage.contract` trong config.
 
 ### Quy tắc đã khóa ([STRATEGY_RULES.md](STRATEGY_RULES.md))
 
@@ -28,9 +30,9 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 | Swing | SWG-01…04, SWING-001…020, SWING-021…023 (delegation) | DEC-SWING-001, DEC-SWING-002, DEC-AGENT-001 |
 | Dow | DOW-01…06, DOW-11…22 (+ D-014 LOCKED) | Prompt #00, DEC-PACK, Q-101 |
 | Trendline | TL-01…06, TREND-001…011 (+ D-015 LOCKED) | Prompt #00, DEC-PACK, DEC-AGENT-001, DEC-TREND-001, Q-102 |
-| Entry | ENT-01…06, ENT-08, ENTRY-001…010, ENTRY-012, ENTRY-013 (ENTRY-011 SUPERSEDED) (+ D-016 LOCKED) | Prompt #00, DEC-PACK, DEC-ENTRY-001, DEC-ENTRY-002 |
-| SL/TP/Risk | SL-04, TP-01…04, TP-06, RISK-001…010, RISK-011…013 (delegation), **RISK-014…018** | Prompt #00, DEC-PACK, DEC-AGENT-001, **DEC-RISK-001** |
-| Telegram | TG-01…06, TG-08, TG-09 | D-001, DEC-PACK |
+| Entry | ENT-01…06, ENT-08, ENTRY-001…010, ENTRY-012, ENTRY-013 (+ D-016 LOCKED) | Prompt #00, DEC-PACK, DEC-ENTRY-001, DEC-ENTRY-002 |
+| SL/TP/Risk | SL-04, TP-01…04, TP-06, RISK-001…018 (+ D-017 LOCKED) | Prompt #00, DEC-PACK, DEC-AGENT-001, DEC-RISK-001 |
+| Telegram / Signal | TG-01…06, TG-08, TG-09, SIGNAL-001…006, **TG-11…TG-17** (TG-07 SUPERSEDED) | D-001, DEC-PACK, DEC-SIGNAL-001, **DEC-TG-001** |
 | Leverage (hiển thị) | LEV-001…004, TG-10 | DEC-LEV-001 |
 | Kỹ thuật | ENG-01…57 | ENGINEERING_RULES |
 
@@ -41,23 +43,21 @@ Truy vết ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md)):
 | Swing | 1.2b, 4.3, 4.4 | như Prompt #08 | SWING-017 (ATR PARITY UNVERIFIED) |
 | Dow | 1.3, 1.9 | như Prompt #08 | – |
 | Trendline | 1.4, 1.10, 4.8, 4.9 | TL-01…06, TREND-001…011 | – |
-| Entry | 1.5, 1.11, 4.10, 4.11, 4.12 | ENT-01…06, ENTRY-001…006, ENTRY-008…010, ENTRY-012, ENTRY-013 (ENTRY-005 nay VERIFIED qua RISK-017) | ENTRY-007 (cảnh báo 08/09, Q-074), ENT-08 |
-| Risk | 1.6, 1.7, 1.12, 1.14, 4.12 | SL-04, TP-01…04, RISK-001…006, RISK-009, RISK-011…018, LEV-002 | RISK-007, RISK-008 (Q-074, Store 08), RISK-010 (backtest 10), LEV-001/003/004 (08/09, Q-099) |
+| Entry | 1.5, 1.11, 4.10…4.12 | ENT-01…06, ENTRY-001…006, ENTRY-008…010, ENTRY-012, ENTRY-013 | ENTRY-007 (live, Q-074), ENT-08 |
+| Risk | 1.6, 1.7, 1.12, 4.12, 4.13 | SL-04, TP-01…04, RISK-001…006, RISK-009, RISK-011…018, LEV-002 | RISK-007, RISK-008, RISK-010 |
+| Signal | 1.8, 1.13, 1.14, 1.15, 4.14, 4.15 | SIGNAL-001…006, TG-08, TG-09, LEV-003, LEV-004 (offline) | – |
+| Telegram | 1.8, 1.14, 1.16, 4.16 | TG-01 (static), TG-02…05, TG-10, TG-11…TG-17, LEV-001, ENG-40/41 phía Telegram (**offline**) | TG-06 (như GEN-04); live UNVERIFIED |
 
 ### Câu hỏi còn mở / live blockers
 
-- **Mới (Prompt #13):** Q-106 (xác nhận D-017 – nghiệm thu 07), Q-107 (OPTIONAL – nhánh dự phòng Protected của RISK-001 không chạy được với RISK-015).
-- **Phí giao dịch:** `fees: null` → không plan nào VALID (đúng RISK-004/RISK-014). Chủ dự án nhập `entry_rate` / `exit_rate` thật khi muốn có tín hiệu (không phải câu hỏi mở – việc cấu hình).
-- Q-098: xác nhận D-013 (Swing). Q-105 (giá MT5 ↔ Binance XAUUSDT – 08/09).
-- **Live blockers (không che giấu):** SWING-017 ATR parity **UNVERIFIED**; Q-074 (độ tươi quote – mọi quote hiện `FRESHNESS_UNKNOWN`); Q-097 (runtime 08); Q-096 (Python 3.11); Q-095 / D-012 PROPOSED.
-- Theo context:
-  - Risk (07): Q-106 trước nghiệm thu; Q-107 tùy chọn; Q-099 (giá Entry cho leverage – Context 08).
-  - Signal (08): Q-004, Q-070, Q-071, Q-074, Q-075, Q-099, Q-105.
-  - Telegram (09): Q-072, Q-073, Q-077, Q-100, Q-105.
-  - Backtest (10): Q-080; hiệu năng batch (~9,5 ms/nến toàn lịch sử cho Swing→Entry).
-  - Paper run (11): Q-005, Q-081.
-  - Quản trị: Q-001, Q-003, Q-006, Q-007.
-- Decision PROPOSED: D-007…D-013, **D-017**. Decision đã duyệt: D-014, D-015, D-016, DEC-LEV-001, DEC-TREND-001, DEC-ENTRY-001, DEC-ENTRY-002, **DEC-RISK-001**.
+- **Mới (Prompt #17):** Q-112 (xác nhận D-020 – nghiệm thu 09). **Đã đóng (DEC-TG-001):** Q-072, Q-073, Q-077, Q-100, Q-105, Q-110, Q-111.
+- Q-109 (xác nhận D-019 – nghiệm thu 08).
+- **Q-074:** `quote.max_age_seconds` **và** hạn gửi Telegram `telegram.delivery.max_delay_seconds` đều `null` → không gì gửi được; chốt trước paper run.
+- **Phí giao dịch:** `fees: null` → mọi plan REJECTED (RISK-014).
+- Q-098 (D-013 Swing), Q-108 (migration – #23).
+- **Live blockers (không che giấu):** SWING-017 ATR parity **UNVERIFIED**; Q-074; hạn gửi TG-11 `null`; `telegram.enabled: false`; chưa có token/chat thật, smoke test Telegram live chưa chạy; Q-097 (runtime); Q-096 (Python 3.11); Q-095 / D-012 PROPOSED; phí chưa nhập.
+- Theo context: Backtest (10): Q-080. Paper run (11): Q-005, Q-081, Q-074 (ngưỡng/nhịp chạy + hạn gửi), Q-097. Migration (#23/#24): Q-108. Quản trị: Q-001, Q-003, Q-006, Q-007.
+- Decision PROPOSED: D-007…D-013, D-019, **D-020**. Decision đã duyệt: D-014…D-017, DEC-LEV-001, DEC-TREND-001, DEC-ENTRY-001, DEC-ENTRY-002, DEC-RISK-001, DEC-SIGNAL-001, **DEC-TG-001**. Ghi nhận lộ trình: D-018.
 
 ### Module bị chặn
 
@@ -65,47 +65,88 @@ Truy vết ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md)):
 |---|---|
 | Market Data (02) | IMPLEMENTED + VALIDATED (MT5 thật); chấp nhận làm nền offline; live chưa |
 | Swing (03) | IMPLEMENTED + REVIEWED; chờ nghiệm thu + Q-098; live cần parity ATR |
-| Dow (04) | IMPLEMENTED + REVIEWED – READY FOR ACCEPTANCE (offline); live cần parity ATR |
-| Trendline (05) | COMPLETED (offline) |
-| Entry (06) | COMPLETED (offline); live cần parity ATR + Q-074 |
-| Risk (07) | **IMPLEMENTED – READY FOR REVIEW** (Prompt #13); #14 review; Q-106 |
-| Signal (08), Telegram (09), Backtest (10) | BLOCKED bởi các câu hỏi ở trên |
+| Dow (04) | IMPLEMENTED + REVIEWED – READY FOR ACCEPTANCE (offline) |
+| Trendline (05), Entry (06), Risk (07) | COMPLETED (offline) |
+| Signal (08) | OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE BLOCKED; Q-109 |
+| Telegram (09) | **IMPLEMENTED – OFFLINE FUNCTIONAL; LIVE BLOCKED** (Prompt #17); review #18; Q-112 |
+| Backtest (10), Paper run (11) | Q-080; Q-005, Q-081, Q-074, Q-097 |
 
-## Bàn giao Context 07 – Prompt #14 (SL / TP / Risk Engine – Review, Deep Testing & Final Handoff)
+## Bàn giao Context 09 – Prompt #18 (Telegram Notification Engine – Deep Review, Regression Testing & Final Handoff)
 
-**Trạng thái Context 07:** IMPLEMENTED – READY FOR REVIEW sau Prompt #13. Xem [risk_engine.md](risk_engine.md), [TEST_REPORT.md](TEST_REPORT.md), [D-017](DECISIONS.md), [DEC-RISK-001](decisions/DEC-RISK-001.md).
+**Trạng thái Context 09:** IMPLEMENTED – OFFLINE FUNCTIONAL; **LIVE BLOCKED** (Prompt #17). Xem [telegram_engine.md](telegram_engine.md), [DEC-TG-001](decisions/DEC-TG-001.md), [D-020](DECISIONS.md), [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §9.1, §9.2, [STRATEGY_RULES.md](STRATEGY_RULES.md) §8.2.
 
-**Rule phải đọc trước Prompt #14**: SL-04, TP-01…04, TP-06, RISK-001…018 (§7.1 – gồm RISK-014…018 mới), LEV-001…004; ENTRY-003, ENTRY-005, ENTRY-008, DOW-18.
+**Rule phải đọc trước Prompt #18:** TG-01…06, TG-08…TG-17, SIGNAL-001…006, LEV-001…004, ARCH-001…008, ENG-12/13, ENG-40/41, ENG-56, ENG-63; Q-112 (D-020 (a)…(i)), Q-074, Q-109.
 
-**API thật** (`gold_forecast.strategy.risk`):
-- `RiskEngine(entry_run=, dow_run=, h1_series=, spec=, settings=)` – kiểm tra đầu vào một lần (`input_problems`, `is_blocked`); `.assess(touch, alerted=frozenset())` → `RiskPlan`; `.assess_many(touches)`; `assess_risk(...)` một lần.
-- `RiskPlan` (`models.py`): `status`, `reject_reasons` (`RejectReason`), `notes`, giá (`worst_entry`, `sl_price`, `tp_price`, `tp_2r_price`, `tp_4r_price`, `tp_ext_price`), `stop: StopReference`, `opposing_levels`, `obstacles`, `extension_level`, R:R (`rr_net`, `rr_gross`, `rr_net_excl_fees`), `pre_entry_hit`, thời điểm (`computed_at`, `structure_as_of`, `setup_created_at`), hash phiên bản, `to_dict()`. Hợp đồng: [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §8.
-- Hàm thuần: `sl_buffer`, `round_to_tick`, `rounding_direction`, `round_for`, `worst_entry`, `CostModel`, `meets_ratio`, `gross_rr`, `resolve_stop_reference`, `opposing_levels`, `find_obstacles`, `extension_level`, `plan_targets`, `tp_2r_price`, `reached_before_entry`.
-- `compute_futures_leverage(side, entry, sl, *, settings=LeverageSettings, computed_at)` → `FuturesLeverage` (không gắn vào `RiskPlan`).
+### 1. API thật (`gold_forecast.notify`)
 
-**Gợi ý trọng tâm review #14** (không tự sửa rule LOCKED):
-1. Đối chiếu từng bước `engine._Assessment` với RISK-001…018 (bảng [risk_engine.md](risk_engine.md) §3); kiểm tra lại phía giá BUY Bid / SELL Ask và công thức chi phí với `fees` khác 0 (`tests/test_risk_pricing.py`).
-2. Biên: SL đúng 4·ATR, spread đúng 0,15·ATR (đã có cho spread), level đúng `TP_2R` (đã có ở mức hàm), `TP_ext` đúng 2,5R, `TP_ext` ≥ `TP_4R` bằng nhau, tick 0,1 / 0,25 (GEN-02), vùng rộng/hẹp khác nhau, giá vào lệch lưới tick.
-3. RISK-017: nến chạm SL và TP cùng lúc; SELL ở phía Ask với spread nến khác spread lần chạm; vùng hợp lưu có thành viên tạo khác nến (RISK-018 – hiện chỉ có test cùng nến tạo).
-4. Quote live (`ObservationKind.QUOTE`) vs mô hình nến; khoảng cách xa giữa `state_as_of` và `observed_at` (cuối tuần – đã có 1 test).
-5. Hiệu năng `assess_many` trên toàn lịch sử (151 chạm: ~5,5 s gồm `structure_at` hai lần mỗi chạm) – Context 10 có thể cần cache.
-6. Q-106 (D-017) và Q-107 trình chủ dự án.
+```python
+settings = load_telegram_settings()                       # configs/notify.yaml (TelegramConfigError nếu sai LOCKED / thiếu khóa)
+service = build_notification_service(settings=, spec=SymbolSpecification, store=DeliveryStore(dir), environ=None, opener=None, clock=None)
+service.handle(decision) -> NotificationOutcome           # một SignalDecision; tối đa một lần thử mỗi đích
+service.handle_many(signal_ledger.ready())                # poll / restart
+NotificationService(settings=, spec=, transport=, destinations=, store=, state=, clock=, secrets=)   # test / tiêm phụ thuộc
+assess_eligibility(decision, now=, settings=, symbol=) -> Eligibility       # thuần
+format_signal_message(signal, tick_size=, settings=) -> str                 # thuần; MessageFormatError
+BotApiTransport(token, api_base_url=, timeout_seconds=, opener=).send_message(chat_id, text) -> SendResult   # không bao giờ ném lỗi
+classify_response(status, body, secrets=) -> SendResult                     # thuần
+DeliveryStore(dir).load() / .record(state, record) / .read_log()
+```
 
-**Fixture tái sử dụng:** `tests/risk_fixtures.py` (`buy_confluence`, `sell_confluence`, `quote_touches`, `engine`, `ZERO_FEES`, `fees(rate)`, `CONFIG`); kịch bản E của `tests/entry_fixtures.py`; pipeline công thức `tests/test_risk_pipeline.py::plans_of`.
+### 2. Hợp đồng
+- Chỉ `SignalDecision` `READY` mới tới transport (BLOCKED / REJECTED / SUPPRESSED_DUPLICATE / object khác → `IneligibleReason`, không bản ghi). Không tính lại bất kỳ giá/cổng nào.
+- `delivery_id = dlv_ + sha256(signal_id | trade_signal | telegram | destination_ref)`; `destination_ref = dst_ + sha256(telegram | chat_id)`; `message_id` = bằng chứng.
+- Trạng thái: `SENDING` → `DELIVERED` / `RETRY_WAIT` / `FAILED` / `EXPIRED`; ba trạng thái cuối không ghi đè.
+- Thứ tự: claim `SENDING` ghi trước → gửi → kết quả ghi sau. **At-least-once trong hạn gửi; không exactly-once**; cửa sổ trùng: crash/lỗi ghi sau khi Telegram nhận (restart → gửi lại, `unknown_outcomes` +1), timeout.
+- Bí mật: chỉ `.env`; không trong file store, log, `repr`, lỗi (test).
+
+### 3. Fixture tái sử dụng
+`tests/notify_fixtures.py` (`LIVE_SIM` = enabled + hạn 60 s – **mô phỏng**, `REPO_TG`, `FakeTelegramTransport` (kịch bản `ok/transient/rate_limited/permanent/unknown`, ngoại lệ, `delay`), `FakeClock`, `ready("buy"|"sell")`, `blocked()`, `rejected()`, `suppressed()`, `with_zone`, `with_signal`, `signal_variant`, `service(...)`, `FAKE_TOKEN`, `CHAT_A/B`); fixture `no_network` trong `tests/conftest.py` (bắt buộc cho mọi test Telegram: `pytestmark = pytest.mark.usefixtures("no_network")`).
+
+### 4. Checklist review Prompt #18
+1. Rà từng nhánh `NotificationService.handle` / `_deliver_one` / `_after_send` / `_expire_all`: thứ tự ghi, trạng thái cuối, đếm `attempts` / `unknown_outcomes`, ranh giới hạn gửi (gồm bằng), retry rơi sau hạn → EXPIRED.
+2. `classify_response` với các phản hồi thật của Bot API (nhóm bị nâng cấp `migrate_to_chat_id`, 400 "message is too long", 403 bot bị chặn, 429 `retry_after`); kiểm tra redirect bị từ chối; `URLError` lý do khác (SSL).
+3. Định dạng: biên làm tròn theo tick (0.05, 0.25, 1, 1e-5), symbol unicode dài, BUY/SELL đối xứng; xác nhận lại không có thông tin TG-03.
+4. Đồng thời: nhiều luồng; xác nhận ràng buộc **một tiến trình ghi** mỗi store (cân nhắc khóa file – cần quyết định, không tự thêm).
+5. Store: snapshot/log lệch nhau sau crash, file hỏng, NaN, schema lạ.
+6. Bí mật: quét log/lỗi/file với token/chat giả; `repr`; ngoại lệ có URL.
+7. Tích hợp với Signal: `is_new and deliverable` → `handle`; `ledger.ready()` sau restart; signal ledger không bị sửa.
+8. **Smoke test Telegram live**: chỉ khi chủ dự án cho phép rõ ràng + cung cấp token/chat test; chạy riêng (không trong pytest), tin thử nội dung trung tính, ghi kết quả thật vào TEST_REPORT. Không bật `enabled` trong repo.
+9. Không nới `quote.max_age_seconds`, parity ATR, phí, hạn gửi. Live vẫn tắt cho tới khi SWING-017, Q-074, hạn gửi TG-11, phí, Q-097 được chốt/xác minh.
+10. Trình chủ dự án Q-112 (D-020) và Q-109 (D-019) để nghiệm thu 08/09.
 
 **Lệnh chạy lại:**
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
-pytest tests/test_risk_pricing.py tests/test_risk_levels.py tests/test_risk_engine.py tests/test_risk_replay.py tests/test_risk_pipeline.py tests/test_risk_leverage.py tests/test_risk_safety.py -W error
+pytest tests/test_notify_formatter.py tests/test_notify_eligibility.py tests/test_notify_transport.py tests/test_notify_service.py tests/test_notify_pipeline.py tests/test_notify_safety.py -W error
 pytest
 ruff check .
 ruff format --check .
+git diff --check
+python scripts/11_telegram.py --preview
 ```
 
-**Rủi ro còn mở:** SWING-017, Q-074, Q-097, Q-096, Q-098, Q-105, Q-106, Q-107; phí chưa nhập; trùng setup qua restart cần Signal Store (Context 08).
+**Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-11-21 – Context 09, Prompt #17 – Telegram Notification Engine V1.1 (triển khai)
+
+**Đã làm**
+- Khôi phục trạng thái: Prompt #16 có code + test (chưa commit, cùng #14/#15); Signal Engine OFFLINE VERIFIED, contract bàn giao đọc từ code (`SignalDecision.deliverable`, `SignalLedger.ready()`, `TradeSignal`). Đối chiếu TG-01…10, SIGNAL-001…006, LEV-001…004, Q-072/073/077/100/105/110/111 (mở), Q-004/070/071/075/099 (đóng), Q-074 (`null`).
+- **Trước khi code** (memory: chốt gap cùng chủ dự án): trình 8 câu hỏi; chủ dự án chọn phương án đề xuất cho cả 8 → [DEC-TG-001](decisions/DEC-TG-001.md), TG-11…TG-17 LOCKED, TG-07 SUPERSEDED. Xung đột prompt ↔ TG-03 (prompt muốn hiển thị phương pháp Entry và H4/H1) → giữ TG-03 (rule LOCKED thắng prompt).
+- Code `src/gold_forecast/notify/`: `settings.py` (LOCKED kiểm tra khi load, `TelegramCredentials` từ `.env`), `models.py`, `eligibility.py`, `formatter.py`, `transport.py` (`BotApiTransport` stdlib, không redirect, `classify_response`), `store.py`, `service.py`. `config.load_notify_config`, `configs/notify.yaml`, `.env.example`, `scripts/11_telegram.py` (offline).
+- Test mới (242): `test_notify_formatter.py` (75), `test_notify_eligibility.py` (21), `test_notify_transport.py` (51), `test_notify_service.py` (42), `test_notify_pipeline.py` (10, E1…E8 của prompt), `test_notify_safety.py` (43); `tests/notify_fixtures.py`; fixture `no_network` (`tests/conftest.py`); `test_project_structure.py` (module + file mới).
+- Lỗi tự phát hiện khi viết test và đã sửa: regex token/chat id dùng `match` + `$` chấp nhận ký tự xuống dòng ở cuối → `fullmatch`.
+- Tài liệu: telegram_engine.md (mới), DEC-TG-001 (mới), STRATEGY_RULES §8.2 + TG-07, DECISIONS (DEC-TG-001, D-020), OPEN_QUESTIONS (7 câu đóng, Q-112), DATA_CONTRACTS §8.1/§9/§9.1/§9.2, RULE_TRACEABILITY (1.8, 1.14, 1.16, 4.16, ENG-40/41), TECHNICAL_SPEC §11, architecture.md, TEST_REPORT, ROADMAP, CLAUDE.md, AGENTS.md, file này.
+
+**Quyết định áp dụng**: TG-01…06, TG-08…TG-17, SIGNAL-003/004, LEV-001/004, ARCH-001…008, ENG-12/13/40/41/56/63. Không sửa rule LOCKED nào ngoài việc thêm TG-11…17 theo quyết định chủ dự án.
+
+**Khác biệt so với mô tả prompt** (repository thắng): không hiển thị phương pháp Entry / khung H4-H1 (TG-03); Signal contract không có trạng thái PENDING/EXPIRED/INVALIDATED (chỉ READY/BLOCKED/REJECTED/SUPPRESSED_DUPLICATE) – chỉ READY được gửi; không có `leverage_display` trên đối tượng (formatter tính theo TG-15); không có symbol giao dịch tách riêng – dòng leverage ghi hợp đồng tham chiếu, giá là giá nguồn (TG-16); văn bản thuần thay cho MarkdownV2/HTML (ít rủi ro nhất, không cần escape).
+
+**Test**: `pytest` 2311 passed / 6 skipped; Notify + Signal + cấu trúc + an toàn `-W error` 545 passed; ruff PASS; `git diff --check` PASS. **Telegram live smoke test: NOT RUN.** MT5 LIVE UNVERIFIED.
+
+**Vấn đề tồn tại**: Q-112, Q-109, Q-074 + hạn gửi TG-11 (`null`), phí chưa nhập, SWING-017 (live tắt), Q-097, Q-096, Q-098, Q-108; một tiến trình ghi mỗi store. Prompt #14…#17 chưa commit.
 
 ### 2026-11-20 – Context 08, Prompt #16 – Review, kiểm thử sâu & bàn giao Signal Engine
 
@@ -553,7 +594,140 @@ ruff format --check .
 
 **Test**: xem [TEST_REPORT.md](TEST_REPORT.md) – mục 2026-11-17.
 
-## Lưu trữ – chỉ dẫn cũ (đã thực hiện)
+## Lưu trữ – chỉ dẫn cũ
+
+### Chỉ dẫn cho Context 09 – Prompt #17 (viết ở Prompt #16; đã thực hiện ở Prompt #17, 2026-11-21)
+
+**Trạng thái Context 08:** OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; **LIVE BLOCKED** (Prompt #16). Xem [signal_engine.md](signal_engine.md), [D-019](DECISIONS.md) (mục 1–14), [DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md), [DATA_CONTRACTS.md](DATA_CONTRACTS.md) §9, §9.1.
+
+**Rule phải đọc trước Prompt #17:** TG-01…10, SIGNAL-001…006, TREND-006, LEV-001…004, ARCH-001…008, ENG-40/41 (secret), Q-072, Q-073, Q-077, Q-100, Q-105, Q-110, Q-111.
+
+**Trình chủ dự án trước khi code #17** (memory: chốt gap cùng chủ dự án trước prompt sau): Q-073 (kênh/thư viện), Q-077 (at-least-once / at-most-once), Q-110 (hạn gửi READY đã lưu), Q-072 + Q-100 + Q-111 (định dạng số, leverage, hướng làm tròn dải Entry), Q-105 (giá MT5 ↔ XAUUSDT trong tin). Không tự chọn.
+
+#### 1. API thật (`gold_forecast.signals`)
+
+```python
+engine = SignalEngine(risk_engine=, entry_run=, settings=, leverage_settings=, ledger=store.load(symbol, settings.ledger_hash))
+processing = engine.process(touch, processed_at=now_utc, persist=store.record)  # SignalProcessing(decision, is_new, ledger)
+engine.process_many(touches, processed_at=None, persist=None)   # replay: processed_at = observed_at
+engine.ledger.ready()            # mọi quyết định READY theo thứ tự xử lý (đầu vào "outbox" của 09)
+engine.ledger.get(zone_id)       # quyết định đã lưu của một setup
+store.load(symbol, ledger_hash) / store.record(processing) / store.read_log()
+SignalDecision.from_dict(d) / .to_dict()   # bất biến kiểm tra khi nạp (R4)
+```
+
+Tầng 09 **đọc** `SignalDecision` / `TradeSignal`; không gọi `RiskEngine`, không đọc Entry/Dow, không tính lại gì.
+
+#### 2. Quyết định nào được giao cho tầng thông báo
+
+| `outcome` | Giao cho 09? | Ghi chú |
+|---|---|---|
+| `READY` | **Có** – chỉ khi `decision.deliverable` (= READY) | Có `signal: TradeSignal`; READY ⇒ `observation_kind = QUOTE`, `observed_at ≤ processed_at` (bất biến) |
+| `BLOCKED` | **Không bao giờ** | `gate_reasons` (`quote_freshness_unresolved`, `observation_not_live_quote`, `processed_late`, `observation_after_processing`, `atr_parity_unverified`, `plan_touch_mismatch`, `trend_state_inconsistent`, `leverage_unavailable`; tạm thời không lưu: `inputs_unverified`, `symbol_mismatch`). Có thể có `TradeSignal` để kiểm toán – **không gửi** |
+| `REJECTED` | Không | `risk_reasons` = mã `RejectReason` của Risk, nguyên văn |
+| `SUPPRESSED_DUPLICATE` | Không | Trả lời tạm, không lưu |
+
+Quy tắc giao: `processing.is_new and processing.decision.deliverable` → đưa vào hàng gửi. `is_new=False` (polling / retry / restart) **không** phải tín hiệu mới.
+
+#### 3. Định danh và bảo đảm thật
+
+- `signal_id` = `decision_id` = `sig_` + sha256(symbol | timeframe | `zone_id`)[:24] – xác định, không phụ thuộc quote, đồng hồ, tiến trình (SIGNAL-001). Cùng vùng → cùng id qua polling, retry, restart, replay (test).
+- Signal Engine bảo đảm: **tối đa một quyết định cho mỗi setup** (mỗi `zone_id`; ứng viên không thuộc hai vùng đã quyết định); với `persist=store.record`, quyết định được **ghi xong trước khi được trả về** (lỗi ghi = chưa quyết định, thử lại được). Một READY đã lưu luôn còn trong `ledger.ready()` sau restart (bàn giao at-least-once cho 09).
+- Signal Engine **không** bảo đảm gửi đúng một lần. Định danh tin nhắn / lần gửi (`NotificationRecord`: `channel`, `message_id`, `attempts`, `first_attempt_at`, `sent_at`, `last_error`) là của 09, tách khỏi `signal_id`. Khóa idempotent phía 09 = `signal_id`; Telegram Bot API không có khóa idempotent (Q-077).
+- Đồng thời: khóa trong một engine; **một tiến trình ghi** cho mỗi thư mục store (không khóa file). 09 nên lưu trạng thái gửi ở file riêng (vd. `data/signals/notifications.jsonl` / snapshot) – **không** sửa `signal_ledger.json` (quyết định bất biến, SIGNAL-003).
+
+#### 4. Thời gian
+
+| Trường | Nghĩa |
+|---|---|
+| `signal.setup_created_at` | Lúc ứng viên (thành viên tham chiếu) được tạo = đóng nến H1 |
+| `signal.structure_as_of` / `decision.structure_as_of` | Đóng nến H1 cuối trước cửa sổ quan sát (trạng thái cấu trúc được đọc) |
+| `signal.touched_at` = `decision.observed_at` | Lúc quote chạm được biết (live) / lúc nến đóng (replay) |
+| `decision.processed_at` | Đồng hồ ở rìa do người gọi truyền (live); = `observed_at` khi replay |
+| `confirmed_at` | Không có ở Signal (đã kiểm ở Swing/Dow/Trendline/Entry). Không có `created_at`/`event_time` riêng |
+
+Tất cả UTC, ISO-8601 `+00:00`. Gửi muộn một READY đã lưu (sau crash/restart): **chưa có rule – Q-110** (đề xuất: hạn gửi tính từ `processed_at`, quá hạn → không gửi, chỉ lưu).
+
+#### 5. Trường hiển thị (TG-02, TG-10) – chỉ đọc, không tính lại
+
+`signal.symbol`, `signal.side` (`BUY`/`SELL`), `signal.trend_label` (`UPTREND`/`DOWNTREND`), `signal.entry_low`, `signal.entry_high`, `signal.sl_price`, `signal.tp_price`, `signal.rr` (= `rr_net`, Q-100 (c)), `signal.leverage.leverage_theoretical` + `signal.leverage.contract` (`XAUUSDT`). Chưa có `leverage_display` (làm tròn: Q-100). **Cấm trong tin** (TG-03): lý do, `gate_reasons`/`risk_reasons`, trạng thái, `timeframe`, `sources`, id nội bộ.
+
+Lưu ý định dạng: giá mang nhiễu float và dải Entry **chưa làm tròn tick** (vd. `entry_low = 97.575`, `entry_high = 98.39999999999999` với tick 0,01) – định dạng theo `digits`/`trade_tick_size` và hướng làm tròn: Q-072, Q-111. Giá là giá broker `symbol` trên `price_basis` (MT5 XAUUSD), không phải giá XAUUSDT (Q-105).
+
+#### 6. Ví dụ payload (fixture offline `tests/risk_fixtures.py` kịch bản E, **không phải giá live**; READY chỉ có với công tắc mô phỏng phí 0 / tuổi 30 s / parity PASSED)
+
+```json
+{"decision_id": "sig_964577aec85f070fb3187b64", "outcome": "READY", "gate_reasons": [], "risk_reasons": [],
+ "observed_at": "2026-01-14T07:05:00+00:00", "processed_at": "2026-01-14T07:05:02+00:00", "observation_kind": "QUOTE",
+ "signal": {"signal_id": "sig_964577aec85f070fb3187b64", "symbol": "XAUUSD", "side": "BUY", "trend_label": "UPTREND",
+  "entry_low": 97.575, "entry_high": 98.39999999999999, "sl_price": 96.52, "tp_price": 104.6, "rr": 3.252631578947355,
+  "setup_created_at": "2026-01-14T07:00:00+00:00", "touched_at": "2026-01-14T07:05:00+00:00", "price_basis": "bid", "status": "CREATED",
+  "leverage": {"contract": "XAUUSDT", "entry_price": 98.39999999999999, "sl_price": 96.52, "leverage_theoretical": 52.34042553191501,
+   "margin_usdt": 5.0, "target_loss_usdt": 5.0, "formula_version": "LEV-002/v1", "includes_costs": false}}}
+```
+
+SELL READY (mô phỏng): `sig_d43773f7b2a9a4c5b0711524`, DOWNTREND, Entry 101,9–102,725, SL 103,98, TP 95,40, R:R 3,0857, leverage 48,99. Cùng BUY với cổng repo: `BLOCKED` `["quote_freshness_unresolved", "atr_parity_unverified"]` (giữ `signal`, không gửi). Cấu hình repo đầy đủ: `REJECTED` `["cost_model_incomplete"]`, `signal: null`. Quote chưa chạm (Ask 98,41 > 98,40): không có `TouchEvent` → không có quyết định.
+
+#### 7. Checklist Prompt #17
+
+1. Không gửi gì ngoài `READY` mới (`is_new`) hoặc READY trong `ledger.ready()` chưa có `NotificationRecord` – theo chính sách Q-077 / Q-110 do chủ dự án chốt.
+2. Formatter thuần (không mạng) theo §9.1 + TG-10; test cấm lý do / trạng thái / timeframe (TG-03); định dạng số theo Q-072/Q-100/Q-111.
+3. Sender ở rìa, token trong `.env` (ENG-40), che bí mật trong log/lỗi (ENG-41); unit test dùng fake, **không** gọi mạng thật.
+4. Trạng thái gửi `NOTIFYING/NOTIFIED/NOTIFY_FAILED` (DATA_CONTRACTS §9, PROPOSED) lưu riêng, khóa `signal_id`; retry/rate limit theo rule chốt; crash giữa "gửi" và "ghi" → theo Q-077, không tuyên bố exactly-once.
+5. Giữ nguyên mọi cổng: không tự nới `quote.max_age_seconds`, parity ATR, phí. Live vẫn tắt cho tới khi SWING-017, Q-074, Q-097, phí được chốt/xác minh.
+6. Không import Telegram vào `signals/` hay `strategy/` (test `test_signal_safety.py`, `test_eng_13_*`).
+
+**Fixture tái sử dụng:** `tests/signal_fixtures.py` (`signal_engine`, `SIM_SIGNAL`, `REPO_SIGNAL`, `parity_passed`, `soon`, `LEVERAGE`), `tests/risk_fixtures.py` (`buy_confluence`, `sell_confluence`, `quote_touches`, `quote`, `ZERO_FEES`, `CONFIG`), `tests/test_signal_review.py` (`_decisions`: READY/READY/BLOCKED/REJECTED).
+
+**Lệnh chạy lại:**
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+pytest tests/test_signal_engine.py tests/test_signal_store.py tests/test_signal_replay.py tests/test_signal_safety.py tests/test_signal_review.py -W error
+pytest
+ruff check .
+ruff format --check .
+git diff --check
+```
+
+**Rủi ro còn mở:** SWING-017, Q-074, Q-097, Q-096, Q-098, Q-105, Q-108, Q-110, Q-111; phí chưa nhập; một tiến trình ghi store; sổ tăng tuyến tính (không TTL – chưa có rule).
+
+(đã thực hiện)
+
+### Chỉ dẫn cho Context 08 – Prompt #16 (viết ở Prompt #15; đã thực hiện ở Prompt #16, 2026-11-20)
+
+**Trạng thái Context 08:** IMPLEMENTED – READY FOR REVIEW sau Prompt #15. Xem [signal_engine.md](signal_engine.md), [D-019](DECISIONS.md), [DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md).
+
+**Rule phải đọc trước Prompt #16**: SIGNAL-001…006 (§8.1), TG-01…10, TREND-006, ENTRY-004…010, RISK-004…008, LEV-001…004, SWING-017.
+
+**API thật** (`gold_forecast.signals`):
+- `SignalEngine(risk_engine=, entry_run=, settings=, leverage_settings=, ledger=)`; `.process(touch, processed_at=)` → `SignalProcessing(decision, is_new, ledger)`; `.process_many(touches, processed_at=None)` (replay: `observed_at`); `.ledger`.
+- `decide(touch, plan, entry_state=, atr_parity_status=, settings=, leverage_settings=, processed_at=)` (thuần); `live_gate_reasons(touch, processed_at=, settings=, atr_parity_status=)`.
+- `SignalDecision` (`outcome`, `gate_reasons`, `risk_reasons`, `signal`, `deliverable`, `to_dict`/`from_dict`); `TradeSignal` (DATA_CONTRACTS §9); `SignalLedger` (`get`, `add`, `consumed`, `touch_ledger()`, `ready()`, JSON); `SignalStore(dir)` (`load(symbol, ledger_hash)`, `record`, `save`, `append`, `read_log`); `SignalSettings` (`params_hash`, `ledger_hash`), `load_signal_settings()`.
+
+**Gợi ý trọng tâm review #16** (không tự sửa rule LOCKED):
+1. Đối chiếu từng nhánh `decide` / `process` với SIGNAL-001…006 và bảng [signal_engine.md](signal_engine.md) §3; thứ tự ưu tiên giữa lỗi nhất quán, REJECTED và cổng an toàn.
+2. Store: crash giữa snapshot và log (log thiếu dòng), file snapshot bị khóa/không ghi được trên Windows, nhiều tiến trình cùng ghi (hiện không khóa file – chỉ một tiến trình runtime), kích thước log.
+3. Biên thời gian: `processed_at` naive/không UTC, quote đúng giới hạn tuổi, DST, cuối tuần (fixture `weekend` ở `tests/test_risk_review.py`).
+4. Tương tác `TouchLedger` (Entry) ↔ `SignalLedger.touch_ledger()` sau restart: không chạm nào bị phát hiện lại.
+5. Hợp lưu: vùng hợp lưu so với vùng đơn của cùng ứng viên ở các nến khác nhau (SIGNAL-002, SUPPRESSED_DUPLICATE).
+6. Q-109 (D-019) trình chủ dự án; Q-074 (ngưỡng tuổi) vẫn `null` – không tự chọn.
+7. Chuẩn bị Context 09: `TradeSignal` đủ cho TG-02/TG-10 (symbol, side, trend_label, entry_low/high, SL, TP, rr, leverage); TG-03 cấm lý do/trạng thái/timeframe trong tin.
+
+**Fixture tái sử dụng:** `tests/signal_fixtures.py` (`signal_engine`, `SIM_SIGNAL`, `REPO_SIGNAL`, `parity_passed`, `soon`, `LEVERAGE`), `tests/risk_fixtures.py`, `tests/test_risk_review.py::weekend`.
+
+**Lệnh chạy lại:**
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+pytest tests/test_signal_engine.py tests/test_signal_store.py tests/test_signal_replay.py tests/test_signal_safety.py -W error
+pytest
+ruff check .
+ruff format --check .
+git diff --check
+```
+
+**Rủi ro còn mở:** SWING-017, Q-074, Q-097, Q-096, Q-098, Q-105, Q-108; phí chưa nhập; không khóa file cho nhiều tiến trình ghi store.
 
 ### Chỉ dẫn cho Context 05 – Prompt #10 (viết ở Prompt #09; đã thực hiện ở Prompt #10, 2026-11-17)
 
