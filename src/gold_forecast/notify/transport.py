@@ -154,12 +154,17 @@ class BotApiTransport:
     def send_message(self, chat_id: str, text: str) -> SendResult:
         """POST one plain-text message; classified, never raises. Implements TG-12, TG-17."""
         secrets = self._secrets(chat_id)
-        if not text or len(text) > TELEGRAM_MAX_MESSAGE_CHARS:
+        if not isinstance(text, str) or not text or len(text) > TELEGRAM_MAX_MESSAGE_CHARS:
             return SendResult(SendOutcome.PERMANENT, error="invalid_message_length")
-        payload = json.dumps({"chat_id": chat_id, "text": text}, ensure_ascii=False)
+        try:  # review R5 (Prompt #18): an unencodable text is refused, never raised
+            payload = json.dumps({"chat_id": chat_id, "text": text}, ensure_ascii=False).encode(
+                "utf-8"
+            )
+        except (TypeError, ValueError):
+            return SendResult(SendOutcome.PERMANENT, error="invalid_message_encoding")
         request = urllib.request.Request(
             f"{self._base}/bot{self._token}/sendMessage",
-            data=payload.encode("utf-8"),
+            data=payload,
             headers={"Content-Type": "application/json; charset=utf-8"},
             method="POST",
         )

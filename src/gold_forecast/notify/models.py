@@ -173,8 +173,20 @@ class DeliveryRecord:
             raise ValueError("delivery_id must be delivery_id(signal, type, channel, destination)")
         if not self.destination_ref.startswith("dst_"):
             raise ValueError("destination_ref must be a pseudonym (never the chat id)")
-        if isinstance(self.attempts, bool) or not isinstance(self.attempts, int):
-            raise ValueError("attempts must be an integer")
+        object.__setattr__(self, "status", DeliveryStatus(self.status))
+        # review R4 (Prompt #18): restored content is checked as strictly as built content
+        for name in ("attempts", "unknown_outcomes"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{name} must be an integer")
+        if not isinstance(self.last_error, str):
+            raise ValueError("last_error must be a string")
+        if self.text_sha256 is not None and not (
+            isinstance(self.text_sha256, str)
+            and len(self.text_sha256) == 64
+            and all(c in "0123456789abcdef" for c in self.text_sha256)
+        ):
+            raise ValueError("text_sha256 must be a SHA-256 hex digest")
         if not 0 <= self.unknown_outcomes <= self.attempts:
             raise ValueError("need 0 <= unknown_outcomes <= attempts")
         if self.deadline_at < self.processed_at:
@@ -237,6 +249,8 @@ class DeliveryRecord:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DeliveryRecord:
         """Rebuild from ``to_dict`` output; invalid content raises (fail closed)."""
+        if not isinstance(data, dict):
+            raise ValueError("a delivery record must be a JSON object")
         return cls(
             schema=data["schema"],
             delivery_id=data["delivery_id"],
@@ -306,6 +320,11 @@ class DeliveryState:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DeliveryState:
         """Rebuild from ``to_dict`` output; invalid content raises (fail closed)."""
-        if data.get("schema") != "telegram_deliveries/v1":
-            raise ValueError(f"unknown delivery state schema {data.get('schema')!r}")
-        return cls(tuple(DeliveryRecord.from_dict(r) for r in data["records"]))
+        # review R1 (Prompt #18): a non-object snapshot is refused as invalid content
+        if not isinstance(data, dict) or data.get("schema") != "telegram_deliveries/v1":
+            schema = data.get("schema") if isinstance(data, dict) else type(data).__name__
+            raise ValueError(f"unknown delivery state schema {schema!r}")
+        records = data["records"]
+        if not isinstance(records, list) or not all(isinstance(r, dict) for r in records):
+            raise ValueError("delivery state records must be a list of objects")
+        return cls(tuple(DeliveryRecord.from_dict(r) for r in records))

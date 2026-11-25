@@ -323,7 +323,7 @@ class NotificationService:
         )
         self._write(claim)  # raises -> nothing sent
         result = self._send(chat_id, text)
-        after = self._now()
+        after = self._after_clock(now)
         final = self._after_send(claim, result, after)
         self._write_after_send(final)
         action = {
@@ -341,6 +341,19 @@ class NotificationService:
             final.last_error,
         )
         return DestinationResult(ref, action, final, result)
+
+    def _after_clock(self, now: pd.Timestamp) -> pd.Timestamp:
+        """Edge time once Telegram answered, never earlier than the attempt (review R3, Prompt
+        #18): a failing or backward clock must not discard a known result - losing Telegram's
+        ``message_id`` would leave ``SENDING`` and cause a resend after a restart."""
+        try:
+            after = self._now()
+        except Exception as exc:  # noqa: BLE001 - the send result must still be recorded
+            logger.warning(
+                "clock() failed after send (%s); using the attempt time", type(exc).__name__
+            )
+            return now
+        return max(after, now)
 
     def _send(self, chat_id: str, text: str) -> SendResult:
         assert self._transport is not None

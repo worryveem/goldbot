@@ -103,8 +103,14 @@ def _plain(value: str, name: str, limit: int) -> str:
     """A one-line printable label (no control / format characters, bounded length)."""
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise MessageFormatError(f"{name} must be a non-empty label of at most {limit} chars")
-    if any(unicodedata.category(ch)[0] == "C" for ch in value):
-        raise MessageFormatError(f"{name} contains control characters")
+    # review R2 (Prompt #18): line / paragraph separators (Zl, Zp) would add message lines
+    if any(
+        unicodedata.category(ch)[0] == "C" or unicodedata.category(ch) in ("Zl", "Zp")
+        for ch in value
+    ):
+        raise MessageFormatError(f"{name} contains control or line separator characters")
+    if value != value.strip():
+        raise MessageFormatError(f"{name} has leading or trailing whitespace")
     return value
 
 

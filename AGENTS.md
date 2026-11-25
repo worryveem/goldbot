@@ -61,3 +61,14 @@ ruff format --check .
 ```
 
 Ngôn ngữ: giải thích, README, `docs/` bằng tiếng Việt; identifier, tên file, comment, docstring bằng tiếng Anh.
+
+## 6.Chế độ Tối giản Token (Minimal Token Mode)
+
+- Chỉ đọc các tệp tin liên quan.
+- Thực hiện trực tiếp các tác vụ.
+- Tránh phân tích và giải thích không cần thiết.
+- Không tạo báo cáo, bản tóm tắt hoặc tài liệu bàn giao.
+- Tuân thủ nghiêm ngặt mọi quy tắc đã được khóa (LOCKED).
+- Chạy các kiểm thử cần thiết và khắc phục lỗi.
+- Chỉ cập nhật tiến độ công việc hiện có.
+- Phản hồi cuối cùng: DONE (Hoàn tất) hoặc BLOCKED (Bị chặn) kèm theo lý do ngắn gọn.

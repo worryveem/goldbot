@@ -5,6 +5,23 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-11-25 – Context 09, Prompt #18 – Review & regression Telegram Engine
+
+Môi trường: Windows 11, `.venv` Python 3.13.7. Không gửi Telegram thật, không request mạng (`no_network`, transport giả).
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS – 2348 passed / 6 skipped** (665 s) |
+| Notify + Signal + cấu trúc, warning = lỗi | `pytest tests/test_notify_*.py tests/test_signal*.py tests/test_project_structure.py -W error` | 0 | **PASS – 578 passed** |
+| Regression mới | `pytest tests/test_notify_review.py` | 0 | **PASS – 37**; khi bỏ bản sửa: 21 failed |
+| Lint / format / khoảng trắng | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | **PASS** |
+| Script offline | `python scripts/11_telegram.py` | 0 | `LIVE BLOCKED` |
+| **Telegram API live smoke test** | – | – | **NOT RUN – UNVERIFIED** (chưa được phép) |
+
+Lỗi phát hiện và đã sửa: R1 snapshot JSON không phải object → `AttributeError` (nay `DeliveryStoreError`); R2 nhãn chứa U+2028/U+2029 hoặc khoảng trắng đầu/cuối thêm dòng vào tin (nay `MessageFormatError`); R3 đồng hồ lỗi/chạy lùi sau khi Telegram đã trả lời làm mất `message_id` → `SENDING` → gửi trùng sau restart (nay dùng thời điểm thử, không bao giờ sớm hơn lần thử); R4 bản ghi bị sửa (bộ đếm không nguyên, `last_error` không phải chuỗi, `text_sha256` sai dạng, status lạ) được nạp (nay từ chối); R5 `BotApiTransport.send_message` ném lỗi với văn bản không mã hóa được (nay PERMANENT, không request). Kiểm tra thêm (PASS, không lỗi): phản hồi Bot API thật (nhóm nâng cấp, quá dài, 401/403/404 không retry, 429 `retry_after`), token/chat id bị che trong `description`, crash khi `SENDING` → restart gửi lại đúng một lần (`unknown_outcomes = 1`) rồi ALREADY_FINAL, tin đúng 10 dòng BUY/SELL.
+
+---
+
 ## 2026-11-21 – Context 09, Prompt #17 – Telegram Notification Engine V1.1 (triển khai)
 
 Môi trường: Windows 11, `.venv` Python **3.13.7** (Python 3.11 không có – Q-096, ENG-01 **không** VERIFIED). Không dùng terminal MT5, **không gửi Telegram thật, không request mạng nào** (fixture `no_network` chặn socket / `urlopen` trong mọi test Telegram; transport là `FakeTelegramTransport` hoặc opener giả). Coverage, mypy/pyright: repository không cấu hình – không chạy.

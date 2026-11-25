@@ -5,17 +5,17 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 
 ## Trạng thái hiện tại
 
-- **Current Context:** 09 – Telegram Notification · **Completed Prompt:** #17 (triển khai – 2026-11-21). Trạng thái ROADMAP: **IMPLEMENTED – OFFLINE FUNCTIONAL; LIVE BLOCKED**. D-020 PROPOSED (Q-112). **Telegram live: chưa gửi tin thật nào; smoke test live chưa chạy.**
-- **Next Prompt:** #18 (Context 09 B – Telegram Notification Engine – Deep Review, Regression Testing & Final Handoff). Bàn giao chi tiết: mục "Bàn giao Context 09 – Prompt #18" bên dưới.
+- **Current Context:** 09 – Telegram Notification · **Completed Prompt:** #18 (review + regression – 2026-11-25). Trạng thái ROADMAP: **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE UNVERIFIED / BLOCKED**. D-020 PROPOSED (Q-112). **Telegram live: chưa gửi tin thật nào; smoke test live NOT RUN (chưa được phép).**
+- **Next Prompt:** #19 (Context 10 A – Backtest & Validation; Q-080). Checklist #18 bên dưới đã thực hiện (mục 4: 1–7, 9 xong; 8 smoke test live NOT RUN; 10 Q-112/Q-109 vẫn chờ chủ dự án).
 - Context 08: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-109), không đổi ở Prompt #17.
 - Code:
   - `src/gold_forecast/market_data/` (02), `strategy/swing/` (03), `strategy/dow/` (04), `strategy/trendline/` (05), `strategy/entry/` (06), `strategy/risk/` (07), `signals/` (08), **`notify/` (09)**.
   - Config: `configs/strategy.yaml` `swing`, `dow`, `trendline`, `entry`, `risk` (`fees: null`), `futures_leverage`, `signal` (LOCKED); `configs/market_data.yaml` `quote.max_age_seconds: null` (Q-074); `configs/base.yaml` `paths.signals_dir: data/signals`; **`configs/notify.yaml` `telegram` (LOCKED TG-11…TG-17 kiểm tra khi load; `enabled: false`, `delivery.max_delay_seconds: null`)**; `.env.example` thêm `TELEGRAM_BOT_TOKEN=`, `TELEGRAM_CHAT_IDS=` (rỗng).
   - Hướng dẫn: [swing_engine.md](swing_engine.md), [dow_engine.md](dow_engine.md), [trendline_engine.md](trendline_engine.md), [entry_engine.md](entry_engine.md), [risk_engine.md](risk_engine.md), [signal_engine.md](signal_engine.md), **[telegram_engine.md](telegram_engine.md)**.
   - Script: `scripts/11_telegram.py` (kiểm tra cấu hình/bí mật + xem trước tin, **offline, không bao giờ gửi**). Chưa có runtime (Context 11).
-- Test (2026-11-21, Prompt #17, Python 3.13.7 – `.venv`):
-  - `pytest` **2311 passed / 6 skipped** (`mt5_live`).
-  - Telegram: **242** test mới (`tests/test_notify_*.py`); Notify + Signal + cấu trúc + an toàn `-W error`: **545 passed**.
+- Test (2026-11-25, Prompt #18, Python 3.13.7 – `.venv`):
+  - `pytest` **2348 passed / 6 skipped** (`mt5_live`).
+  - Telegram: **279** test (`tests/test_notify_*.py`, +37 `tests/test_notify_review.py`); Notify + Signal + cấu trúc `-W error`: **578 passed**.
   - `ruff check .` / `ruff format --check .` / `git diff --check`: PASS.
   - **TELEGRAM LIVE SMOKE TEST: NOT RUN (UNVERIFIED). MT5 LIVE: UNVERIFIED.** Chi tiết: [TEST_REPORT.md](TEST_REPORT.md).
 - Dữ liệu: `data/raw` không bị sửa; test Telegram chỉ ghi vào `tmp_path`; không request mạng nào (fixture `no_network`).
@@ -68,7 +68,7 @@ Truy vết ([RULE_TRACEABILITY.md](RULE_TRACEABILITY.md)):
 | Dow (04) | IMPLEMENTED + REVIEWED – READY FOR ACCEPTANCE (offline) |
 | Trendline (05), Entry (06), Risk (07) | COMPLETED (offline) |
 | Signal (08) | OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE BLOCKED; Q-109 |
-| Telegram (09) | **IMPLEMENTED – OFFLINE FUNCTIONAL; LIVE BLOCKED** (Prompt #17); review #18; Q-112 |
+| Telegram (09) | **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE BLOCKED** (Prompt #18, R1–R5 sửa); Q-112 |
 | Backtest (10), Paper run (11) | Q-080; Q-005, Q-081, Q-074, Q-097 |
 
 ## Bàn giao Context 09 – Prompt #18 (Telegram Notification Engine – Deep Review, Regression Testing & Final Handoff)
@@ -129,6 +129,13 @@ python scripts/11_telegram.py --preview
 **Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-11-25 – Context 09, Prompt #18 – Review & regression Telegram Engine
+
+- Review `notify/` (eligibility, formatter, transport, store, service), payload TG-02/TG-10/TG-13…16, dedup, retry/429, hạn gửi, restart, bí mật, tích hợp Signal → Telegram. Không đổi rule/strategy/kiến trúc. Sửa: R1 snapshot JSON không phải object → `AttributeError` (nay `DeliveryStoreError`); R2 nhãn chứa U+2028/U+2029 hoặc khoảng trắng đầu/cuối thêm dòng vào tin (nay `MessageFormatError`); R3 đồng hồ lỗi/chạy lùi sau khi Telegram đã trả lời làm mất `message_id` → `SENDING` → gửi trùng sau restart (nay dùng thời điểm thử, không bao giờ sớm hơn lần thử); R4 bản ghi bị sửa (bộ đếm không nguyên, `last_error` không phải chuỗi, `text_sha256` sai dạng, status lạ) được nạp (nay từ chối); R5 `BotApiTransport.send_message` ném lỗi với văn bản không mã hóa được (nay PERMANENT, không request).
+- File: `notify/models.py`, `formatter.py`, `service.py`, `transport.py`; test mới `tests/test_notify_review.py` (37; 21 đỏ khi bỏ bản sửa).
+- Test: `pytest` 2348 passed / 6 skipped; ruff check/format PASS; `git diff --check` PASS. **Telegram live smoke test: NOT RUN.** MT5 LIVE UNVERIFIED.
+- Tồn tại: Q-112, Q-109, Q-074 + hạn gửi TG-11 `null`, phí `null`, SWING-017, Q-097; một tiến trình (một instance) ghi mỗi store – không khóa file (cần quyết định chủ dự án nếu chạy nhiều tiến trình).
 
 ### 2026-11-21 – Context 09, Prompt #17 – Telegram Notification Engine V1.1 (triển khai)
 
