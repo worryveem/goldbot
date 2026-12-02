@@ -122,3 +122,16 @@ signal:                                      # Signal Engine V1.1 (Context 08) -
   leverage_entry: worst_entry                # SIGNAL-006 (Q-099): leverage on the worst-case entry + rounded SL
   # The quote age limit is quote.max_age_seconds of configs/market_data.yaml (Q-074, still null
   # -> no deliverable signal, fail closed).
+
+backtest:                                    # Backtest V1.1 (Context 10) - all LOCKED (DEC-BT-001, Q-080); simulation only
+  algorithm: backtest_v1_1                   # BT-001...BT-008
+  fill_price: worst_entry                    # BT-001: fill at RiskPlan.worst_entry + plan slippage / fees
+  same_bar_sl_tp: sl_first                   # BT-002: a bar reaching SL and TP counts as SL
+  entry_bar_tp: not_counted                  # BT-002: on the entry bar SL counts, TP never
+  gap_exit: bar_open_beyond_sl_tp_at_level   # BT-003: open beyond SL -> exit at the open; beyond TP -> at TP
+  overlap: every_signal                      # BT-004: every VALID first touch is an independent trade
+  open_trades: excluded                      # BT-005: trades open at the end are listed, not measured
+  in_sample_fraction: 0.7                    # BT-006: first 70 % of analysed H1 bars IS, last 30 % OOS
+  segment_by: entry_bar                      # BT-006: a trade belongs to the segment of its entry bar
+  pnl_units: [r, usdt, price]                # BT-007: net R, USDT = R x futures_leverage.target_loss_usdt, price/unit
+  acceptance: none                           # BT-008: report only, no threshold, no profitability claim

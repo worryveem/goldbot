@@ -5,8 +5,9 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 
 ## Trạng thái hiện tại
 
-- **Current Context:** 09 – Telegram Notification · **Completed Prompt:** #18 (review + regression – 2026-11-25). Trạng thái ROADMAP: **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE UNVERIFIED / BLOCKED**. D-020 PROPOSED (Q-112). **Telegram live: chưa gửi tin thật nào; smoke test live NOT RUN (chưa được phép).**
-- **Next Prompt:** #19 (Context 10 A – Backtest & Validation; Q-080). Checklist #18 bên dưới đã thực hiện (mục 4: 1–7, 9 xong; 8 smoke test live NOT RUN; 10 Q-112/Q-109 vẫn chờ chủ dự án).
+- **Current Context:** 10 – Backtest & Validation · **Completed Prompt:** #19 (triển khai – 2026-11-25). Trạng thái ROADMAP: **IMPLEMENTED – READY FOR REVIEW**. Q-080 đóng: chủ dự án chốt BT-001…BT-008 trước khi code ([DEC-BT-001](decisions/DEC-BT-001.md)).
+- **Next Prompt:** #20 (Context 10 B – review backtest, kiểm thử biên, E2E chỉ đọc trên `data/raw` – chưa chạy ở #19; với `fees: null` kỳ vọng 0 lệnh).
+- Context 09: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-112), LIVE UNVERIFIED; không đổi ở #19.
 - Context 08: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-109), không đổi ở Prompt #17.
 - Code:
   - `src/gold_forecast/market_data/` (02), `strategy/swing/` (03), `strategy/dow/` (04), `strategy/trendline/` (05), `strategy/entry/` (06), `strategy/risk/` (07), `signals/` (08), **`notify/` (09)**.
@@ -129,6 +130,14 @@ python scripts/11_telegram.py --preview
 **Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-11-25 – Context 10, Prompt #19 – Backtest Engine V1.1 (triển khai)
+
+- Chủ dự án chốt Q-080 (8 câu, chọn đề xuất): BT-001…BT-008 LOCKED – [DEC-BT-001](decisions/DEC-BT-001.md), STRATEGY_RULES §8.3, DECISIONS, OPEN_QUESTIONS (Q-080 đóng), AGENTS.md, ROADMAP.
+- Code mới `src/gold_forecast/backtest/` (`settings`, `simulator`, `metrics`, `engine`): `run_backtest_pipeline` (Market Data series → Swing HISTORICAL → Dow → Trendline → Entry → `replay_bar_touches` → Risk → Signal → `simulate_exit` → chỉ số ALL/IS/OOS) và `run_backtest` trên run có sẵn; lệnh = quyết định Signal mới có `TradeSignal`; `BacktestResult.to_dict()` JSON xác định. Config `configs/strategy.yaml` mục `backtest` (LOCKED). Hướng dẫn [backtest_engine.md](backtest_engine.md).
+- Strategy / engine trước không đổi; không gửi Telegram, không lệnh, không migration Binance.
+- Test mới `tests/test_backtest_{simulator,metrics,engine}.py` (+ module trong `test_project_structure.py`). `pytest` toàn bộ: 2381 passed / 6 skipped (`mt5_live`; 1 lỗi `test_trading_safety` do chuỗi cấm trong test mới đã sửa, chạy lại các file liên quan PASS); `ruff check .` / `ruff format --check .` PASS.
+- Chưa làm: E2E `data/raw`, TEST_REPORT chi tiết (Minimal Token Mode) → #20. Phí `null` → dữ liệu thật 0 lệnh (RISK-014).
 
 ### 2026-11-25 – Context 09, Prompt #18 – Review & regression Telegram Engine
 

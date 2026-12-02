@@ -369,6 +369,21 @@ Time: 2026-01-14 07:05 UTC
 Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu MT5, có thể lệch giá sàn giao dịch.
 ```
 
+### 8.3. Backtest V1.1 (BT) — LOCKED (chủ dự án)
+
+Nguồn: [DEC-BT-001](decisions/DEC-BT-001.md), chủ dự án quyết định ngày 2026-11-25 trước khi code Prompt #19 (đóng phần còn mở của Q-080). Chỉ mô phỏng (ARCH-007); không tối ưu theo kết quả (TP-06); không kết luận lợi nhuận (GEN-05).
+
+| ID | Trạng thái | Nội dung |
+|---|---|---|
+| BT-001 | LOCKED (chủ dự án) | Giá khớp mô phỏng = `RiskPlan.worst_entry` (BUY `entry_high` Ask, SELL `entry_low` Bid) + trượt giá và phí theo `CostModel` của plan. |
+| BT-002 | LOCKED (chủ dự án) | Nến chạm cả SL và TP → SL. Nến vào lệnh: SL tính nếu chạm, TP không tính. So sánh gồm bằng theo tick; BUY thoát theo Bid, SELL theo Ask = Bid + spread nến (như RISK-017); cờ `intrabar_ambiguous`. |
+| BT-003 | LOCKED (chủ dự án) | Nến mở vượt SL → thoát tại giá mở (phía giá thoát); mở vượt TP → thoát tại TP. |
+| BT-004 | LOCKED (chủ dự án) | Mỗi lần chạm đầu có plan VALID là một lệnh mô phỏng độc lập (cho phép chồng nhau); báo cáo số lệnh mở đồng thời tối đa. |
+| BT-005 | LOCKED (chủ dự án) | Lệnh còn mở khi hết dữ liệu: `OPEN`, loại khỏi chỉ số. |
+| BT-006 | LOCKED (chủ dự án) | IS/OOS theo thời gian: 70 % nến H1 phân tích đầu là IS, 30 % cuối là OOS; lệnh thuộc đoạn của nến vào lệnh; OOS không dùng để đổi tham số (ENG-34). |
+| BT-007 | LOCKED (chủ dự án) | Chỉ số theo R net, USDT = R × `futures_leverage.target_loss_usdt`, và giá/đơn vị: Win Rate, Net PnL, Profit Factor, Expectancy, Max Drawdown (theo thời điểm thoát), R:R thực tế. |
+| BT-008 | LOCKED (chủ dự án) | Không ngưỡng chấp nhận: chỉ báo cáo, không PASS/FAIL. |
+
 ## 9. Quy trình thay đổi quy tắc
 
 1. Xác định rule ID bị ảnh hưởng (hoặc đề xuất ID mới).
@@ -393,6 +408,7 @@ Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ li
 | 2026-11-17 | V1.1 + Trendline | Thêm TREND-008…TREND-011 (4.1) – LOCKED, quyết định trực tiếp của chủ dự án trước Prompt #09: anchor_2 theo nhãn HL/LH, đường chỉ ACTIVE nếu Dow cùng chiều lúc hình thành, phá strict theo tick, dải chạm = `h` ENTRY-003. Không đổi rule khác. | DEC-TREND-001 |
 | 2026-11-20 | V1.1 + Signal (Prompt #15) | Thêm §8.1 SIGNAL-001…006 – LOCKED, quyết định trực tiếp của chủ dự án trước khi code Prompt #15: định danh = `zone_id`, lần chạm đầu tiêu thụ vùng, một sự kiện bất biến, không gửi muộn/hồi tố (chỉ quote live trong giới hạn tuổi), JSON + JSONL, leverage trên giá vào bất lợi nhất. Q-074 (ngưỡng tuổi) giữ `null`. Không đổi rule khác. | DEC-SIGNAL-001 |
 | 2026-11-21 | V1.1 + Telegram (Prompt #17) | Thêm §8.2 TG-11…TG-17 – LOCKED, quyết định trực tiếp của chủ dự án trước khi code tầng gửi: at-least-once trong hạn gửi (`null` → không gửi), Bot API stdlib + danh sách chat trong `.env`, ba dòng phụ ID/giờ/cảnh báo, giá theo tick + dải Entry mở rộng khi hiển thị, leverage nguyên làm tròn xuống, R:R net 2 chữ số xuống, giá nguồn không quy đổi, retry 3 lần 5 s × 2^n. TG-07 → SUPERSEDED. Không đổi rule khác. | DEC-TG-001 |
+| 2026-11-25 | V1.1 + Backtest (Prompt #19) | Thêm §8.3 BT-001…BT-008 – LOCKED, quyết định trực tiếp của chủ dự án trước khi code Backtest (Q-080): khớp tại worst_entry, SL trước khi cùng nến, TP không tính trên nến vào, gap thoát tại giá mở (SL) / TP, mọi tín hiệu là lệnh độc lập, lệnh mở loại khỏi chỉ số, IS/OOS 70/30, R + USDT, không ngưỡng. Không đổi rule khác. | DEC-BT-001 |
 | 2026-11-19 | V1.1 + Risk (Prompt #13) | Thêm RISK-014…RISK-018 (7.1) – LOCKED, quyết định trực tiếp của chủ dự án trước khi code Prompt #13: phí null → loại (phí theo tỷ lệ giá mỗi phía), pivot SL = HL/LH xác nhận muộn nhất ngoài vùng, làm tròn giữ ràng buộc, ENTRY-005 SL/TP chạm trước kiểm tra ở Risk, mốc hợp lưu = thành viên tạo muộn nhất. Không đổi rule khác. | DEC-RISK-001 |
 | 2026-11-19 | V1.1 + Entry (Prompt #12) | ENTRY-011 → SUPERSEDED; thêm ENTRY-013 (khóa trendline/retest gồm leg) – LOCKED, quyết định của chủ dự án (Q-104). Không đổi rule khác. | DEC-ENTRY-002 |
 | 2026-11-18 | V1.1 + Entry | Thêm ENTRY-009…ENTRY-012 (5.1) – LOCKED, quyết định trực tiếp của chủ dự án trước Prompt #11: spread của `h` = spread nến H1 đã đóng, chạm = quote nằm trong vùng (gồm biên), một ứng viên mỗi tham chiếu (không tạo lại), retest = HL/LH gần nhất và leg = `latest_impulse`. Không đổi rule khác. | DEC-ENTRY-001 |

@@ -356,3 +356,7 @@ Mẫu một mục mới:
   11. `request_timeout_seconds: 10` (kỹ thuật); `api_base_url` chỉ `https://host` không path/user.
 - Lý do: hiện thực đúng DEC-TG-001; điểm văn bản không quyết định → cách thận trọng, fail closed, mỗi điểm có test.
 - Ảnh hưởng: code `notify/`, `configs/notify.yaml`, `config.load_notify_config`, `.env.example`, `scripts/11_telegram.py` (offline), test `tests/test_notify_*.py`, `tests/notify_fixtures.py`, fixture `no_network` (`tests/conftest.py`), `test_project_structure.py`. Market Data/Swing/Dow/Trendline/Entry/Risk/Signal không đổi.
+
+## DEC-BT-001 – Backtest: giá khớp mô phỏng, SL/TP cùng nến, gap, lệnh chồng, IS/OOS, đơn vị, ngưỡng
+
+- Ngày 2026-11-25, Prompt #19, chủ dự án quyết định trước khi code (đóng Q-080). Trạng thái **LOCKED**. Chi tiết: [decisions/DEC-BT-001.md](decisions/DEC-BT-001.md); rule BT-001…BT-008 trong STRATEGY_RULES §8.3.

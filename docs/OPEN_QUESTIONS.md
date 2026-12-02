@@ -209,7 +209,7 @@ Trước khi code, chủ dự án đã quyết định Q-072, Q-073, Q-077, Q-10
 
 | ID | Câu hỏi | Chặn |
 |---|---|---|
-| Q-080 | Mô hình khớp lệnh trong backtest với Entry dạng vùng (khớp khi chạm vùng? ở giá nào?), nến chạm cả SL và TP, phân chia in-sample/out-of-sample, chỉ số đánh giá và ngưỡng chấp nhận. *(Ghi chú DEC-ARCH-002: "khớp lệnh" ở đây là khớp **mô phỏng** trên dữ liệu lịch sử – ARCH-007.)* **→ ĐÓNG MỘT PHẦN 2026-11-17 (ENTRY-007, RISK-010 (chạm mô phỏng thận trọng, ưu tiên tick, đổi Ask/Bid); mô hình khớp, SL/TP cùng nến, IS/OOS, chỉ số còn mở; DEC-PACK)** | 10 |
+| Q-080 | Mô hình khớp lệnh trong backtest với Entry dạng vùng (khớp khi chạm vùng? ở giá nào?), nến chạm cả SL và TP, phân chia in-sample/out-of-sample, chỉ số đánh giá và ngưỡng chấp nhận. *(Ghi chú DEC-ARCH-002: "khớp lệnh" ở đây là khớp **mô phỏng** trên dữ liệu lịch sử – ARCH-007.)* **→ ĐÓNG MỘT PHẦN 2026-11-17 (ENTRY-007, RISK-010 (chạm mô phỏng thận trọng, ưu tiên tick, đổi Ask/Bid); mô hình khớp, SL/TP cùng nến, IS/OOS, chỉ số còn mở; DEC-PACK)** **→ CLOSED 2026-11-25 (BT-001…BT-008; [DEC-BT-001](decisions/DEC-BT-001.md))** | 10 |
 | Q-081 | Paper run: thời lượng, tiêu chí đạt để chuyển sang vận hành. *(Ghi chú DEC-ARCH-002: "vận hành" = vận hành bot thông báo Telegram, không phải giao dịch tự động – ARCH-005, ARCH-008.)* | 11 |
 
 ## J. Phân loại mức độ (cập nhật 2026-11-17, Prompt #02)
@@ -218,7 +218,7 @@ Trước khi code, chủ dự án đã quyết định Q-072, Q-073, Q-077, Q-10
 
 | Mức | Câu hỏi còn mở | Module chính | Chặn context |
 |---|---|---|---|
-| **CRITICAL** | Q-080 *(một phần)* | Backtest | 10 |
+| *Đã đóng* | Q-080 (DEC-BT-001, 2026-11-25) | Backtest | 10 |
 | **IMPLEMENTATION GATE** | Chạy kiểm thử parity ATR theo SWING-017 (chưa chạy → ATR PARITY UNVERIFIED, live alert tắt) | Swing, Runtime | 03 (live alert) |
 | IMPORTANT | Q-001, Q-003, Q-007 | Quản trị, phạm vi | – (không chặn kỹ thuật) |
 | IMPORTANT | Q-026 *(một phần)*, Q-028 *(một phần)* | Dow, Entry (chỉ mô tả) | – |
@@ -247,7 +247,7 @@ Ghi chú: Q-011, Q-015 đã được giải quyết hết phần còn lại bở
 | 04 – Dow, 05 – Trendline, 06 – Entry, 07 – Risk | Không câu hỏi mở chặn; *07:* hàm leverage (LEV-002) nhận giá làm tham số nên không bị Q-099 chặn; *Prompt #13–#14:* Risk đã code + review + test offline (DEC-RISK-001, D-017 LOCKED); Q-106, Q-107 đã đóng | Phụ thuộc thứ tự context. Các diễn giải PROPOSED trong TECHNICAL_SPEC cần chủ dự án xác nhận khi triển khai. *Prompt #07:* Dow đã code + test offline; Q-101 đã đóng (D-014 LOCKED). *Prompt #09–#10:* Trendline đã code + review + test offline; Q-102 đã đóng (D-015 LOCKED). |
 | 08 – Signal | *Prompt #15:* Q-004, Q-070, Q-071, Q-075, Q-099 đã đóng (DEC-SIGNAL-001); Q-074 giữ `null` (fail closed); Q-109 (xác nhận D-019) trước nghiệm thu. *Prompt #16:* review xong, Q-109 bổ sung (g)…(k) | OFFLINE VERIFIED; LIVE BLOCKED (Q-074, SWING-017, phí, Q-097) |
 | 09 – Telegram | Q-072, Q-073, Q-077, Q-100, Q-105, **Q-110**, **Q-111** (Prompt #16) | Contract bàn giao: AGENT_HANDOFF "Bàn giao Context 09 – Prompt #17" |
-| 10 – Backtest | Q-080 | |
+| 10 – Backtest | – (Q-080 đóng, DEC-BT-001) | |
 | 11 – Paper run | Q-005, Q-081 | |
 | 23 – Chuyển nguồn Binance BTCUSDT (D-018) | Q-108 | Sau Prompt #22; không chặn 08…22 |
 

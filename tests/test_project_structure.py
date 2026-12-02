@@ -176,6 +176,11 @@ CORE_MODULES = [
     "gold_forecast.notify.transport",
     "gold_forecast.notify.store",
     "gold_forecast.notify.service",
+    "gold_forecast.backtest",
+    "gold_forecast.backtest.settings",
+    "gold_forecast.backtest.simulator",
+    "gold_forecast.backtest.metrics",
+    "gold_forecast.backtest.engine",
 ]
 
 
