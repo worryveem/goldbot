@@ -207,7 +207,7 @@ class BacktestResult:
             "cost_model_complete": self.cost_model_complete,
             "notes": list(self.notes),
         }
-        payload = json.dumps(body, sort_keys=True).encode("utf-8")
+        payload = json.dumps(body, sort_keys=True, allow_nan=False).encode("utf-8")
         body["result_id"] = "bt_" + hashlib.sha256(payload).hexdigest()[:20]
         return body
 
@@ -284,17 +284,38 @@ def _blocked(
 
 
 def _max_concurrent(trades: list[SimulatedTrade]) -> int:
-    """Largest number of simultaneously open simulated trades (BT-004)."""
-    events: list[tuple[pd.Timestamp, int]] = []
+    """Largest number of simultaneously open simulated trades (BT-004).
+
+    At one instant the exits of trades opened earlier are applied first, then the entries,
+    then the exits of trades that open and close at that same instant (an SL on the entry
+    bar, a TP gap at the next open): such a trade still counts while it is open (review R1,
+    Prompt #20 - it used to cancel itself and hide an overlap).
+    """
+    times: dict[pd.Timestamp, list[int]] = {}
     for t in trades:
-        events.append((t.touched_at, 1))
+        slot = times.setdefault(t.touched_at, [0, 0, 0])
+        slot[1] += 1
         if t.exit_at is not None:
-            events.append((t.exit_at, -1))
+            done = times.setdefault(t.exit_at, [0, 0, 0])
+            done[2 if t.exit_at <= t.touched_at else 0] += 1
     best = current = 0
-    for _, delta in sorted(events, key=lambda e: (e[0], e[1])):  # exits before entries on ties
-        current += delta
+    for instant in sorted(times):
+        earlier_exits, entries, same_instant_exits = times[instant]
+        current += entries - earlier_exits
         best = max(best, current)
+        current -= same_instant_exits
     return best
+
+
+def _check_touch_order(touches: tuple[TouchEvent, ...] | list[TouchEvent]) -> None:
+    """Touches must be processed in time order (ENG-31): a later touch processed first would
+    consume a zone with knowledge of the future (review R2, Prompt #20)."""
+    for prev, cur in zip(touches, touches[1:], strict=False):
+        if cur.observed_at < prev.observed_at:
+            raise ValueError(
+                "touches must be in chronological order of observed_at "
+                f"({cur.observed_at.isoformat()} after {prev.observed_at.isoformat()})"
+            )
 
 
 def run_backtest(
@@ -331,6 +352,7 @@ def run_backtest(
     bars = _bars(h1_series, entry_run.analysis_start_utc, spec)
     if touches is None:
         touches = replay_bar_touches(entry_run, h1_series, spec).events
+    _check_touch_order(touches)
     recorder = _PlanRecorder(risk)
     engine = SignalEngine(
         risk_engine=recorder,  # type: ignore[arg-type]
@@ -416,7 +438,10 @@ def _simulate(
     usdt_per_r: float,
 ) -> SimulatedTrade:
     """Fill (BT-001) and exit (BT-002, BT-003) of one VALID signal."""
-    assert plan.risk_net is not None and plan.sl_price is not None and plan.tp_price is not None
+    if plan.risk_net is None or plan.sl_price is None or plan.tp_price is None:
+        raise ValueError(f"plan {plan.plan_id} carries a signal without SL / TP / net risk")
+    if plan.rr_net is None or not math.isfinite(plan.rr_net):  # review R3, Prompt #20
+        raise ValueError(f"plan {plan.plan_id} carries a signal without a finite net R:R")
     setup = TradeSetup(
         side=plan.side,
         fill_price=plan.worst_entry,
@@ -457,7 +482,7 @@ def _simulate(
         fill_price=setup.fill_price,
         sl_price=setup.sl_price,
         tp_price=setup.tp_price,
-        rr_planned=float(plan.rr_net) if plan.rr_net is not None else float("nan"),
+        rr_planned=float(plan.rr_net),
         risk_net=setup.risk_net,
         leverage=float(signal.leverage.leverage_theoretical),
         status=result.status,

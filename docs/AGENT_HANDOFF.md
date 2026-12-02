@@ -5,8 +5,8 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 
 ## Trạng thái hiện tại
 
-- **Current Context:** 10 – Backtest & Validation · **Completed Prompt:** #19 (triển khai – 2026-11-25). Trạng thái ROADMAP: **IMPLEMENTED – READY FOR REVIEW**. Q-080 đóng: chủ dự án chốt BT-001…BT-008 trước khi code ([DEC-BT-001](decisions/DEC-BT-001.md)).
-- **Next Prompt:** #20 (Context 10 B – review backtest, kiểm thử biên, E2E chỉ đọc trên `data/raw` – chưa chạy ở #19; với `fees: null` kỳ vọng 0 lệnh).
+- **Current Context:** 10 – Backtest & Validation · **Completed Prompt:** #20 (review – 2026-12-02). Trạng thái ROADMAP: **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE**. Sửa (regression `tests/test_backtest_review.py`): R1 `_max_concurrent` – lệnh mở/đóng cùng thời điểm (SL nến vào lệnh, TP gap nến sau) tự triệt tiêu → BT-004 báo thiếu; R2 touch không theo thứ tự thời gian → `ValueError` (ENG-31); R3 plan không có R:R net hữu hạn → `ValueError`, báo cáo từ chối `NaN`. Không đổi rule LOCKED. E2E trên `data/raw` vẫn chưa chạy (kỳ vọng 0 lệnh, `fees: null`).
+- **Next Prompt:** #21.
 - Context 09: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-112), LIVE UNVERIFIED; không đổi ở #19.
 - Context 08: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-109), không đổi ở Prompt #17.
 - Code:
@@ -14,6 +14,7 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
   - Config: `configs/strategy.yaml` `swing`, `dow`, `trendline`, `entry`, `risk` (`fees: null`), `futures_leverage`, `signal` (LOCKED); `configs/market_data.yaml` `quote.max_age_seconds: null` (Q-074); `configs/base.yaml` `paths.signals_dir: data/signals`; **`configs/notify.yaml` `telegram` (LOCKED TG-11…TG-17 kiểm tra khi load; `enabled: false`, `delivery.max_delay_seconds: null`)**; `.env.example` thêm `TELEGRAM_BOT_TOKEN=`, `TELEGRAM_CHAT_IDS=` (rỗng).
   - Hướng dẫn: [swing_engine.md](swing_engine.md), [dow_engine.md](dow_engine.md), [trendline_engine.md](trendline_engine.md), [entry_engine.md](entry_engine.md), [risk_engine.md](risk_engine.md), [signal_engine.md](signal_engine.md), **[telegram_engine.md](telegram_engine.md)**.
   - Script: `scripts/11_telegram.py` (kiểm tra cấu hình/bí mật + xem trước tin, **offline, không bao giờ gửi**). Chưa có runtime (Context 11).
+- Test (2026-12-02, Prompt #20, Python 3.13.7 – `.venv`): `pytest` **2390 passed / 6 skipped**; ruff check / format --check / `git diff --check`: PASS.
 - Test (2026-11-25, Prompt #18, Python 3.13.7 – `.venv`):
   - `pytest` **2348 passed / 6 skipped** (`mt5_live`).
   - Telegram: **279** test (`tests/test_notify_*.py`, +37 `tests/test_notify_review.py`); Notify + Signal + cấu trúc `-W error`: **578 passed**.
