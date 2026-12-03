@@ -22,7 +22,7 @@ Trạng thái: `TODO` · `IN PROGRESS` · `BLOCKED` (chờ câu hỏi mở) · `
 | 09 | Telegram Notification | #17, #18 | **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE BLOCKED** – #17 (2026-11-21) chủ dự án chốt Q-072/073/077/100/105/110/111 + retry trước khi code (DEC-TG-001, TG-11…TG-17); triển khai `notify/` (eligibility, formatter thuần, transport Bot API stdlib, delivery store JSON + JSONL, service claim → gửi → ghi), `configs/notify.yaml` (`enabled: false`, hạn gửi `null`), +242 test `tests/test_notify_*.py` (transport giả, không mạng); #18 (2026-11-25) review, sửa R1–R5 (store không phải object, ký tự tách dòng trong nhãn, đồng hồ lỗi sau gửi làm mất `message_id`, bản ghi bị sửa, transport ném lỗi mã hóa), +37 test `tests/test_notify_review.py`. **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE UNVERIFIED** | Q-112 (xác nhận D-020); smoke test Telegram live (cần chủ dự án cho phép); hạn gửi TG-11 + Q-074 trước paper run |
 | 10 | Backtest & Validation | #19, #20 | **IMPLEMENTED – READY FOR REVIEW (#20)** – #19 (2026-11-25) chủ dự án chốt Q-080 trước khi code (DEC-BT-001, BT-001…BT-008); triển khai `backtest/` (Market Data → Swing → Dow → Trendline → Entry → Risk → Signal → mô phỏng thoát + chỉ số, IS/OOS 70/30), mục `backtest` trong `configs/strategy.yaml`. Phí `null` → dữ liệu thật 0 lệnh | Không (phí thật chưa nhập – RISK-014) |
 | 11 | Paper Run & Deployment | #21, #22 | TODO | Q-005, Q-081 |
-| 12* | Chuyển nguồn dữ liệu Binance USDⓈ-M Futures BTCUSDT (ngoài kế hoạch gốc, D-018) | #23, #24 | TODO – sau #22: #23 migration, #24 kiểm thử / backtest lại | Q-108 (sửa các rule LOCKED gắn MT5 XAUUSD) |
+| 12* | Chuyển nguồn dữ liệu Binance USDⓈ-M Futures BTCUSDT (ngoài kế hoạch gốc, D-018) | #23, #24 | **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE; LIVE BLOCKED** – #23 (2026-12-03) migration; #24 (2026-12-03) kiểm định cuối: dữ liệu Binance public thật OK, paper run thật 2 chu kỳ fail closed, 2438 test PASS | Q-108 (sửa các rule LOCKED gắn MT5 XAUUSD) |
 
 ## Mô tả từng context
 
@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-03 | #24 | Context 12* → OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE: kiểm định cuối Binance BTCUSDT, không lỗi, không đổi code/rule. Live vẫn chặn (Q-074, TG-11). |
 | 2026-11-25 | #19 | Context 10 → IMPLEMENTED – READY FOR REVIEW: DEC-BT-001 (BT-001…BT-008 LOCKED, Q-080 đóng), `backtest/` + mục `backtest` config, test `tests/test_backtest_*.py`. Strategy/engine trước không đổi. Live vẫn tắt. |
 | 2026-11-25 | #18 | Context 09 → OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (LIVE UNVERIFIED): review Telegram Engine, sửa R1–R5, +37 test; Context 10 → NEXT. Rule/strategy không đổi. Live vẫn tắt. |
 | 2026-11-21 | #17 | Context 09 → IMPLEMENTED – OFFLINE FUNCTIONAL, LIVE BLOCKED: DEC-TG-001 (TG-11…TG-17 LOCKED, TG-07 SUPERSEDED; Q-072/073/077/100/105/110/111 đóng), `notify/` + `configs/notify.yaml` + `scripts/11_telegram.py` (offline), D-020 (PROPOSED), Q-112; +242 test. Signal/Risk/Entry/… không đổi. Live vẫn tắt. |

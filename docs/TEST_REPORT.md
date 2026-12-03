@@ -5,6 +5,23 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-03 – Prompt #24 – Kiểm định cuối runtime Binance BTCUSDT
+
+Môi trường: Windows 11, `.venv`. Chỉ dữ liệu public Binance USDⓈ-M; không gửi Telegram, không lệnh Binance.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS – 2438 passed / 6 skipped** (`mt5_live`, 630 s) |
+| Lint / format / khoảng trắng | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | **PASS** |
+| Dữ liệu Binance thật | `python scripts/10_market_data.py` | 0 | H1 1000 / H4 1000 nến đóng, OK; nến đang hình thành bị loại; `tickSize` 0.1, `stepSize` 0.001; quote `FRESHNESS_UNKNOWN` (Q-074) |
+| Paper run offline | `python scripts/12_paper_run.py --check-only` | 0 | chưa sẵn sàng: manifest, Q-074, Telegram tắt, TG-11 |
+| Paper run thật (root tạm) | `12_paper_run.py --provision-h1/-h4`, rồi `--max-cycles 2 --interval 1` | 0 | 2 chu kỳ `QUOTE_UNUSABLE`, 0 thông báo, chu kỳ 2 cùng giờ không phân tích lại |
+| Đồng hồ | paper run với config repo | – | **từ chối: lệch 5.3 s > 5 s** (máy cần đồng bộ đồng hồ) |
+
+Không phát hiện lỗi; không đổi code. Replay 1500 nến MT5/XAUUSD không chạy lại (runtime cũ đã thay). **Chưa kiểm chứng:** tín hiệu READY thật (chặn bởi Q-074/TG-11), Telegram live.
+
+---
+
 ## 2026-11-25 – Context 09, Prompt #18 – Review & regression Telegram Engine
 
 Môi trường: Windows 11, `.venv` Python 3.13.7. Không gửi Telegram thật, không request mạng (`no_network`, transport giả).
