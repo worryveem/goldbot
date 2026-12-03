@@ -9,6 +9,10 @@ Two different spreads exist and must not be confused:
     - ``Candle.spread_points``: the per-bar spread stored by MT5 with the historical bar,
       in *points*; it is a bar-level summary, not a tick-accurate spread.
     - ``MarketQuote.spread``: ``ask - bid`` of the current live tick, in price units.
+
+Binance USDⓈ-M klines (Q-108) are last-trade OHLC (``PriceSource.LAST``) and carry no
+historical spread: the canonical ``spread`` column is 0 for them and is never read
+(``SymbolSpecification.bar_spreads`` returns 0, the entry-zone spread adjustment of Q-108).
 """
 
 from __future__ import annotations
@@ -19,9 +23,11 @@ import math
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from gold_forecast.data.quality import REQUIRED_COLUMNS, TIMEFRAME_MINUTES, bar_duration
@@ -57,7 +63,7 @@ class Timeframe(StrEnum):
 
 
 class PriceSource(StrEnum):
-    """Price basis of the broker's candles (DOW-18), from ``symbol_info().chart_mode``."""
+    """Price basis of the candles (DOW-18): MT5 ``chart_mode`` or Binance last-trade (Q-108)."""
 
     BID = "bid"
     LAST = "last"
@@ -116,10 +122,13 @@ class Candle:
 
 @dataclass(frozen=True)
 class SymbolSpecification:
-    """Broker symbol metadata read with ``symbol_info`` (DATA_CONTRACTS §1.2).
+    """Symbol metadata (DATA_CONTRACTS §1.2): MT5 ``symbol_info`` or Binance ``exchangeInfo``.
 
     ``point`` is not always ``trade_tick_size`` (RISK-010); both are kept. ``spread_points``
     is the terminal's *current* spread in points at retrieval time (informational only).
+    For Binance (Q-108) ``trade_tick_size`` is ``PRICE_FILTER.tickSize`` and
+    ``quantity_step`` is ``LOT_SIZE.stepSize`` (never inferred from the precision fields);
+    ``point`` equals the tick size and ``contract_type`` is e.g. ``PERPETUAL``.
     """
 
     symbol: str
@@ -135,6 +144,8 @@ class SymbolSpecification:
     currency_profit: str | None = None
     spread_float: bool | None = None
     spread_points: int | None = None
+    quantity_step: float | None = None
+    contract_type: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.digits, int) or self.digits < 0:
@@ -143,6 +154,9 @@ class SymbolSpecification:
             value = getattr(self, name)
             if value is None or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"Invalid {name} for {self.symbol}: {value!r} (must be > 0)")
+        step = self.quantity_step
+        if step is not None and not (math.isfinite(step) and step > 0):
+            raise ValueError(f"Invalid quantity_step for {self.symbol}: {step!r} (must be > 0)")
         object.__setattr__(self, "retrieved_at", require_utc(self.retrieved_at, "retrieved_at"))
 
     def identity(self) -> dict[str, Any]:
@@ -166,6 +180,26 @@ class SymbolSpecification:
         """Convert MT5 points (e.g. a bar spread) to price units using ``point``."""
         return float(points) * self.point
 
+    def bar_spreads(self, frame: pd.DataFrame) -> np.ndarray:
+        """Historical per-bar spread in price units (ENTRY-009, RISK-017, BT-002).
+
+        Bid candles (MT5): the stored bar spread x ``point``. Last-trade candles (Binance,
+        Q-108): no historical spread exists, so the adjustment is 0 - the column is not read
+        and nothing is fabricated.
+        """
+        if self.price_source is PriceSource.LAST:
+            return np.zeros(len(frame), dtype="float64")
+        return frame["spread"].to_numpy(dtype="float64") * self.point
+
+    def floor_quantity(self, quantity: float) -> float:
+        """``quantity`` floored to ``quantity_step`` (display / calculation only, no order)."""
+        if self.quantity_step is None:
+            raise ValueError(f"No quantity step known for {self.symbol}")
+        if not (math.isfinite(quantity) and quantity >= 0):
+            raise ValueError(f"quantity must be finite and >= 0, got {quantity!r}")
+        step = Decimal(repr(self.quantity_step))
+        return float((Decimal(repr(float(quantity))) // step) * step)
+
     def to_dict(self) -> dict[str, Any]:
         """JSON-serialisable representation (stored next to the raw data)."""
         return {
@@ -176,6 +210,8 @@ class SymbolSpecification:
             "currency_profit": self.currency_profit,
             "spread_float": self.spread_float,
             "spread_points": self.spread_points,
+            "quantity_step": self.quantity_step,
+            "contract_type": self.contract_type,
             "retrieved_at": self.retrieved_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "spec_hash": self.spec_hash,
         }
@@ -188,6 +224,7 @@ class RawTick:
     bid: float | None
     ask: float | None
     time_utc: pd.Timestamp | None
+    source: str = "mt5_tick"  # "binance_book_ticker" for Binance USDⓈ-M (Q-108)
 
 
 class QuoteStatus(StrEnum):

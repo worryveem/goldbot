@@ -1,0 +1,405 @@
+"""Binance USDⓈ-M Futures public market data source (Q-108): read-only, no API key.
+
+``BinanceFuturesMarketDataSource`` implements the ``MarketDataSource`` boundary over the
+public REST endpoints of ``https://fapi.binance.com`` and nothing else:
+
+- ``/fapi/v1/ping``, ``/fapi/v1/time`` (connectivity, clock skew),
+- ``/fapi/v1/exchangeInfo`` (symbol, contract type, ``PRICE_FILTER.tickSize``,
+  ``LOT_SIZE.stepSize``, ``pricePrecision`` for display digits only),
+- ``/fapi/v1/klines`` (last-trade OHLC, ``PriceSource.LAST``),
+- ``/fapi/v1/ticker/bookTicker`` (best Bid / Ask for the live touch).
+
+Every request goes through ``_get``, which refuses any other path: no order, account,
+position, listen-key or private endpoint exists here (ARCH-001...008, Q-108), no API key is
+ever sent and no request is signed. Redirects are refused. Timestamps are epoch
+milliseconds in UTC and are used as they are (no broker clock). Klines carry no spread:
+the canonical ``spread`` column is 0 and is never read for the LAST basis
+(``SymbolSpecification.bar_spreads``).
+``tick_volume`` is the number of trades and ``real_volume`` the base-asset volume rounded to
+an integer (informational, unused by the strategy). Prices are never altered.
+
+Errors: network failures, timeouts, HTTP 429 and 5xx raise ``BinanceConnectionError``;
+malformed answers raise ``BinanceDataError`` (both retried by the service, bounded); other
+4xx raise ``BinanceRequestError`` (not retried). The forming kline is returned like MT5's
+forming bar; the service drops it (closed candles only).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import pandas as pd
+
+from gold_forecast.data.quality import COLUMN_DTYPES, TIME_COLUMN, empty_candles
+from gold_forecast.market_data.adapters import SymbolSpecificationError
+from gold_forecast.market_data.models import (
+    PriceSource,
+    RawTick,
+    SymbolSpecification,
+    Timeframe,
+    require_utc,
+)
+
+logger = logging.getLogger(__name__)
+
+BINANCE_USDM_SERVER = "binance-usdm"
+KLINE_LIMIT = 1500  # maximum of /fapi/v1/klines
+PUBLIC_PATHS = frozenset(
+    {
+        "/fapi/v1/ping",
+        "/fapi/v1/time",
+        "/fapi/v1/exchangeInfo",
+        "/fapi/v1/klines",
+        "/fapi/v1/ticker/bookTicker",
+    }
+)
+INTERVALS = {Timeframe.H1: "1h", Timeframe.H4: "4h"}
+_USER_AGENT = "gold-forecast-signal-bot (read-only market data)"
+
+
+class BinanceError(RuntimeError):
+    """Base class of Binance market data failures."""
+
+
+class BinanceConnectionError(BinanceError):
+    """Network failure, timeout, rate limit (429) or server error (5xx): transient."""
+
+
+class BinanceDataError(BinanceError):
+    """The answer is not the documented JSON (retried, bounded)."""
+
+
+class BinanceRequestError(BinanceError):
+    """Refused request (4xx other than 429, e.g. unknown symbol, 418 ban): not retried."""
+
+
+class BinanceSymbolError(BinanceError):
+    """The symbol does not exist, is not trading or is not the configured contract type."""
+
+
+class BinanceClockError(BinanceError):
+    """The local clock differs from the Binance server time by more than the tolerance."""
+
+
+@dataclass(frozen=True)
+class HttpResponse:
+    """Status, body and headers of one HTTP answer."""
+
+    status: int
+    body: bytes
+    headers: Mapping[str, str] = field(default_factory=dict)
+
+
+HttpGet = Callable[[str, float], HttpResponse]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def urllib_http_get(url: str, timeout: float) -> HttpResponse:
+    """GET ``url`` with the standard library (no redirect, no credentials)."""
+    request = urllib.request.Request(
+        url, headers={"User-Agent": _USER_AGENT, "Accept": "application/json"}, method="GET"
+    )
+    try:
+        with _OPENER.open(request, timeout=timeout) as response:
+            return HttpResponse(int(response.status), response.read(), dict(response.headers))
+    except urllib.error.HTTPError as exc:
+        body = exc.read() if exc.fp is not None else b""
+        return HttpResponse(int(exc.code), body or b"", dict(exc.headers or {}))
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise BinanceConnectionError(f"Binance unreachable: {type(exc).__name__}: {exc}") from exc
+
+
+def _ms(ts: pd.Timestamp) -> int:
+    return int(ts.value // 1_000_000)
+
+
+def _decimal(value: Any, name: str) -> float:  # noqa: ANN401
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise BinanceDataError(f"{name} is not a number: {value!r}") from exc
+    result = float(number)
+    if not math.isfinite(result):
+        raise BinanceDataError(f"{name} is not finite: {value!r}")
+    return result
+
+
+def _filter(entry: Mapping[str, Any], kind: str, key: str) -> float:
+    for item in entry.get("filters") or ():
+        if isinstance(item, Mapping) and item.get("filterType") == kind and key in item:
+            value = _decimal(item[key], f"{kind}.{key}")
+            if value <= 0:
+                raise SymbolSpecificationError(f"{kind}.{key} must be > 0, got {item[key]!r}")
+            return value
+    raise SymbolSpecificationError(f"exchangeInfo of {entry.get('symbol')!r} has no {kind}.{key}")
+
+
+def klines_to_frame(rows: list[Any], timeframe: Timeframe) -> pd.DataFrame:
+    """Canonical candles from ``/fapi/v1/klines`` rows (UTC open time, nothing altered)."""
+    if not rows:
+        return empty_candles()
+    bar_ms = int(timeframe.duration.total_seconds() * 1000)
+    records = []
+    for row in rows:
+        if not isinstance(row, list | tuple) or len(row) < 9:
+            raise BinanceDataError(f"Malformed kline: {row!r}")
+        try:
+            open_ms, close_ms, trades = int(row[0]), int(row[6]), int(row[8])
+        except (TypeError, ValueError) as exc:
+            raise BinanceDataError(f"Malformed kline times: {row!r}") from exc
+        if open_ms % bar_ms or close_ms != open_ms + bar_ms - 1:
+            raise BinanceDataError(f"Kline {open_ms} is not a UTC {timeframe.value} bar")
+        volume = _decimal(row[5], "volume")
+        records.append(
+            {
+                TIME_COLUMN: open_ms,
+                "open": _decimal(row[1], "open"),
+                "high": _decimal(row[2], "high"),
+                "low": _decimal(row[3], "low"),
+                "close": _decimal(row[4], "close"),
+                "tick_volume": trades,
+                "spread": 0,  # not provided by Binance; never read for the LAST basis
+                "real_volume": round(volume),
+            }
+        )
+    frame = pd.DataFrame.from_records(records)
+    index = pd.DatetimeIndex(pd.to_datetime(frame.pop(TIME_COLUMN), unit="ms", utc=True))
+    frame.index = index.as_unit("ns").rename(TIME_COLUMN)
+    return frame.astype(COLUMN_DTYPES)[list(COLUMN_DTYPES)]
+
+
+class BinanceFuturesMarketDataSource:
+    """``MarketDataSource`` over Binance USDⓈ-M public REST market data (read-only)."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str = "https://fapi.binance.com",
+        timeout_seconds: float = 10.0,
+        contract_type: str = "PERPETUAL",
+        max_clock_skew_seconds: float = 5.0,
+        http_get: HttpGet = urllib_http_get,
+    ) -> None:
+        if not base_url.startswith("https://"):
+            raise ValueError("base_url must be https://")
+        self.base_url = base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
+        self.contract_type = contract_type
+        self.max_clock_skew_seconds = max_clock_skew_seconds
+        self._http_get = http_get
+        self._connected = False
+        self._symbols: dict[str, Mapping[str, Any]] = {}
+
+    # -- transport ------------------------------------------------------------
+
+    def _get(self, path: str, params: Mapping[str, Any] | None = None) -> Any:  # noqa: ANN401
+        if path not in PUBLIC_PATHS:
+            raise ValueError(f"{path} is not a public market data endpoint (read-only, Q-108)")
+        query = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
+        url = f"{self.base_url}{path}" + (f"?{query}" if query else "")
+        response = self._http_get(url, self.timeout_seconds)
+        if response.status == 429 or response.status >= 500:
+            raise BinanceConnectionError(f"{path}: HTTP {response.status}")
+        if response.status != 200:
+            raise BinanceRequestError(f"{path}: HTTP {response.status} {response.body[:200]!r}")
+        try:
+            return json.loads(response.body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise BinanceDataError(f"{path}: answer is not JSON") from exc
+
+    def _require(self) -> None:
+        if not self._connected:
+            raise BinanceConnectionError("Binance source is not connected; call connect() first")
+
+    # -- MarketDataSource -----------------------------------------------------
+
+    @property
+    def broker_server(self) -> str | None:
+        """Constant identity of the venue (stored in specs and manifests)."""
+        return BINANCE_USDM_SERVER
+
+    def connect(self) -> None:
+        """Check connectivity (``/fapi/v1/ping``); no session or key exists."""
+        self._get("/fapi/v1/ping")
+        self._connected = True
+
+    def disconnect(self) -> None:
+        """Forget the connected flag (idempotent)."""
+        self._connected = False
+
+    def is_alive(self) -> bool:
+        """True when connected and the ping answers."""
+        if not self._connected:
+            return False
+        try:
+            self._get("/fapi/v1/ping")
+        except BinanceError:
+            return False
+        return True
+
+    def _symbol_entry(self, symbol: str) -> Mapping[str, Any]:
+        info = self._get("/fapi/v1/exchangeInfo")
+        symbols = info.get("symbols") if isinstance(info, Mapping) else None
+        if not isinstance(symbols, list):
+            raise BinanceDataError("exchangeInfo without a symbols list")
+        by_name = {s.get("symbol"): s for s in symbols if isinstance(s, Mapping)}
+        entry = by_name.get(symbol)
+        if entry is None:
+            close = sorted(n for n in by_name if isinstance(n, str) and symbol[:3] in n)[:5]
+            raise BinanceSymbolError(f"Symbol {symbol!r} not found on Binance USDⓈ-M; e.g. {close}")
+        if entry.get("contractType") != self.contract_type:
+            raise BinanceSymbolError(
+                f"{symbol} is {entry.get('contractType')!r}, expected {self.contract_type!r}"
+            )
+        if entry.get("status") != "TRADING":
+            raise BinanceSymbolError(f"{symbol} status is {entry.get('status')!r}, not TRADING")
+        self._symbols[symbol] = entry
+        return entry
+
+    def resolve_symbol(self, symbol: str) -> str:
+        """Exact symbol of the configured contract type (never auto-picked)."""
+        self._require()
+        return str(self._symbol_entry(symbol)["symbol"])
+
+    def verify_clock(self, symbol: str, now: datetime) -> None:
+        """Compare ``now`` (the bot's UTC clock) with ``/fapi/v1/time`` (closed-bar timing)."""
+        answer = self._get("/fapi/v1/time")
+        try:
+            server = pd.Timestamp(int(answer["serverTime"]), unit="ms", tz="UTC")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise BinanceDataError("time answer without serverTime") from exc
+        skew = abs((require_utc(now, "now") - server).total_seconds())
+        if skew > self.max_clock_skew_seconds:
+            raise BinanceClockError(
+                f"Local UTC clock differs from Binance by {skew:.1f} s "
+                f"(limit {self.max_clock_skew_seconds} s): fix the system clock"
+            )
+
+    def symbol_specification(self, symbol: str, now: datetime) -> SymbolSpecification:
+        """Tick size, step size and contract type from ``exchangeInfo`` (fresh read)."""
+        self._require()
+        entry = self._symbol_entry(symbol)
+        try:
+            digits = int(entry["pricePrecision"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SymbolSpecificationError(f"{symbol}: no pricePrecision") from exc
+        tick = _filter(entry, "PRICE_FILTER", "tickSize")
+        try:
+            return SymbolSpecification(
+                symbol=str(entry["symbol"]),
+                broker_server=BINANCE_USDM_SERVER,
+                digits=digits,
+                point=tick,
+                trade_tick_size=tick,
+                price_source=PriceSource.LAST,
+                retrieved_at=require_utc(now, "now"),
+                currency_base=entry.get("baseAsset") or None,
+                currency_profit=entry.get("quoteAsset") or None,
+                quantity_step=_filter(entry, "LOT_SIZE", "stepSize"),
+                contract_type=str(entry.get("contractType")),
+            )
+        except (TypeError, ValueError) as exc:
+            raise SymbolSpecificationError(f"Unusable exchangeInfo for {symbol!r}: {exc}") from exc
+
+    def _klines(
+        self,
+        symbol: str,
+        timeframe: Timeframe,
+        *,
+        limit: int,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+    ) -> list[Any]:
+        rows = self._get(
+            "/fapi/v1/klines",
+            {
+                "symbol": symbol,
+                "interval": INTERVALS[timeframe],
+                "startTime": start_ms,
+                "endTime": end_ms,
+                "limit": limit,
+            },
+        )
+        if not isinstance(rows, list):
+            raise BinanceDataError("klines answer is not a list")
+        return rows
+
+    def fetch_range(
+        self, symbol: str, timeframe: Timeframe, start: datetime, end: datetime
+    ) -> pd.DataFrame:
+        """Klines with open time in ``[start, end)``, paginated (may include the forming bar)."""
+        self._require()
+        tf = Timeframe.parse(timeframe)
+        cursor, stop = require_utc(start, "start"), require_utc(end, "end")
+        rows: list[Any] = []
+        pages = int((stop - cursor) / tf.duration) // KLINE_LIMIT + 2
+        for _ in range(max(pages, 1)):
+            if cursor >= stop:
+                break
+            batch = self._klines(
+                symbol, tf, limit=KLINE_LIMIT, start_ms=_ms(cursor), end_ms=_ms(stop) - 1
+            )
+            if not batch:
+                break
+            rows.extend(batch)
+            if len(batch) < KLINE_LIMIT:
+                break
+            cursor = pd.Timestamp(int(batch[-1][0]), unit="ms", tz="UTC") + tf.duration
+        else:
+            if cursor < stop:
+                raise BinanceDataError("klines pagination did not reach the end of the range")
+        frame = klines_to_frame(rows, tf)
+        first = require_utc(start, "start")
+        return frame[(frame.index >= first) & (frame.index < stop)]
+
+    def fetch_latest(self, symbol: str, timeframe: Timeframe, count: int) -> pd.DataFrame:
+        """The ``count`` most recent klines (the last one may still be forming)."""
+        self._require()
+        tf = Timeframe.parse(timeframe)
+        rows: list[Any] = []
+        end_ms: int | None = None
+        for _ in range(count // KLINE_LIMIT + 2):
+            need = count - len(rows)
+            if need <= 0:
+                break
+            batch = self._klines(symbol, tf, limit=min(need, KLINE_LIMIT), end_ms=end_ms)
+            if not batch:
+                break
+            rows = batch + rows
+            end_ms = int(batch[0][0]) - 1
+            if len(batch) < min(need, KLINE_LIMIT):
+                break
+        return klines_to_frame(rows, tf)
+
+    def latest_tick(self, symbol: str) -> RawTick | None:
+        """Best Bid / Ask (``bookTicker``) with its UTC transaction time."""
+        self._require()
+        answer = self._get("/fapi/v1/ticker/bookTicker", {"symbol": symbol})
+        if not isinstance(answer, Mapping) or answer.get("symbol") != symbol:
+            raise BinanceDataError("bookTicker answer is not for the requested symbol")
+        bid = answer.get("bidPrice")
+        ask = answer.get("askPrice")
+        when = answer.get("time")
+        return RawTick(
+            bid=None if bid is None else _decimal(bid, "bidPrice"),
+            ask=None if ask is None else _decimal(ask, "askPrice"),
+            time_utc=None if when is None else pd.Timestamp(int(when), unit="ms", tz="UTC"),
+            source="binance_book_ticker",
+        )

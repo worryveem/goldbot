@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from fakes import FakeMT5, make_rates
-from gold_forecast.config import load_config, load_market_data_config
+from gold_forecast.config import load_config
 from gold_forecast.data.mt5_client import MT5Client, MT5ConnectionError
 from gold_forecast.data.quality import QualityError
 from gold_forecast.data.storage import MetadataMismatchError, RawPaths, load_candles, read_metadata
@@ -30,7 +30,7 @@ from gold_forecast.market_data.service import (
     SymbolSpecificationMismatchError,
 )
 from gold_forecast.market_data.settings import MarketDataSettings
-from md_fixtures import CLOCK, candles_from_server, h4_server_times, utc
+from md_fixtures import CLOCK, candles_from_server, h4_server_times, mt5_market_config, utc
 
 H4 = FakeMT5.TIMEFRAME_H4
 WEEK_H4 = h4_server_times()  # Mon 2026-01-12 .. Fri 2026-01-16, server 00/04/.../20
@@ -76,7 +76,7 @@ def terminal(now: pd.Timestamp, **kwargs: Any) -> DroppingMT5:
 
 
 def service_for(fake: FakeMT5, raw_dir: Path, now: pd.Timestamp) -> MarketDataService:
-    settings = MarketDataSettings.from_config(base_config(raw_dir), load_market_data_config())
+    settings = MarketDataSettings.from_config(base_config(raw_dir), mt5_market_config())
     settings = dataclasses.replace(settings, retry_delay_seconds=0.0, verify_broker_clock=False)
     source = MT5MarketDataSource(MT5Client(api=fake), CLOCK, chunk_days=1)
     service = MarketDataService(source, settings, now=lambda: now, sleep=lambda _s: None)
@@ -187,7 +187,7 @@ def test_changed_symbol_specification_is_refused(tmp_path: Path) -> None:
 
 
 def test_sync_needs_the_mt5_source(tmp_path: Path) -> None:
-    settings = MarketDataSettings.from_config(base_config(tmp_path), load_market_data_config())
+    settings = MarketDataSettings.from_config(base_config(tmp_path), mt5_market_config())
     replay = ReplayMarketDataSource("XAUUSD", {Timeframe.H4: expected_closed(NOW_2)}, now=NOW_2)
     service = MarketDataService(replay, settings, now=lambda: NOW_2)
     with pytest.raises(MarketDataError, match="MT5"):

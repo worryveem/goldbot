@@ -44,7 +44,9 @@ from gold_forecast.strategy.risk import FeeModel, RiskEngine, RiskSettings, load
 
 TICK = 0.01
 SPREAD = 0.30
-CONFIG = load_risk_settings()  # repository config: fees null -> cost model incomplete
+REPO_CONFIG = load_risk_settings()  # repository config (Q-108: taker 0.05 % per side)
+# RISK-014 scenario: fee data absent -> cost model incomplete -> every setup REJECTED.
+CONFIG = dataclasses.replace(REPO_CONFIG, fees=None)
 ZERO_FEES = dataclasses.replace(CONFIG, fees=FeeModel(entry_rate=0.0, exit_rate=0.0))
 
 

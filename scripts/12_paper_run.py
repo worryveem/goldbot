@@ -1,8 +1,9 @@
-"""Signal bot - paper run (Context 11): the live pipeline on the read-only MT5 feed, signal-only.
+"""Signal bot - paper run (Context 11): the live pipeline on Binance BTCUSDT, signal-only.
 
 Flow per cycle: quote -> closed H1 / H4 bars from the fixed manifests -> Swing (LIVE) -> Dow ->
 Trendline -> Entry -> first touch -> Risk -> Signal (stored under paths.signals_dir) -> optional
-Telegram. MetaTrader 5 is a data source only: no order function exists (ARCH-001...008).
+Telegram. Data = Binance USDⓈ-M public market data (Q-108): read-only, no API key, no order /
+account endpoint exists (ARCH-001...008). MetaTrader 5 is not used.
 
 Telegram is **never** used unless both ``--send`` is given and ``telegram.enabled`` is true in
 configs/notify.yaml (default false); otherwise decisions are only recorded. The cadence is not
@@ -10,7 +11,7 @@ chosen here (Q-074): ``--interval`` must be given explicitly to loop; default is
 
 Usage:
     python scripts/12_paper_run.py --check-only            # offline: configs, manifests, store
-    python scripts/12_paper_run.py --provision-h1 2026-01-05T00:00Z --provision-h4 2026-01-05T00:00Z
+    python scripts/12_paper_run.py --provision-h1 2026-10-01T00:00Z --provision-h4 2026-06-01T00:00Z
     python scripts/12_paper_run.py                         # one cycle (record only)
     python scripts/12_paper_run.py --interval 30 --max-cycles 120
 """
@@ -31,9 +32,14 @@ from gold_forecast.config import (
     load_env,
     load_market_data_config,
 )
-from gold_forecast.data.mt5_client import MT5Client, MT5Credentials, MT5Error
-from gold_forecast.market_data import MarketDataError, MarketDataService, MarketDataSettings
-from gold_forecast.market_data.adapters import MT5MarketDataSource
+from gold_forecast.market_data import (
+    BinanceError,
+    MarketDataError,
+    MarketDataService,
+    MarketDataSettings,
+    SymbolSpecificationError,
+    build_market_data_source,
+)
 from gold_forecast.market_data.manifest import load_manifest
 from gold_forecast.market_data.models import Timeframe
 from gold_forecast.notify import (
@@ -63,7 +69,7 @@ from gold_forecast.utils.logger import get_logger
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--symbol", default=None, help="Broker symbol (default: config)")
-    parser.add_argument("--check-only", action="store_true", help="Offline checks, no MT5")
+    parser.add_argument("--check-only", action="store_true", help="Offline checks, no network")
     parser.add_argument("--provision-h1", default=None, help="H1 manifest anchor (UTC ISO)")
     parser.add_argument("--provision-h4", default=None, help="H4 manifest anchor (UTC ISO)")
     parser.add_argument("--interval", type=float, default=None, help="Seconds between cycles")
@@ -95,7 +101,7 @@ def check_only(base: dict, settings: MarketDataSettings, log) -> int:  # noqa: A
         if manifest is None:
             blockers.append(f"manifest {tf.value} missing (--provision-{tf.value.lower()})")
         elif not manifest.live_alerts_allowed:
-            blockers.append(f"ATR parity {tf.value} {manifest.atr_parity_status} (SWING-017)")
+            blockers.append(f"ATR validation {tf.value} {manifest.atr_parity_status} (Q-108)")
     if not risk.cost_model_complete:
         blockers.append("risk.fees null (RISK-014)")
     if not signal.freshness_resolved:
@@ -123,6 +129,12 @@ def provision(
     swing = load_swing_settings()
     spec = service.get_symbol_info()
     now = pd.Timestamp.now(tz="UTC")
+    spec_path = manifest_path(base, settings.symbol, Timeframe.H1).with_name(
+        f"{settings.symbol.lower()}.symbol.json"
+    )
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    spec_path.write_text(json.dumps(spec.to_dict(), indent=2), encoding="utf-8")
+    log.info("Symbol specification written: %s", spec_path)  # read by 11_telegram --preview
     for tf, text in ((Timeframe.H1, args.provision_h1), (Timeframe.H4, args.provision_h4)):
         if text is None:
             continue
@@ -217,23 +229,19 @@ def main() -> int:
         )
         if args.check_only:
             return check_only(base, settings, log)
-        clock = settings.broker_clock()
-    except (ValueError, MT5Error, TelegramConfigError) as exc:
+        source = build_market_data_source(settings)
+    except (ValueError, MarketDataError, TelegramConfigError) as exc:
         log.error("Configuration error: %s", exc)
         return 1
-    service = MarketDataService(
-        MT5MarketDataSource(
-            MT5Client(MT5Credentials.from_env()), clock, chunk_days=settings.chunk_days
-        ),
-        settings,
-    )
+    service = MarketDataService(source, settings)
     try:
         service.connect()
         if args.provision_h1 or args.provision_h4:
             return provision(service, base, settings, args, log)
         return run(service, base, settings, args, log)
     except (
-        MT5Error,
+        BinanceError,
+        SymbolSpecificationError,
         MarketDataError,
         RunnerLockError,
         SignalStoreError,

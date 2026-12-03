@@ -372,7 +372,13 @@ def evaluate_quote(
         return value is not None and bool(np.isfinite(value)) and value > 0
 
     bid, ask = tick.bid, tick.ask
-    base = {"bid": bid, "ask": ask, "quote_time": tick.time_utc, "point": point}
+    base = {
+        "bid": bid,
+        "ask": ask,
+        "quote_time": tick.time_utc,
+        "point": point,
+        "source": tick.source,
+    }
     reasons: list[str] = []
     if not finite_positive(bid):
         reasons.append(f"invalid bid {bid!r}")

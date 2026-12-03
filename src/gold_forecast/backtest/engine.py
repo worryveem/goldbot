@@ -236,7 +236,7 @@ def _bars(series: CandleSeries, start: pd.Timestamp, spec: SymbolSpecification) 
         opens=work["open"].to_numpy(dtype="float64"),
         highs=work["high"].to_numpy(dtype="float64"),
         lows=work["low"].to_numpy(dtype="float64"),
-        spreads=work["spread"].to_numpy(dtype="float64") * spec.point,
+        spreads=spec.bar_spreads(work),
     )
 
 

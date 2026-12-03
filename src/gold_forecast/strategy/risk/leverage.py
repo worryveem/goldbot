@@ -7,8 +7,8 @@ notional ``margin * leverage`` loses ``target_loss`` when the price moves from `
 Boundaries (owner decisions, DATA_CONTRACTS §8.1):
 
 - the caller passes ``entry_price`` and ``sl_price``; which price of the entry band to use
-  is UNRESOLVED (Q-099) and is **not** chosen here; the prices are the signal's broker
-  prices (MT5), no conversion to the exchange contract is made (Q-105);
+  is UNRESOLVED (Q-099) and is **not** chosen here; the prices are the signal's data-source
+  prices (Binance USDⓈ-M BTCUSDT perpetual since Q-108), no conversion is made (Q-105);
 - the result is not rounded or capped (display rounding / exchange maximum: Q-100);
 - no fee, funding or slippage, no liquidation, no margin mode (LEV-004);
 - leverage never filters a signal (no rule allows it);

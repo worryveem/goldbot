@@ -95,3 +95,15 @@ def make_settings(**overrides) -> MarketDataSettings:
     )
     kwargs.update(overrides)
     return MarketDataSettings(**kwargs)
+
+
+def mt5_market_config() -> dict:
+    """Repository market config switched to the legacy MT5 source (research stage, Q-108)."""
+    from gold_forecast.config import load_market_data_config
+
+    md = dict(load_market_data_config())
+    for key in ("binance", "sessions"):
+        md.pop(key, None)
+    connection = dict(md.get("connection") or {})
+    connection["verify_broker_clock"] = connection.pop("verify_clock", True)
+    return {**md, "source": "mt5", "symbol": None, "connection": connection}

@@ -26,12 +26,15 @@ Processing (SWING-014: the same code for historical batch, incremental replay an
 
 Pivots confirmed during the warm-up are kept and flagged (``in_warmup``); the result is
 ``WARMING_UP`` until ``warmup_bars`` bars were processed (SWING-022). Live alerts also need
-``atr_parity_status == PASSED`` in the manifest (SWING-017) - currently never the case.
+``atr_parity_status == PASSED`` in the manifest (SWING-017): for Binance OHLC (Q-108) it is
+set at provisioning by the native ATR validation (``validate_native_atr``), never by an MT5
+comparison; MT5 manifests stay UNVERIFIED.
 """
 
 from __future__ import annotations
 
 import bisect
+import dataclasses
 import math
 from dataclasses import dataclass
 from datetime import datetime
@@ -41,7 +44,11 @@ import numpy as np
 import pandas as pd
 
 from gold_forecast.data.quality import GapRules
-from gold_forecast.market_data.atr import AtrCalculationError, calculate_atr
+from gold_forecast.market_data.atr import (
+    AtrCalculationError,
+    calculate_atr,
+    validate_native_atr,
+)
 from gold_forecast.market_data.manifest import (
     AnalysisManifest,
     AtrParityStatus,
@@ -51,6 +58,7 @@ from gold_forecast.market_data.manifest import (
 )
 from gold_forecast.market_data.models import (
     CandleSeries,
+    PriceSource,
     SymbolSpecification,
     Timeframe,
     require_utc,
@@ -165,6 +173,12 @@ def provision_swing_manifest(
         warmup_bars=settings.warmup_bars,
         algorithm_versions=manifest_algorithm_versions(settings, spec),
     )
+    if spec.price_source is PriceSource.LAST:
+        # Q-108: Binance OHLC - native ATR validation replaces the MT5 iATR parity gate.
+        status = validate_native_atr(
+            block, settings.atr_period, symbol=spec.symbol, timeframe=series.timeframe
+        )
+        manifest = dataclasses.replace(manifest, atr_parity_status=AtrParityStatus(status))
     if path is not None:
         save_manifest(manifest, Path(path))  # refuses to overwrite (DOW-20)
     return manifest

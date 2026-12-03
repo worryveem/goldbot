@@ -4,6 +4,7 @@ TECHNICAL_SPEC §9.1: entry 3002, SL 2996, margin 5, loss 5 -> leverage = 3002 /
 from __future__ import annotations
 
 import copy
+import dataclasses
 import math
 
 import pandas as pd
@@ -80,7 +81,8 @@ def test_lev_settings_refuse_invalid_values(field, value):
 
 def test_lev_config_defaults_and_missing_keys():
     settings = load_leverage_settings()
-    assert settings == DEFAULT  # LEV-002 defaults 5 / 5 from configs/strategy.yaml
+    # LEV-002 defaults 5 / 5 from configs/strategy.yaml; Q-108: BTCUSDT USDⓈ-M perpetual
+    assert settings == dataclasses.replace(DEFAULT, contract="BTCUSDT")
     config = copy.deepcopy(load_strategy_config())
     del config["futures_leverage"]["margin_usdt"]
     with pytest.raises(RiskConfigError, match="ENG-15"):

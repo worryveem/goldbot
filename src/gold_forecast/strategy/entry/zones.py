@@ -8,7 +8,8 @@
 - ``retest_zone``: confirmed Structural HL / LH price +/- ``h`` (ENTRY-002, ENTRY-012).
 - ``trendline_zone``: line value at the current real bar +/- ``h`` (ENTRY-003, TREND-011).
 - ``executable_band``: analysis-price band converted to the executable quote side with the
-  contemporaneous spread - BUY Ask, SELL Bid (ENTRY-003, ENTRY-008, DOW-18).
+  contemporaneous spread - BUY Ask, SELL Bid (ENTRY-003, ENTRY-008, DOW-18); last-trade
+  candles (Binance, Q-108) use no spread adjustment.
 - ``intersection`` / ``ranges_meet``: inclusive comparisons at normalized tick precision
   (ENTRY-004 intersection, ENTRY-010 touch).
 
@@ -140,11 +141,12 @@ def executable_band(
 ) -> tuple[float, float]:
     """Executable quote band for ``side``. Implements ENTRY-003, ENTRY-008 (DOW-18).
 
-    The broker's candles are on the Bid basis (``PriceSource.BID``): a BUY executes at
-    Ask = Bid + spread, so the Ask band is the analysis band shifted up by the
-    contemporaneous spread; a SELL executes at Bid, so its band is the analysis band.
-    Any other basis (``last`` / ``unknown``) cannot be converted safely -> ``PriceBasisError``
-    (fail closed; no fixed-dollar band, no guess).
+    Bid candles (``PriceSource.BID``, MT5): a BUY executes at Ask = Bid + spread, so the Ask
+    band is the analysis band shifted up by the contemporaneous spread; a SELL executes at
+    Bid, so its band is the analysis band. Last-trade candles (``PriceSource.LAST``, Binance,
+    Q-108): the spread adjustment is 0, the band is the analysis band for both sides and the
+    live touch is validated on the best Ask (BUY) / Bid (SELL). An ``unknown`` basis cannot
+    be converted safely -> ``PriceBasisError`` (fail closed; no fixed-dollar band, no guess).
     """
     low, high = _finite("analysis_low", analysis_low), _finite("analysis_high", analysis_high)
     spr = _finite("spread", spread)
@@ -152,9 +154,12 @@ def executable_band(
         raise ValueError(f"spread must be >= 0, got {spr!r}")
     if low > high:
         raise ValueError("analysis_low must be <= analysis_high")
-    if PriceSource(price_basis) is not PriceSource.BID:
+    basis = PriceSource(price_basis)
+    if basis is PriceSource.LAST:
+        return low, high  # Q-108: spread adjustment 0
+    if basis is not PriceSource.BID:
         raise PriceBasisError(
-            f"Candle price basis {PriceSource(price_basis).value!r} cannot be converted to "
+            f"Candle price basis {basis.value!r} cannot be converted to "
             "executable Ask/Bid quotes (ENTRY-003, DOW-18)"
         )
     shift = spr if side is Side.BUY else 0.0

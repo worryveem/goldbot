@@ -360,3 +360,10 @@ Mẫu một mục mới:
 ## DEC-BT-001 – Backtest: giá khớp mô phỏng, SL/TP cùng nến, gap, lệnh chồng, IS/OOS, đơn vị, ngưỡng
 
 - Ngày 2026-11-25, Prompt #19, chủ dự án quyết định trước khi code (đóng Q-080). Trạng thái **LOCKED**. Chi tiết: [decisions/DEC-BT-001.md](decisions/DEC-BT-001.md); rule BT-001…BT-008 trong STRATEGY_RULES §8.3.
+
+## DEC-Q108-001 – Chuyển nguồn dữ liệu sang Binance USDⓈ-M BTCUSDT (đóng Q-108)
+
+- Ngày 2026-12-03, Prompt #23, chủ dự án quyết định (cuối cùng cho lần chuyển này). Trạng thái **LOCKED**.
+- (1) Nguồn runtime: Binance USDⓈ-M public market data, read-only, không API key, không endpoint lệnh/tài khoản; symbol BTCUSDT perpetual; MT5 chỉ còn cho giai đoạn nghiên cứu/test. (2) Nến lịch sử = OHLC giá khớp cuối (`PriceSource.LAST`), không Bid, không Mark; không có spread lịch sử và không bịa → điều chỉnh spread của vùng Entry = 0 (ENTRY-003/009, DOW-18 cho cơ sở LAST); chạm live kiểm trên best Bid/Ask. (3) ATR tính độc lập từ OHLC Binance (SWING-016 giữ nguyên); cổng parity MT5 (SWING-017) thay bằng kiểm định ATR gốc Binance khi tạo manifest. (4) LEV: hợp đồng BTCUSDT USDⓈ-M perpetual, công thức không đổi, chỉ hiển thị. (5) Giao dịch 24/7: không phiên; mọi nến H1/H4 thiếu là data gap, hủy setup bị ảnh hưởng (SWING-023), không fill. (6) Phí cấu hình được, mặc định taker 0.05 %/chiều cho backtest/paper; `tickSize`/`stepSize` từ `exchangeInfo`, không suy từ `pricePrecision`. (7) Thời gian UTC trực tiếp, không BrokerClock; H4 mở lúc 00/04/08/12/16/20 UTC.
+- Rule ảnh hưởng: GEN-02, ARCH-001, DOW-18, ENTRY-003/008/009, RISK-010/013/014, SWING-002/016/017/023, LEV-001/002. Không thay đổi logic Dow/Trendline/Entry/SL/TP/Leverage ngoài các điểm trên.
+- Ảnh hưởng code: `market_data/binance.py`, `market_data/settings.py` (`source: binance_usdm`), `GapRules.always_open`, `SymbolSpecification.bar_spreads` / `quantity_step`, `executable_band` (LAST), `validate_native_atr`, `configs/market_data.yaml`, `configs/strategy.yaml` (fees, contract), `configs/notify.yaml` (nhãn nguồn), `scripts/10_market_data.py`, `scripts/12_paper_run.py`; test `tests/test_market_data_binance.py`.

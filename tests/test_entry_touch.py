@@ -219,10 +219,19 @@ def test_zone_of_an_older_state_is_not_current(up, state51):
 
 
 def test_dow_18_unconvertible_price_basis_is_not_evaluated(state51):
-    last = dataclasses.replace(state51, price_basis="last")
-    ev = evaluate_touch(zone_of(last, "CORRECTION_ZONE", fraction="1/2"), obs(last, 103.0), last)
+    unknown = dataclasses.replace(state51, price_basis="unknown")
+    zone = zone_of(unknown, "CORRECTION_ZONE", fraction="1/2")
+    ev = evaluate_touch(zone, obs(unknown, 103.0), unknown)
     assert ev.outcome is TouchOutcome.NOT_EVALUATED
-    assert ev.reasons == ("price_basis_last_not_convertible",)
+    assert ev.reasons == ("price_basis_unknown_not_convertible",)
+
+
+def test_q108_last_trade_basis_touch_uses_the_analysis_band(state51):
+    # BUY touch on the best Ask inside the analysis band itself (no spread shift, Q-108).
+    last = dataclasses.replace(state51, price_basis="last")
+    (event,) = detect_touches(last, obs(last, 97.5)).events
+    assert (event.entry_low, event.entry_high) == (event.analysis_low, event.analysis_high)
+    assert event.price_basis == "last"
 
 
 # -- Event content, identity and de-duplication ---------------------------------------------------

@@ -392,7 +392,7 @@ class EntryEngine:
             return blocked(machine, *records)  # type: ignore[arg-type]
 
         atr = calculate_atr(series, self.settings.atr_period).values.loc[anchor:]
-        spreads = work["spread"].to_numpy(dtype="float64") * spec.point  # ENTRY-009
+        spreads = spec.bar_spreads(work)  # ENTRY-009
         long_gap_ends = {g.gap_end for g in swing.gaps if g.is_long}
         breaks: dict[int, set[StructureEventKind]] = {}
         for e in dow.events:

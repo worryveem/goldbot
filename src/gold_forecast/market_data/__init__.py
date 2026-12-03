@@ -1,9 +1,10 @@
 """Market Data Engine of the signal bot (Context 02): closed H1/H4 candles, quotes, ATR.
 
-Layering (ENG-10, ENG-13): ``adapters`` (MT5 read-only / replay) -> ``service``
-(closed-candle policy, validation, retries) -> strategy engines. ``models``,
-``timeframes``, ``validation`` and ``atr`` are pure and need no MT5 terminal.
-MetaTrader 5 is only a data source: no order or position function is ever called.
+Layering (ENG-10, ENG-13): ``binance`` (active, Q-108: Binance USDⓈ-M public data) /
+``adapters`` (MT5 read-only for the research stage, replay) -> ``service`` (closed-candle
+policy, validation, retries) -> strategy engines. ``models``, ``timeframes``,
+``validation`` and ``atr`` are pure. Sources are read-only: no order, account or position
+function exists.
 """
 
 from gold_forecast.market_data.adapters import (
@@ -18,6 +19,17 @@ from gold_forecast.market_data.atr import (
     calculate_atr,
     is_usable_atr,
     true_range,
+    validate_native_atr,
+)
+from gold_forecast.market_data.binance import (
+    BinanceClockError,
+    BinanceConnectionError,
+    BinanceDataError,
+    BinanceError,
+    BinanceFuturesMarketDataSource,
+    BinanceRequestError,
+    BinanceSymbolError,
+    HttpResponse,
 )
 from gold_forecast.market_data.manifest import (
     DEFAULT_WARMUP_BARS,
@@ -48,6 +60,7 @@ from gold_forecast.market_data.service import (
     MarketDataService,
     MarketDataUnavailableError,
     SymbolSpecificationMismatchError,
+    build_market_data_source,
 )
 from gold_forecast.market_data.settings import MarketDataConfigError, MarketDataSettings
 from gold_forecast.market_data.timeframes import (
@@ -60,6 +73,16 @@ from gold_forecast.market_data.timeframes import (
 from gold_forecast.market_data.validation import evaluate_quote, validate_candles
 
 __all__ = [
+    "BinanceClockError",
+    "BinanceConnectionError",
+    "BinanceDataError",
+    "BinanceError",
+    "BinanceFuturesMarketDataSource",
+    "BinanceRequestError",
+    "BinanceSymbolError",
+    "HttpResponse",
+    "build_market_data_source",
+    "validate_native_atr",
     "DEFAULT_WARMUP_BARS",
     "AnalysisManifest",
     "AtrCalculationError",

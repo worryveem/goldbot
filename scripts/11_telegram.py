@@ -50,8 +50,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def load_spec(base: dict, symbol: str) -> SymbolSpecification:
-    """Symbol specification stored next to the raw H1 data (written by --sync of script 10)."""
-    path = get_path(base, "raw_dir") / f"{symbol.lower()}_h1.symbol.json"
+    """Symbol specification saved by the paper run provisioning (Binance, Q-108), else the
+    legacy one stored next to the raw MT5 H1 data."""
+    path = get_path(base, "paper_dir") / "manifests" / f"{symbol.lower()}.symbol.json"
+    if not path.exists():
+        path = get_path(base, "raw_dir") / f"{symbol.lower()}_h1.symbol.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     spec = SymbolSpecification(
         symbol=data["symbol"],

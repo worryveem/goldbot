@@ -39,7 +39,7 @@ from gold_forecast.strategy.risk import load_risk_settings
 from gold_forecast.strategy.trendline import analyze_trendlines
 from md_fixtures import make_settings
 from notify_fixtures import CHAT_A, FAKE_TOKEN, LIVE_SIM, REPO_TG, FakeTelegramTransport
-from risk_fixtures import CONFIG, ZERO_FEES
+from risk_fixtures import REPO_CONFIG, ZERO_FEES
 from signal_fixtures import LEVERAGE, REPO_SIGNAL, SIM_SIGNAL
 from swing_fixtures import make_series, make_spec
 from trendline_fixtures import SETTINGS as TL_SETTINGS
@@ -128,7 +128,7 @@ def runner(tmp_path, feed: Feed, clock: Clock, *, sim: bool = True, notifier=Non
         fetch_quote=feed.quote,
         analyze=analyzer(parity=sim),
         missing_hours=MISSING,
-        risk_settings=ZERO_FEES if sim else CONFIG,
+        risk_settings=ZERO_FEES if sim else REPO_CONFIG,
         signal_settings=SIM_SIGNAL if sim else REPO_SIGNAL,
         leverage_settings=LEVERAGE,
         signal_store=store or SignalStore(tmp_path / "signals"),
@@ -197,9 +197,9 @@ def test_restart_delivers_a_stored_ready_decision_that_was_not_sent(tmp_path):
 
 
 def test_repository_configuration_records_decisions_and_never_delivers(tmp_path):
-    """Fail closed: fees null, quote age null, parity UNVERIFIED, telegram disabled."""
+    """Fail closed: quote age null, parity UNVERIFIED, telegram disabled (fees set by Q-108)."""
     assert REPO_TG.enabled is False and REPO_TG.max_delay_seconds is None
-    assert not load_risk_settings().cost_model_complete
+    assert load_risk_settings().cost_model_complete
     clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
     disabled = build_notification_service(
         settings=REPO_TG, spec=SPEC, store=DeliveryStore(tmp_path / "signals"), environ={}
@@ -208,8 +208,9 @@ def test_repository_configuration_records_decisions_and_never_delivers(tmp_path)
     assert not r.sending_enabled
     report = r.run_cycle()
     (d,) = report.decisions
-    assert d.outcome == SignalOutcome.REJECTED.value and not d.deliverable
-    assert "cost_model_incomplete" in d.risk_reasons
+    assert d.outcome == SignalOutcome.BLOCKED.value and not d.deliverable
+    assert "atr_parity_unverified" in d.gate_reasons
+    assert "cost_model_incomplete" not in d.risk_reasons
     assert report.notification_calls == 0 and r.ledger.ready() == ()
     assert not (tmp_path / "signals" / "telegram_deliveries.json").exists()
 

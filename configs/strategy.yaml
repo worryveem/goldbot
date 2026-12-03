@@ -97,15 +97,17 @@ risk:                                        # SL / TP / Risk Engine V1.1 (Conte
   # Configurable by RISK-007 ("default 1 tick per side (configurable)"):
   slippage_ticks_per_side: 1
   # RISK-007 / RISK-014 (owner decision DEC-RISK-001): null = fee data absent -> cost model
-  # incomplete -> every setup is REJECTED (cost_model_incomplete). To enable, the owner enters
-  # the real fee rates (fraction of the price per side), e.g.
-  #   fees: {model: rate_of_price, entry_rate: <owner value>, exit_rate: <owner value>}
-  # No value is invented here (no silent zero fee).
-  fees: null
+  # incomplete -> every setup is REJECTED (cost_model_incomplete). Fees are a fraction of the
+  # price per side. Q-108 (owner, Prompt #23): default backtest / paper taker fee of Binance
+  # USDⓈ-M = 0.05 % per side - configurable here, never hard-coded in the logic.
+  fees:
+    model: rate_of_price
+    entry_rate: 0.0005
+    exit_rate: 0.0005
 
 futures_leverage:                            # LEV-001...004 (DEC-LEV-001) - display only, no trading
   exchange: binance_futures                  # reference label only (no connection, no API key)
-  contract: XAUUSDT                          # GEN-02: not hardcoded in logic
+  contract: BTCUSDT                          # Q-108: USDⓈ-M perpetual; GEN-02: not in logic
   margin_usdt: 5.0                           # LEV-002 default
   target_loss_usdt: 5.0                      # LEV-002 default
 

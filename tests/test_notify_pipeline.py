@@ -138,7 +138,7 @@ def test_e7_leverage_line_follows_the_signal_contract(tmp_path):
     lev = p.decision.signal.leverage
     assert lev.entry_price == p.decision.signal.entry_high  # SIGNAL-006: worst-case entry
     assert int(lev.leverage_theoretical) == 52
-    assert "Leverage (Binance XAUUSDT, tham khảo): 52x" in fake.calls[0].text
+    assert "Leverage (Binance BTCUSDT, tham khảo): 52x" in fake.calls[0].text
 
 
 def test_e8_replayed_history_has_no_live_side_effect(tmp_path):

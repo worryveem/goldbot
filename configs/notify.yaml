@@ -39,5 +39,5 @@ telegram:
     price_conversion: none                 # TG-16 (Q-105): prices of the data source, unconverted
     # TG-16: display labels (configuration, never hardcoded - GEN-02). They change with the data
     # source / reference contract (Prompt #23), not in code.
-    price_source_label: MT5
+    price_source_label: Binance BTCUSDT Perpetual
     leverage_exchange_label: Binance

@@ -15,8 +15,11 @@ whatever the start of the dataset, and future bars never change past values.
 
 MT5 parity (SWING-017) is NOT established by this module: results carry
 ``parity_status = "UNVERIFIED"`` until the parity test against exported ``iATR`` values
-passes; live alerts stay disabled meanwhile. ATR of a timeframe is computed only from
-bars of that timeframe (an ``AtrResult`` records it). The engine never rounds ATR.
+passes; live alerts stay disabled meanwhile. For Binance OHLC (Q-108) the MT5 comparison is
+replaced by ``validate_native_atr``: the same method and period recomputed independently
+from the Binance bars; its result is the manifest's ``atr_parity_status``. ATR of a
+timeframe is computed only from bars of that timeframe (an ``AtrResult`` records it).
+The engine never rounds ATR.
 """
 
 from __future__ import annotations
@@ -146,3 +149,46 @@ def calculate_atr(
         atr[period:] = windows.mean(axis=1)
     values = pd.Series(atr, index=frame.index, name=f"atr_{period}")
     return AtrResult(sym, tf, period, method, values, tr)
+
+
+def validate_native_atr(
+    candles: CandleSeries | pd.DataFrame,
+    period: int = 14,
+    *,
+    symbol: str | None = None,
+    timeframe: Timeframe | str | None = None,
+    rel_tol: float = 1e-9,
+) -> str:
+    """Binance-native ATR validation (Q-108; replaces the MT5 ``iATR`` gate of SWING-017).
+
+    Recomputes ATR(period) = SMA of True Range with an independent scalar loop over the
+    same OHLC and compares it with ``calculate_atr``: the first ``period`` bars must be
+    undefined, every later value finite, >= 0 and equal within ``rel_tol``. Returns
+    ``"PASSED"`` or ``"FAILED"`` (also for unusable or too few bars) - never MT5-based.
+    """
+    try:
+        result = calculate_atr(candles, period, symbol=symbol, timeframe=timeframe)
+    except (AtrCalculationError, ValueError):
+        return "FAILED"
+    frame = candles.frame if isinstance(candles, CandleSeries) else candles
+    highs = [float(v) for v in frame["high"]]
+    lows = [float(v) for v in frame["low"]]
+    closes = [float(v) for v in frame["close"]]
+    n = len(closes)
+    if n <= period:
+        return "FAILED"
+    ranges = [
+        max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        for i in range(1, n)
+    ]
+    got = result.values.to_numpy(dtype="float64")
+    if not np.isnan(got[:period]).all():
+        return "FAILED"
+    for i in range(period, n):
+        expected = sum(ranges[i - period : i]) / period
+        value = float(got[i])
+        if not (np.isfinite(value) and value >= 0):
+            return "FAILED"
+        if abs(value - expected) > rel_tol * max(abs(expected), 1e-12):
+            return "FAILED"
+    return "PASSED"

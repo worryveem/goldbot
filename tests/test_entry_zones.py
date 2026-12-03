@@ -144,10 +144,17 @@ def test_entry_003_buy_band_is_ask_side_sell_band_is_bid_side():
     assert executable_band(102.4, 103.6, Side.SELL, 0.3, PriceSource.BID) == (102.4, 103.6)
 
 
-@pytest.mark.parametrize("basis", [PriceSource.LAST, PriceSource.UNKNOWN])
-def test_entry_003_unknown_candle_basis_is_not_converted(basis):
+def test_entry_003_unknown_candle_basis_is_not_converted():
     with pytest.raises(PriceBasisError):
-        executable_band(102.4, 103.6, Side.BUY, 0.3, basis)
+        executable_band(102.4, 103.6, Side.BUY, 0.3, PriceSource.UNKNOWN)
+
+
+@pytest.mark.parametrize("side", [Side.BUY, Side.SELL])
+def test_q108_last_trade_basis_has_no_spread_adjustment(side):
+    # Binance last-trade candles: the executable band is the analysis band for both sides,
+    # whatever the live spread (the live touch is checked on best Ask / Bid).
+    assert executable_band(102.4, 103.6, side, 0.3, PriceSource.LAST) == (102.4, 103.6)
+    assert executable_band(102.4, 103.6, side, 0.0, "last") == (102.4, 103.6)
 
 
 def test_entry_008_band_keeps_low_below_high_and_refuses_bad_input():

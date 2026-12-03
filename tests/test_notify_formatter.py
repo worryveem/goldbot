@@ -37,10 +37,10 @@ BUY_TEXT = (
     "SL: 96.52\n"
     "TP: 104.60\n"
     "R:R: 3.25\n"
-    "Leverage (Binance XAUUSDT, tham khảo): 52x\n"
+    "Leverage (Binance BTCUSDT, tham khảo): 52x\n"
     "ID: sig_964577aec85f070fb3187b64\n"
     "Time: 2026-01-14 07:05 UTC\n"
-    "Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu MT5, "
+    "Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu Binance BTCUSDT Perpetual, "
     "có thể lệch giá sàn giao dịch."
 )
 SELL_TEXT = (
@@ -50,10 +50,10 @@ SELL_TEXT = (
     "SL: 103.98\n"
     "TP: 95.40\n"
     "R:R: 3.08\n"
-    "Leverage (Binance XAUUSDT, tham khảo): 48x\n"
+    "Leverage (Binance BTCUSDT, tham khảo): 48x\n"
     "ID: sig_d43773f7b2a9a4c5b0711524\n"
     "Time: 2026-01-14 07:05 UTC\n"
-    "Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu MT5, "
+    "Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu Binance BTCUSDT Perpetual, "
     "có thể lệch giá sàn giao dịch."
 )
 
@@ -195,7 +195,7 @@ def test_tg_15_leverage_floor_integer_or_not_available(lev, shown):
 def test_tg_15_unusable_leverage_shows_na_and_keeps_every_risk_line():
     d = variant(ready("buy"), leverage_changes={"leverage_theoretical": math.nan})
     lines = fmt(d).splitlines()
-    assert lines[6] == "Leverage (Binance XAUUSDT, tham khảo): N/A"
+    assert lines[6] == "Leverage (Binance BTCUSDT, tham khảo): N/A"
     assert lines[3:6] == ["SL: 96.52", "TP: 104.60", "R:R: 3.25"]
 
 

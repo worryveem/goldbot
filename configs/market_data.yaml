@@ -1,40 +1,55 @@
-# Market Data Engine (signal bot, Context 02). MetaTrader 5 is a READ-ONLY data source:
-# no order / position function is ever called (ARCH-001..008, ENG-50, ENG-53).
-# Symbol default, broker clock (data.broker_timezone / broker_time_offset_hours), broker
-# schedule (quality.*) and paths come from configs/base.yaml and are not repeated here.
+# Market Data Engine (signal bot, Context 02; data source moved by Prompt #23, Q-108).
+# Active source: Binance USDⓈ-M Futures PUBLIC market data - read-only, no API key, no
+# order / account / position endpoint is ever called (ARCH-001..008, ENG-50, ENG-53, Q-108).
+# MetaTrader 5 (source: mt5, broker clock and schedule in configs/base.yaml) is kept only
+# for the research stage and its tests; it is not an active runtime source.
+source: binance_usdm
 
-# Exact broker symbol name. null -> data.symbol of base.yaml. Brokers may use XAUUSDm,
-# XAUUSD.a, GOLD...: a similar name is suggested but never picked automatically.
-symbol: null
+# Exact Binance symbol (never picked automatically). Q-108: BTCUSDT perpetual.
+symbol: BTCUSDT
 
-# ENTRY-006 / TG-08: H4 = direction filter, H1 = execution analysis. H4 is loaded
-# directly from the broker (DEC-PACK §5, ENG-25), never aggregated from H1.
+# ENTRY-006 / TG-08: H4 = direction filter, H1 = execution analysis. H4 klines are loaded
+# directly (interval 4h, UTC boundaries 00/04/08/12/16/20), never aggregated from H1.
 timeframes: [H1, H4]
 
 history:
-  # Bars requested by get_latest_closed_candles() per refresh (copy_rates_from_pos). Fetch
-  # size only: it does not choose the analysis anchor (DOW-20 / SWING-015 use the fixed
-  # analysis_start_utc of the manifest) and the terminal may hold less history than this.
+  # Bars requested by get_latest_closed_candles() per refresh. Fetch size only: it does not
+  # choose the analysis anchor (DOW-20 / SWING-015 use the fixed analysis_start_utc of the
+  # manifest).
   latest_bars:
     H1: 1000
     H4: 1000
 
 connection:
-  # Bounded retries (never infinite) for connect / data calls; a lost terminal link
-  # triggers at most this many reconnect attempts per call.
+  # Bounded retries (never infinite) for connect / data calls (network errors, timeouts,
+  # HTTP 429 / 5xx, malformed answers); other HTTP 4xx are not retried.
   max_attempts: 3
   retry_delay_seconds: 2.0
-  # Compare the configured broker clock with the latest tick on connect (ENG-20).
-  verify_broker_clock: true
+  # Compare the local UTC clock with GET /fapi/v1/time on connect (closed-bar timing).
+  verify_clock: true
+
+binance:
+  base_url: https://fapi.binance.com     # USDⓈ-M Futures public REST
+  timeout_seconds: 10
+  contract_type: PERPETUAL               # Q-108: BTCUSDT perpetual only
+  max_clock_skew_seconds: 5
+
+sessions:
+  # Q-108: crypto trades 24/7 - no weekend / daily break; timestamps are UTC (no broker
+  # clock). Every missing expected H1 / H4 bar is a data gap: any gap exceeds 0.5 h, so it
+  # is a long gap that cancels the affected setups (SWING-023) and a live feed missing a bar
+  # is STALE (fail closed). Candles are never invented or forward-filled.
+  continuous: true
+  max_unexpected_gap_hours: 0.5
 
 quote:
-  # Maximum age of a Bid/Ask tick before it is STALE (RISK-008). UNRESOLVED (Q-074): no
-  # implicit default (ENG-15). While null every quote is FRESHNESS_UNKNOWN = not valid
-  # (fail closed); live alerts are disabled anyway until the ATR parity test passes.
+  # Maximum age of a best Bid/Ask quote before it is STALE (RISK-008). UNRESOLVED (Q-074):
+  # no implicit default (ENG-15). While null every quote is FRESHNESS_UNKNOWN = not valid
+  # (fail closed).
   max_age_seconds: null
 
 atr:
-  # SWING-016 (LOCKED): period 14, SMA of the last 14 True Ranges (MT5 iATR compatible).
-  # Wilder RMA is not allowed. Parity with MT5 is UNVERIFIED until SWING-017 is run.
+  # SWING-016 (LOCKED): period 14, SMA of the last 14 True Ranges, computed from the Binance
+  # OHLC. Q-108: no MT5 comparison; validated natively at manifest provisioning.
   period: 14
   method: sma_true_range

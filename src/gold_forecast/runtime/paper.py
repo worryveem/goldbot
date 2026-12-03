@@ -20,7 +20,8 @@ Restart: the ledger is reloaded from the store, the analysis is rebuilt from the
 manifests (deterministic, DOW-20), the touch de-duplication keys come from the ledger and the
 pending READY decisions are retried by the notifier (TG-11, Q-110). One process per store
 directory (``RunnerLock``). Failures fail closed: no data / blocked inputs / unusable quote /
-store error -> no decision. Prices are the broker's MT5 prices (Q-105).
+store error -> no decision. Prices are the data source's prices, unconverted (Q-105): Binance
+USDⓈ-M last-trade candles and best Bid / Ask since Prompt #23 (Q-108).
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from typing import Any
 
 import pandas as pd
 
-from gold_forecast.data.mt5_client import MT5Error
+from gold_forecast.market_data.binance import BinanceError
 from gold_forecast.market_data.manifest import AnalysisManifest
 from gold_forecast.market_data.models import (
     CandleSeries,
@@ -68,7 +69,7 @@ from gold_forecast.strategy.trendline.engine import analyze_trendlines
 from gold_forecast.strategy.trendline.settings import TrendlineSettings
 
 _H1 = Timeframe.H1.duration
-_DATA_ERRORS = (MarketDataError, MT5Error, ConnectionError, TimeoutError)
+_DATA_ERRORS = (MarketDataError, BinanceError, ConnectionError, TimeoutError)
 _STORE_ERRORS = (OSError, SignalStoreError, DeliveryStoreError)
 
 Clock = Callable[[], datetime]
@@ -122,7 +123,7 @@ class LivePipelineConfig:
 
 def analyze_live(h1: CandleSeries, h4: CandleSeries, config: LivePipelineConfig) -> AnalysisLayers:
     """Swing (LIVE) -> Dow -> Trendline -> Entry on closed bars; the same engines as the
-    backtest (ENG-33). H4 is the broker's own series (ENG-25), never built from H1."""
+    backtest (ENG-33). H4 is the source's own series (ENG-25), never built from H1."""
     if h1.timeframe is not Timeframe.H1 or h4.timeframe is not Timeframe.H4:
         raise ValueError("analyze_live needs an H1 and an H4 series")
     c = config
@@ -159,7 +160,7 @@ def market_data_fetchers(
 
 def missing_hours_checker(settings: MarketDataSettings) -> MissingHours:
     """Open-market hours of H1 bars that should have closed between the state bar and the
-    quote but are not in the analysis (broker schedule of ``quality.*``, ENG-20)."""
+    quote but are not in the analysis (source clock and sessions, ENG-20; 24/7 UTC for Binance)."""
     clock = settings.broker_clock()
     rules = settings.gap_rules
 
@@ -355,11 +356,15 @@ class PaperRunner:
         if not obs.usable:
             return self._finish(CycleStatus.QUOTE_UNUSABLE, obs.reasons, **base)
         entry = engines.layers.entry_run
-        if obs.observed_at > entry.observed_until:
+        if obs.observed_at > min(h1.as_of, h4.as_of):
             return self._finish(
                 CycleStatus.STATE_NOT_CURRENT, ("quote_after_observed_bars",), **base
             )
-        state = entry.state_at(obs.observed_at, history=False)
+        # The cached analysis may come from an earlier poll of the same bars (same
+        # fingerprint): the fetch at ``h1.as_of`` returned no newer closed bar, so the state at
+        # ``observed_until`` is the state at the quote time (states change only at bar closes;
+        # an expected but missing bar is caught by ``missing_hours`` below). No look-ahead.
+        state = entry.state_at(min(obs.observed_at, entry.observed_until), history=False)
         base["state_as_of"] = state.as_of
         if self._missing_hours(state.as_of, obs.observed_at) > 0:
             # a newer open-market H1 bar may have closed: never consume a zone on this state

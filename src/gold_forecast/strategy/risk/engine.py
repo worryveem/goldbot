@@ -155,7 +155,7 @@ class RiskEngine:
             self._open_times = pd.DatetimeIndex(work.index)
             self._highs = work["high"].to_numpy(dtype="float64")
             self._lows = work["low"].to_numpy(dtype="float64")
-            self._spreads = work["spread"].to_numpy(dtype="float64") * spec.point
+            self._spreads = spec.bar_spreads(work)
 
     @property
     def is_blocked(self) -> bool:

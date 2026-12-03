@@ -1,7 +1,13 @@
 """Settings of the Market Data Engine, validated when loaded (ENG-14, ENG-15).
 
-Built from ``configs/base.yaml`` (symbol default, broker clock, broker schedule, paths)
-and ``configs/market_data.yaml`` (timeframes, fetch sizes, retries, quote age, ATR).
+Built from ``configs/market_data.yaml`` (data source, symbol, timeframes, fetch sizes,
+retries, quote age, ATR) and ``configs/base.yaml`` (paths; for the legacy MT5 source also
+the symbol default, broker clock and broker schedule).
+
+Active source (Q-108): ``binance_usdm`` = Binance USDⓈ-M public market data, read-only, no
+API key. Its timestamps are UTC (no broker clock conversion: the clock is UTC, H4 bars open
+at 00/04/08/12/16/20 UTC) and the market is 24/7 (``GapRules.always_open``): every missing
+H1 / H4 bar is a data gap. ``mt5`` is kept only for the research stage and its tests.
 UNRESOLVED parameters have no implicit default: ``quote.max_age_seconds = null`` keeps
 every quote ``FRESHNESS_UNKNOWN`` (not valid) instead of inventing a threshold.
 """
@@ -22,6 +28,10 @@ from gold_forecast.market_data.models import Timeframe
 logger = logging.getLogger(__name__)
 
 LOCKED_ATR_PERIOD = 14  # SWING-016
+SOURCE_BINANCE_USDM = "binance_usdm"
+SOURCE_MT5 = "mt5"
+SOURCES = (SOURCE_BINANCE_USDM, SOURCE_MT5)
+BINANCE_USDM_BASE_URL = "https://fapi.binance.com"
 
 
 class MarketDataConfigError(ValueError):
@@ -53,9 +63,27 @@ class MarketDataSettings:
     atr_method: str = ATR_METHOD
     chunk_days: int = 30
     raw_dir: Path | None = None
+    source: str = SOURCE_MT5
+    binance_base_url: str = BINANCE_USDM_BASE_URL
+    binance_timeout_seconds: float = 10.0
+    binance_contract_type: str = "PERPETUAL"
+    max_clock_skew_seconds: float = 5.0
     base_config: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        if self.source not in SOURCES:
+            raise MarketDataConfigError(f"source must be one of {SOURCES}, got {self.source!r}")
+        if self.source == SOURCE_BINANCE_USDM:
+            if not str(self.binance_base_url).startswith("https://"):
+                raise MarketDataConfigError("binance.base_url must be an https:// URL")
+            if not self.binance_timeout_seconds > 0:
+                raise MarketDataConfigError("binance.timeout_seconds must be > 0")
+            if not self.max_clock_skew_seconds > 0:
+                raise MarketDataConfigError("binance.max_clock_skew_seconds must be > 0")
+            if self.broker_timezone != "UTC" or self.broker_time_offset_hours != 0:
+                raise MarketDataConfigError("Binance timestamps are UTC: no broker clock (Q-108)")
+            if not self.gap_rules.continuous:
+                raise MarketDataConfigError("Binance trades 24/7: sessions must be continuous")
         if not self.symbol or not str(self.symbol).strip():
             raise MarketDataConfigError("symbol must be a non-empty broker symbol name")
         if not self.timeframes:
@@ -105,6 +133,9 @@ class MarketDataSettings:
                 LOCKED_ATR_PERIOD,
             )
         max_age = quote.get("max_age_seconds")
+        source = market_config.get("source", SOURCE_MT5)
+        if source == SOURCE_BINANCE_USDM:
+            return cls._binance(base_config, market_config, symbol, timeframes, latest_bars)
         return cls(
             symbol=symbol or market_config.get("symbol") or data.get("symbol") or "",
             timeframes=timeframes,
@@ -124,8 +155,54 @@ class MarketDataSettings:
             base_config=base_config,
         )
 
+    @classmethod
+    def _binance(
+        cls,
+        base_config: dict[str, Any],
+        market_config: dict[str, Any],
+        symbol: str | None,
+        timeframes: tuple[Timeframe, ...],
+        latest_bars: dict[Timeframe, int],
+    ) -> MarketDataSettings:
+        """Binance USDⓈ-M settings: UTC clock, 24/7 market (Q-108); base.yaml ``data`` unused."""
+        connection = market_config.get("connection", {}) or {}
+        quote = market_config.get("quote", {}) or {}
+        atr = market_config.get("atr", {}) or {}
+        binance = market_config.get("binance", {}) or {}
+        sessions = market_config.get("sessions", {}) or {}
+        if sessions.get("continuous") is not True:
+            raise MarketDataConfigError("sessions.continuous must be true for Binance (24/7)")
+        max_age = quote.get("max_age_seconds")
+        return cls(
+            symbol=symbol or market_config.get("symbol") or "",
+            timeframes=timeframes,
+            latest_bars=latest_bars,
+            broker_timezone="UTC",
+            broker_time_offset_hours=0,
+            gap_rules=GapRules.always_open(),
+            max_unexpected_gap_hours=float(sessions.get("max_unexpected_gap_hours", 0.5)),
+            max_attempts=connection.get("max_attempts", 3),
+            retry_delay_seconds=float(connection.get("retry_delay_seconds", 2.0)),
+            verify_broker_clock=bool(connection.get("verify_clock", True)),
+            quote_max_age_seconds=None if max_age is None else float(max_age),
+            atr_period=atr.get("period", LOCKED_ATR_PERIOD),
+            atr_method=atr.get("method", ATR_METHOD),
+            raw_dir=get_path(base_config, "raw_dir") if "paths" in base_config else None,
+            source=SOURCE_BINANCE_USDM,
+            binance_base_url=str(binance.get("base_url", BINANCE_USDM_BASE_URL)),
+            binance_timeout_seconds=float(binance.get("timeout_seconds", 10.0)),
+            binance_contract_type=str(binance.get("contract_type", "PERPETUAL")),
+            max_clock_skew_seconds=float(binance.get("max_clock_skew_seconds", 5.0)),
+            base_config=base_config,
+        )
+
+    @property
+    def is_binance(self) -> bool:
+        """True for the active Binance USDⓈ-M source (Q-108)."""
+        return self.source == SOURCE_BINANCE_USDM
+
     def broker_clock(self) -> BrokerClock:
-        """Broker server clock; raises ``BrokerTimezoneError`` when not configured (ENG-20)."""
+        """Bar clock: UTC for Binance; MT5 server clock (``BrokerTimezoneError`` if unset)."""
         return BrokerClock.from_config(
             {
                 "broker_timezone": self.broker_timezone,

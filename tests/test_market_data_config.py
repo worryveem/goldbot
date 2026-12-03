@@ -20,19 +20,31 @@ from gold_forecast.market_data.manifest import (
 )
 from gold_forecast.market_data.models import PriceSource, SymbolSpecification, Timeframe
 from gold_forecast.market_data.settings import MarketDataConfigError, MarketDataSettings
-from md_fixtures import candles_from_server, h1_server_times, utc
+from md_fixtures import candles_from_server, h1_server_times, mt5_market_config, utc
 
 # -- settings ------------------------------------------------------------------
 
 
 def test_project_configs_load() -> None:
     settings = MarketDataSettings.from_config(load_config(), load_market_data_config())
-    assert settings.symbol == "XAUUSD"  # inherited from base.yaml data.symbol
+    assert settings.is_binance and settings.symbol == "BTCUSDT"  # Q-108
+    assert settings.binance_contract_type == "PERPETUAL"
+    assert settings.binance_base_url == "https://fapi.binance.com"
     assert settings.timeframes == (Timeframe.H1, Timeframe.H4)
     assert settings.atr_period == 14 and settings.atr_method == "sma_true_range"
     assert settings.quote_max_age_seconds is None  # UNRESOLVED Q-074: no implicit default
+    clock = settings.broker_clock()
+    assert clock.timezone == "UTC" and clock.offset_hours == 0  # Q-108: UTC, no broker clock
+    assert settings.gap_rules.continuous  # 24/7
+    assert settings.max_unexpected_gap_hours == 0.5  # any missing bar is a long gap
+
+
+def test_legacy_mt5_configs_load() -> None:
+    settings = MarketDataSettings.from_config(load_config(), mt5_market_config())
+    assert not settings.is_binance
+    assert settings.symbol == "XAUUSD"  # inherited from base.yaml data.symbol
     assert settings.broker_clock().timezone == "Europe/Athens"
-    assert settings.max_unexpected_gap_hours == 3
+    assert settings.max_unexpected_gap_hours == 3 and not settings.gap_rules.continuous
 
 
 def test_symbol_override_and_config_symbol() -> None:
@@ -66,7 +78,7 @@ def test_invalid_market_data_config_rejected(path, value, match) -> None:
 def test_unverified_broker_clock_refused() -> None:
     base = copy.deepcopy(load_config())
     base["data"]["broker_timezone"] = None
-    settings = MarketDataSettings.from_config(base, load_market_data_config())
+    settings = MarketDataSettings.from_config(base, mt5_market_config())
     with pytest.raises(Exception, match="broker_timezone"):
         settings.broker_clock()
 

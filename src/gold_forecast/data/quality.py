@@ -188,12 +188,22 @@ def drop_unclosed_candles(
 
 @dataclass(frozen=True)
 class GapRules:
-    """Known market closures, expressed in ``market_timezone`` local time."""
+    """Known market closures, expressed in ``market_timezone`` local time.
+
+    ``continuous=True`` describes a 24/7 market (Binance crypto, Q-108): there is no
+    closure, so every missing bar is ``unclassified`` (a data gap, never expected).
+    """
 
     market_timezone: str = "America/New_York"
     daily_break_hours: tuple[int, ...] = (17,)
     weekly_close_hour: int = 17  # Friday
     weekly_open_hour: int = 18  # Sunday
+    continuous: bool = False
+
+    @classmethod
+    def always_open(cls) -> GapRules:
+        """24/7 market without sessions (Q-108): no weekend, no daily break, UTC."""
+        return cls(market_timezone="UTC", daily_break_hours=(), continuous=True)
 
     @classmethod
     def from_config(cls, quality_cfg: dict[str, Any]) -> GapRules:
@@ -213,6 +223,8 @@ class GapRules:
 
         Returns an array of ``"weekend"``, ``"daily_break"`` or ``"unclassified"``.
         """
+        if self.continuous:
+            return np.full(len(times), "unclassified")
         local = pd.DatetimeIndex(times).tz_convert(self.market_timezone)
         dow, hour = local.day_of_week, local.hour
         in_weekend = (

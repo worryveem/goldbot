@@ -2,7 +2,8 @@
 
 Guarantees for every ``CandleSeries`` it returns (fail closed otherwise):
     - only bars closed at the evaluation time ``now`` (ENG-21, ENG-22, DEC-PACK §5);
-    - UTC open times on the broker server-time bar grid (ENG-20, ENG-25);
+    - UTC open times on the bar grid of the source clock (UTC for Binance, broker server
+      time for MT5; ENG-20, ENG-25, Q-108);
     - no duplicate / conflicting / invalid OHLC rows, nothing repaired (ENG-24, SWING-020);
     - gaps classified and reported, never filled (ENG-23, SWING-011, SWING-023);
     - for "latest" requests, a freshness check: stale data raises (SWING-023).
@@ -12,9 +13,11 @@ validation result) instead of being returned as if it were valid.
 The evaluation time ``now`` is injectable: live code uses the wall clock, a replay
 passes the simulated instant, and both get the same data for the same ``now``.
 
-MetaTrader 5 is used read-only through a ``MarketDataSource``; this module never calls
-an order or position function (ARCH-001…008, ENG-53). Connection problems are retried a
-bounded number of times and then raised: they never turn into market data or signals.
+Data comes read-only through a ``MarketDataSource``: Binance USDⓈ-M public market data
+(active, Q-108; ``build_market_data_source``) or MetaTrader 5 (research stage only); this
+module never calls an order, account or position function (ARCH-001…008, ENG-53).
+Connection problems are retried a bounded number of times and then raised: they never turn
+into market data or signals.
 """
 
 from __future__ import annotations
@@ -28,9 +31,14 @@ from typing import Any, TypeVar
 
 import pandas as pd
 
-from gold_forecast.data.mt5_client import MT5ConnectionError, MT5ConnectionLostError, MT5DataError
+from gold_forecast.data.mt5_client import MT5ConnectionError, MT5DataError
 from gold_forecast.market_data.adapters import MarketDataSource, MT5MarketDataSource
 from gold_forecast.market_data.atr import AtrResult, calculate_atr
+from gold_forecast.market_data.binance import (
+    BinanceConnectionError,
+    BinanceDataError,
+    BinanceFuturesMarketDataSource,
+)
 from gold_forecast.market_data.models import (
     Candle,
     CandleSeries,
@@ -52,7 +60,13 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-_RETRYABLE: tuple[type[Exception], ...] = (MT5ConnectionError, MT5DataError)
+_RETRYABLE: tuple[type[Exception], ...] = (
+    MT5ConnectionError,
+    MT5DataError,
+    BinanceConnectionError,
+    BinanceDataError,
+)
+_RECONNECT: tuple[type[Exception], ...] = (MT5ConnectionError, BinanceConnectionError)
 
 
 class MarketDataError(RuntimeError):
@@ -74,6 +88,25 @@ class MarketDataQualityError(MarketDataError):
 
 class SymbolSpecificationMismatchError(MarketDataError):
     """Stored data was collected with a different symbol specification (do not mix)."""
+
+
+def build_market_data_source(settings: MarketDataSettings) -> MarketDataSource:
+    """The active runtime source of ``settings`` (Q-108: Binance USDⓈ-M, read-only).
+
+    MT5 is not an active runtime source any more: it is built only by the research-stage
+    scripts, never here.
+    """
+    if not settings.is_binance:
+        raise MarketDataError(
+            f"source {settings.source!r} is not an active runtime source; "
+            "configs/market_data.yaml must use source: binance_usdm (Q-108)"
+        )
+    return BinanceFuturesMarketDataSource(
+        base_url=settings.binance_base_url,
+        timeout_seconds=settings.binance_timeout_seconds,
+        contract_type=settings.binance_contract_type,
+        max_clock_skew_seconds=settings.max_clock_skew_seconds,
+    )
 
 
 def utc_now() -> datetime:
@@ -144,7 +177,7 @@ class MarketDataService:
                 if attempt == attempts:
                     break
                 self._sleep(self.settings.retry_delay_seconds)
-                if reconnect and isinstance(exc, MT5ConnectionLostError | MT5ConnectionError):
+                if reconnect and isinstance(exc, _RECONNECT):
                     try:
                         self.source.disconnect()
                         self._open()

@@ -105,9 +105,10 @@ def test_eng_13_earlier_layers_never_import_risk():
 # -- configuration -------------------------------------------------------------------------------
 
 
-def test_eng_14_repository_config_loads_with_locked_values_and_no_fee():
+def test_eng_14_repository_config_loads_with_locked_values_and_q108_fee():
     settings = load_risk_settings()
-    assert settings.fees is None and not settings.cost_model_complete  # DEC-RISK-001
+    # Q-108: Binance USDⓈ-M taker fee 0.05 % per side, configured (not in the logic)
+    assert settings.fees == FeeModel(0.0005, 0.0005) and settings.cost_model_complete
     assert settings.slippage_ticks_per_side == 1  # RISK-007 default
     assert settings.max_sl_atr == 4.0 and settings.max_spread_atr == 0.15  # RISK-008
     assert settings.sr_lookback_h1_bars == 300  # RISK-009
@@ -158,10 +159,13 @@ def test_risk_007_slippage_is_configurable_but_whole_ticks_only():
 
 def test_risk_014_fee_section_shape():
     config = copy.deepcopy(load_strategy_config())
-    config["risk"]["fees"] = {"model": "rate_of_price", "entry_rate": 0.0005, "exit_rate": 0.0005}
+    config["risk"]["fees"] = {"model": "rate_of_price", "entry_rate": 0.0004, "exit_rate": 0.0004}
     settings = RiskSettings.from_config(config)
-    assert settings.fees == FeeModel(0.0005, 0.0005) and settings.cost_model_complete
+    assert settings.fees == FeeModel(0.0004, 0.0004) and settings.cost_model_complete
     assert settings.params_hash != load_risk_settings().params_hash
+    config["risk"]["fees"] = None
+    absent = RiskSettings.from_config(config)
+    assert absent.fees is None and not absent.cost_model_complete  # RISK-014 still holds
     for bad in (
         {"model": "price_per_unit", "entry_rate": 0.1, "exit_rate": 0.1},
         {"model": "rate_of_price", "entry_rate": 0.1},
