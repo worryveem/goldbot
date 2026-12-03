@@ -6,14 +6,15 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
 ## Trạng thái hiện tại
 
 - **Current Context:** 10 – Backtest & Validation · **Completed Prompt:** #20 (review – 2026-12-02). Trạng thái ROADMAP: **OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE**. Sửa (regression `tests/test_backtest_review.py`): R1 `_max_concurrent` – lệnh mở/đóng cùng thời điểm (SL nến vào lệnh, TP gap nến sau) tự triệt tiêu → BT-004 báo thiếu; R2 touch không theo thứ tự thời gian → `ValueError` (ENG-31); R3 plan không có R:R net hữu hạn → `ValueError`, báo cáo từ chối `NaN`. Không đổi rule LOCKED. E2E trên `data/raw` vẫn chưa chạy (kỳ vọng 0 lệnh, `fees: null`).
-- **Next Prompt:** #21.
+- **Context 11 – Prompt #21 (2026-12-03):** runtime paper run `src/gold_forecast/runtime/paper.py` (`PaperRunner.run_cycle`: quote → nến đóng H1/H4 từ manifest → Swing LIVE → Dow → Trendline → Entry → chạm → Risk → Signal lưu trước khi nhận → Telegram chỉ khi có notifier; nến H1 đóng chưa nhận → `STATE_NOT_CURRENT`, không tiêu thụ vùng; khởi động lại: ledger + chống trùng chạm từ store, READY chưa gửi được gửi lại qua `recover()`; `RunnerLock` một tiến trình/store), `scripts/12_paper_run.py` (`--check-only` offline, `--provision-h1/-h4` mốc do người vận hành chọn, mặc định một chu kỳ, lặp chỉ với `--interval` rõ ràng – Q-074; Telegram chỉ khi `--send` **và** `telegram.enabled`), `paths.paper_dir: data/paper` (manifest), test `tests/test_paper_run.py` (14). `pytest` 2404 passed / 6 skipped; ruff / format / `git diff --check` PASS. Chưa chạy trên MT5 thật; live vẫn chặn (phí, Q-074, TG-11, parity ATR).
+- **Next Prompt:** #22.
 - Context 09: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-112), LIVE UNVERIFIED; không đổi ở #19.
 - Context 08: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-109), không đổi ở Prompt #17.
 - Code:
   - `src/gold_forecast/market_data/` (02), `strategy/swing/` (03), `strategy/dow/` (04), `strategy/trendline/` (05), `strategy/entry/` (06), `strategy/risk/` (07), `signals/` (08), **`notify/` (09)**.
   - Config: `configs/strategy.yaml` `swing`, `dow`, `trendline`, `entry`, `risk` (`fees: null`), `futures_leverage`, `signal` (LOCKED); `configs/market_data.yaml` `quote.max_age_seconds: null` (Q-074); `configs/base.yaml` `paths.signals_dir: data/signals`; **`configs/notify.yaml` `telegram` (LOCKED TG-11…TG-17 kiểm tra khi load; `enabled: false`, `delivery.max_delay_seconds: null`)**; `.env.example` thêm `TELEGRAM_BOT_TOKEN=`, `TELEGRAM_CHAT_IDS=` (rỗng).
   - Hướng dẫn: [swing_engine.md](swing_engine.md), [dow_engine.md](dow_engine.md), [trendline_engine.md](trendline_engine.md), [entry_engine.md](entry_engine.md), [risk_engine.md](risk_engine.md), [signal_engine.md](signal_engine.md), **[telegram_engine.md](telegram_engine.md)**.
-  - Script: `scripts/11_telegram.py` (kiểm tra cấu hình/bí mật + xem trước tin, **offline, không bao giờ gửi**). Chưa có runtime (Context 11).
+  - Script: `scripts/11_telegram.py` (kiểm tra cấu hình/bí mật + xem trước tin, **offline, không bao giờ gửi**). Runtime paper run: `scripts/12_paper_run.py` (Context 11).
 - Test (2026-12-02, Prompt #20, Python 3.13.7 – `.venv`): `pytest` **2390 passed / 6 skipped**; ruff check / format --check / `git diff --check`: PASS.
 - Test (2026-11-25, Prompt #18, Python 3.13.7 – `.venv`):
   - `pytest` **2348 passed / 6 skipped** (`mt5_live`).

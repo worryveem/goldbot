@@ -1,0 +1,328 @@
+"""Paper run runtime (Context 11, Prompt #21): live pipeline cycle, de-duplication, restart.
+
+Hand scenario E (``entry_fixtures``): the BUY confluence touched by Bid 97.8 after the close of
+H1 bar 51. The fetchers serve only the bars closed at the clock time (as ``MarketDataService``
+does); the analyzer runs the real Dow / Trendline / Entry engines on exactly those bars (hand
+Structural pivots confirmed by then, ``Case.truncated``). ``READY`` needs the explicit
+simulation switches of ``signal_fixtures`` / ``notify_fixtures``; the repository configuration
+records decisions and never delivers. The Telegram transport is a fake (``no_network``).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+
+import pandas as pd
+import pytest
+
+from dow_fixtures import UPDATED
+from entry_fixtures import SETTINGS as ENTRY_SETTINGS
+from entry_fixtures import SPREAD_POINTS, h4_case, scenario_e, series_with_spread
+from gold_forecast.market_data import MarketDataError
+from gold_forecast.market_data.adapters import ReplayMarketDataSource
+from gold_forecast.market_data.models import MarketQuote, QuoteStatus, Timeframe
+from gold_forecast.market_data.service import MarketDataService
+from gold_forecast.notify import DeliveryStore, NotificationService, build_notification_service
+from gold_forecast.runtime import (
+    AnalysisLayers,
+    CycleStatus,
+    PaperRunner,
+    RunnerLock,
+    RunnerLockError,
+    market_data_fetchers,
+    missing_hours_checker,
+)
+from gold_forecast.signals import SignalOutcome, SignalStore, SignalStoreError
+from gold_forecast.strategy.dow import analyze_dow
+from gold_forecast.strategy.entry import analyze_entries
+from gold_forecast.strategy.risk import load_risk_settings
+from gold_forecast.strategy.trendline import analyze_trendlines
+from md_fixtures import make_settings
+from notify_fixtures import CHAT_A, FAKE_TOKEN, LIVE_SIM, REPO_TG, FakeTelegramTransport
+from risk_fixtures import CONFIG, ZERO_FEES
+from signal_fixtures import LEVERAGE, REPO_SIGNAL, SIM_SIGNAL
+from swing_fixtures import make_series, make_spec
+from trendline_fixtures import SETTINGS as TL_SETTINGS
+
+pytestmark = pytest.mark.usefixtures("no_network")
+
+CASE = scenario_e()
+H4_CASE = h4_case()
+H4_RUN = H4_CASE.run()
+SPEC = make_spec(tick_size=CASE.tick, symbol=CASE.symbol)
+FULL_H1 = series_with_spread(CASE, SPREAD_POINTS).frame
+FULL_H4 = H4_CASE.series().frame
+MISSING = missing_hours_checker(make_settings())  # hand broker schedule of the fixtures
+BAR51 = CASE.close_time(51)
+QUOTE_AT = BAR51 + pd.Timedelta(minutes=5)
+
+
+class Clock:
+    def __init__(self, t: pd.Timestamp) -> None:
+        self.t = t
+
+    def __call__(self) -> pd.Timestamp:
+        return self.t
+
+    def advance(self, seconds: float) -> None:
+        self.t = self.t + pd.Timedelta(seconds=seconds)
+
+
+def closed(
+    frame: pd.DataFrame, tf: Timeframe, now: pd.Timestamp, lag_bars: int = 0
+) -> pd.DataFrame:
+    work = frame[frame.index + tf.duration <= now]
+    return work.iloc[: len(work) - lag_bars] if lag_bars else work
+
+
+class Feed:
+    """Bars closed at ``now`` (optionally lagging) + one hand quote (TEST DATA ONLY)."""
+
+    def __init__(self, bid: float = 97.8, *, lag_bars: int = 0, status=QuoteStatus.VALID) -> None:  # noqa: ANN001
+        self.bid, self.lag_bars, self.status = bid, lag_bars, status
+        self.quote_time = QUOTE_AT
+        self.fail: Exception | None = None
+
+    def series(self, now: pd.Timestamp):  # noqa: ANN201
+        if self.fail is not None:
+            raise self.fail
+        h1 = closed(FULL_H1, Timeframe.H1, now, self.lag_bars)
+        h4 = closed(FULL_H4, Timeframe.H4, now)
+        return (
+            make_series(h1, "H1", as_of=now, symbol=CASE.symbol),
+            make_series(h4, "H4", as_of=now, symbol=CASE.symbol),
+        )
+
+    def quote(self, now: pd.Timestamp) -> MarketQuote:
+        if self.fail is not None:
+            raise self.fail
+        return MarketQuote(
+            symbol=CASE.symbol,
+            status=self.status,
+            received_at=self.quote_time,
+            bid=self.bid,
+            ask=self.bid + 0.30,
+            quote_time=self.quote_time,
+            point=0.01,
+        )
+
+
+def analyzer(parity: bool):  # noqa: ANN201
+    def analyze(h1, h4) -> AnalysisLayers:  # noqa: ANN001
+        case = CASE.truncated(len(h1.frame))
+        swing = case.swing(h1)
+        dow = analyze_dow(h1, swing, settings=UPDATED, swing_settings=case.swing_settings)
+        tl = analyze_trendlines(h1, swing, dow, settings=TL_SETTINGS)
+        res = analyze_entries(h1, swing, dow, tl, H4_RUN, SPEC, settings=ENTRY_SETTINGS)
+        if parity:  # simulation of the future SWING-017 gate (TEST ONLY)
+            res = dataclasses.replace(res, atr_parity_status="PASSED")
+        return AnalysisLayers(h1, h4, dow, res, SPEC)
+
+    return analyze
+
+
+def runner(tmp_path, feed: Feed, clock: Clock, *, sim: bool = True, notifier=None, store=None):  # noqa: ANN001, ANN201
+    return PaperRunner(
+        symbol=CASE.symbol,
+        fetch_series=feed.series,
+        fetch_quote=feed.quote,
+        analyze=analyzer(parity=sim),
+        missing_hours=MISSING,
+        risk_settings=ZERO_FEES if sim else CONFIG,
+        signal_settings=SIM_SIGNAL if sim else REPO_SIGNAL,
+        leverage_settings=LEVERAGE,
+        signal_store=store or SignalStore(tmp_path / "signals"),
+        notifier=notifier,
+        clock=clock,
+    )
+
+
+def notifier(tmp_path, clock: Clock, transport: FakeTelegramTransport) -> NotificationService:  # noqa: ANN001
+    return NotificationService(
+        settings=LIVE_SIM,
+        spec=SPEC,
+        transport=transport,
+        destinations=(CHAT_A,),
+        store=DeliveryStore(tmp_path / "signals"),
+        clock=clock,
+        secrets=(FAKE_TOKEN,),
+    )
+
+
+def test_ready_signal_is_decided_once_and_sent_once_across_polls_and_restart(tmp_path):
+    """SIGNAL-001/002/005, TG-11: polling and a restart give no second decision or message."""
+    clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
+    feed, fake = Feed(), FakeTelegramTransport()
+    r = runner(tmp_path, feed, clock, notifier=notifier(tmp_path, clock, fake))
+    assert r.sending_enabled
+    first = r.run_cycle()
+    assert first.status is CycleStatus.OK and first.reanalysed
+    assert first.state_as_of == BAR51 and first.last_h1_close == BAR51
+    (d,) = first.decisions
+    assert d.is_new and d.outcome == SignalOutcome.READY.value and d.deliverable
+    assert first.notifications_sent == 1 and len(fake.calls) == 1
+    for _ in range(3):  # polling the same quote
+        clock.advance(3)
+        again = r.run_cycle()
+        assert again.status is CycleStatus.OK and not again.reanalysed
+        assert again.touches == 0 and again.decisions == () and again.notification_calls == 0
+    # restart: both stores reloaded, nothing decided or sent a second time
+    fake2 = FakeTelegramTransport()
+    r2 = runner(tmp_path, feed, clock, notifier=notifier(tmp_path, clock, fake2))
+    assert len(r2.ledger.decisions) == 1
+    assert r2.recover() == (0, 0)
+    after = r2.run_cycle()
+    assert after.touches == 0 and after.decisions == () and fake2.calls == []
+    assert len(list(SignalStore(tmp_path / "signals").read_log())) == 1
+
+
+def test_restart_delivers_a_stored_ready_decision_that_was_not_sent(tmp_path):
+    """TG-11 / Q-110: a READY recorded before a crash is delivered once after the restart."""
+    clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
+    feed = Feed()
+    assert runner(tmp_path, feed, clock).run_cycle().decisions[0].deliverable  # record only
+    clock.advance(10)
+    fake = FakeTelegramTransport()
+    r2 = runner(tmp_path, feed, clock, notifier=notifier(tmp_path, clock, fake))
+    assert r2.recover() == (1, 1)
+    assert r2.run_cycle().notification_calls == 0 and len(fake.calls) == 1
+
+
+def test_repository_configuration_records_decisions_and_never_delivers(tmp_path):
+    """Fail closed: fees null, quote age null, parity UNVERIFIED, telegram disabled."""
+    assert REPO_TG.enabled is False and REPO_TG.max_delay_seconds is None
+    assert not load_risk_settings().cost_model_complete
+    clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
+    disabled = build_notification_service(
+        settings=REPO_TG, spec=SPEC, store=DeliveryStore(tmp_path / "signals"), environ={}
+    )
+    r = runner(tmp_path, Feed(), clock, sim=False, notifier=disabled)
+    assert not r.sending_enabled
+    report = r.run_cycle()
+    (d,) = report.decisions
+    assert d.outcome == SignalOutcome.REJECTED.value and not d.deliverable
+    assert "cost_model_incomplete" in d.risk_reasons
+    assert report.notification_calls == 0 and r.ledger.ready() == ()
+    assert not (tmp_path / "signals" / "telegram_deliveries.json").exists()
+
+
+def test_quote_after_an_unreceived_h1_close_consumes_no_zone(tmp_path):
+    """ENTRY-007 / RISK-008 / SIGNAL-002: the H1 bar 52 closed but is not delivered yet ->
+    nothing is evaluated (no zone consumed on a stale state); once it arrives, the touch is
+    decided on the state of bar 52."""
+    feed = Feed(lag_bars=1)
+    feed.quote_time = CASE.close_time(52) + pd.Timedelta(minutes=5)
+    clock = Clock(feed.quote_time + pd.Timedelta(seconds=2))
+    r = runner(tmp_path, feed, clock)
+    late = r.run_cycle()
+    assert late.status is CycleStatus.STATE_NOT_CURRENT
+    assert late.reasons == ("h1_bar_not_received",) and late.state_as_of == BAR51
+    assert r.ledger.decisions == () and not (tmp_path / "signals" / "signal_ledger.json").exists()
+    feed.lag_bars = 0
+    clock.advance(2)
+    ok = r.run_cycle()
+    assert ok.status is CycleStatus.OK and ok.state_as_of == CASE.close_time(52)
+    assert len(ok.decisions) == 1 and ok.decisions[0].is_new
+
+
+def test_quote_within_the_forming_bar_is_evaluated(tmp_path):
+    """The quote 5 min after the close of bar 51 is read on the bar 51 state (not stale)."""
+    assert MISSING(BAR51, QUOTE_AT) == 0
+    assert MISSING(BAR51, CASE.close_time(52) + pd.Timedelta(minutes=5)) > 0
+
+
+@pytest.mark.parametrize("status", [QuoteStatus.FRESHNESS_UNKNOWN, QuoteStatus.STALE])
+def test_unusable_quote_consumes_nothing(tmp_path, status):
+    """Q-074: a quote that is not VALID never produces a touch."""
+    clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
+    r = runner(tmp_path, Feed(status=status), clock)
+    report = r.run_cycle()
+    assert report.status is CycleStatus.QUOTE_UNUSABLE and report.decisions == ()
+    assert r.ledger.decisions == ()
+
+
+@pytest.mark.parametrize("error", [MarketDataError("terminal lost"), ConnectionError("down")])
+def test_market_data_failure_fails_closed(tmp_path, error):
+    clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
+    feed = Feed()
+    feed.fail = error
+    r = runner(tmp_path, feed, clock)
+    report = r.run_cycle()
+    assert report.status is CycleStatus.DATA_UNAVAILABLE and report.decisions == ()
+    feed.fail = None
+    assert r.run_cycle().decisions[0].is_new  # recovers on the next poll
+
+
+def test_series_claiming_a_later_close_than_the_read_time_is_refused(tmp_path):
+    """ENG-22: only bars closed when they were read; a series ``as_of`` in the future blocks."""
+    clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
+    feed = Feed()
+    future = clock.t + pd.Timedelta(hours=1)
+    feed.series = lambda now: Feed.series(feed, future)  # type: ignore[method-assign]
+    r = runner(tmp_path, feed, clock)
+    report = r.run_cycle()
+    assert report.status is CycleStatus.DATA_UNAVAILABLE
+    assert report.reasons == ("series_as_of_in_future",) and r.ledger.decisions == ()
+
+
+class FailingStore(SignalStore):
+    def __init__(self, directory, failures: int) -> None:  # noqa: ANN001
+        super().__init__(directory)
+        self.failures = failures
+
+    def record(self, processing) -> None:  # noqa: ANN001
+        if self.failures:
+            self.failures -= 1
+            raise OSError("disk full")
+        super().record(processing)
+
+
+def test_failed_store_write_decides_nothing_and_the_touch_is_retried(tmp_path):
+    """SIGNAL-005 (review R3 of #16): persist before adopt - a failed write consumes nothing."""
+    clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
+    store = FailingStore(tmp_path / "signals", failures=1)
+    r = runner(tmp_path, Feed(), clock, store=store)
+    failed = r.run_cycle()
+    assert failed.status is CycleStatus.STORE_ERROR and failed.reasons == ("OSError",)
+    assert r.ledger.decisions == ()
+    clock.advance(2)
+    ok = r.run_cycle()
+    assert ok.status is CycleStatus.OK and ok.decisions[0].is_new
+    assert len(store.load(CASE.symbol, SIM_SIGNAL.ledger_hash).decisions) == 1
+
+
+def test_tampered_ledger_refuses_to_start(tmp_path):
+    store = SignalStore(tmp_path / "signals")
+    store.ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    store.ledger_path.write_text("[1, 2", encoding="utf-8")
+    with pytest.raises(SignalStoreError):
+        runner(tmp_path, Feed(), Clock(QUOTE_AT), store=store)
+
+
+def test_runner_lock_is_exclusive_and_released(tmp_path):
+    """One writer process per store directory (SIGNAL-005)."""
+    with RunnerLock(tmp_path), pytest.raises(RunnerLockError):
+        RunnerLock(tmp_path).acquire()
+    with RunnerLock(tmp_path):
+        pass
+
+
+def test_market_data_fetchers_serve_closed_bars_only():
+    """ENG-22 through the real ``MarketDataService``: the forming bar is never analysed."""
+    from swing_fixtures import formula_rows, frame_from_rows, h1_weeks, h4_weeks
+
+    h1 = frame_from_rows(h1_weeks(2), formula_rows(220))
+    h4_times = h4_weeks(2)
+    h4 = frame_from_rows(h4_times, formula_rows(len(h4_times), amplitude=25.0, base=1990.0))
+    now = h1.index[150] + pd.Timedelta(minutes=30)  # bar 150 is forming
+    source = ReplayMarketDataSource("XAUUSD", {"H1": h1, "H4": h4}, now=now, specification=SPEC)
+    svc = MarketDataService(source, make_settings(), now=lambda: now, sleep=lambda s: None)
+    svc.connect()
+    fetch_series, fetch_quote = market_data_fetchers(
+        svc, h1_start=h1.index[0], h4_start=h4.index[0]
+    )
+    s1, s4 = fetch_series(now)
+    assert s1.frame.index[-1] == h1.index[149]
+    assert (s1.frame.index + Timeframe.H1.duration <= now).all()
+    assert (s4.frame.index + Timeframe.H4.duration <= now).all()
+    assert fetch_quote(now).symbol == "XAUUSD"

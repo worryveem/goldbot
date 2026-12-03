@@ -32,6 +32,8 @@ data/processed/*
 data/live/
 data/signals/*
 !data/signals/.gitkeep
+data/paper/*
+!data/paper/.gitkeep
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep

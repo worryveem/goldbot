@@ -121,6 +121,7 @@ paths:
   reports_dir: artifacts/reports
   predictions_dir: artifacts/predictions
   signals_dir: data/signals          # Signal Engine store (SIGNAL-005): JSON snapshot + JSONL log, generated
+  paper_dir: data/paper              # paper run (Context 11): fixed analysis manifests, generated
 
 logging:
   level: INFO

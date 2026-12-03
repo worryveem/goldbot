@@ -1,0 +1,252 @@
+"""Signal bot - paper run (Context 11): the live pipeline on the read-only MT5 feed, signal-only.
+
+Flow per cycle: quote -> closed H1 / H4 bars from the fixed manifests -> Swing (LIVE) -> Dow ->
+Trendline -> Entry -> first touch -> Risk -> Signal (stored under paths.signals_dir) -> optional
+Telegram. MetaTrader 5 is a data source only: no order function exists (ARCH-001...008).
+
+Telegram is **never** used unless both ``--send`` is given and ``telegram.enabled`` is true in
+configs/notify.yaml (default false); otherwise decisions are only recorded. The cadence is not
+chosen here (Q-074): ``--interval`` must be given explicitly to loop; default is one cycle.
+
+Usage:
+    python scripts/12_paper_run.py --check-only            # offline: configs, manifests, store
+    python scripts/12_paper_run.py --provision-h1 2026-01-05T00:00Z --provision-h4 2026-01-05T00:00Z
+    python scripts/12_paper_run.py                         # one cycle (record only)
+    python scripts/12_paper_run.py --interval 30 --max-cycles 120
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import pandas as pd
+
+from gold_forecast.config import (
+    get_path,
+    load_config,
+    load_env,
+    load_market_data_config,
+)
+from gold_forecast.data.mt5_client import MT5Client, MT5Credentials, MT5Error
+from gold_forecast.market_data import MarketDataError, MarketDataService, MarketDataSettings
+from gold_forecast.market_data.adapters import MT5MarketDataSource
+from gold_forecast.market_data.manifest import load_manifest
+from gold_forecast.market_data.models import Timeframe
+from gold_forecast.notify import (
+    DeliveryStore,
+    TelegramConfigError,
+    build_notification_service,
+    load_telegram_settings,
+)
+from gold_forecast.runtime import (
+    LivePipelineConfig,
+    PaperRunner,
+    RunnerLock,
+    RunnerLockError,
+    analyze_live,
+    market_data_fetchers,
+    missing_hours_checker,
+)
+from gold_forecast.signals import SignalStore, SignalStoreError, load_signal_settings
+from gold_forecast.strategy.dow import load_dow_settings
+from gold_forecast.strategy.entry import load_entry_settings
+from gold_forecast.strategy.risk import load_leverage_settings, load_risk_settings
+from gold_forecast.strategy.swing import GapPolicy, load_swing_settings, provision_swing_manifest
+from gold_forecast.strategy.trendline import load_trendline_settings
+from gold_forecast.utils.logger import get_logger
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--symbol", default=None, help="Broker symbol (default: config)")
+    parser.add_argument("--check-only", action="store_true", help="Offline checks, no MT5")
+    parser.add_argument("--provision-h1", default=None, help="H1 manifest anchor (UTC ISO)")
+    parser.add_argument("--provision-h4", default=None, help="H4 manifest anchor (UTC ISO)")
+    parser.add_argument("--interval", type=float, default=None, help="Seconds between cycles")
+    parser.add_argument("--max-cycles", type=int, default=None, help="Stop after N cycles")
+    parser.add_argument("--send", action="store_true", help="Allow Telegram if enabled")
+    return parser.parse_args()
+
+
+def manifest_path(base: dict, symbol: str, tf: Timeframe) -> Path:
+    return get_path(base, "paper_dir") / "manifests" / f"{symbol.lower()}_{tf.value.lower()}.json"
+
+
+def utc(text: str) -> pd.Timestamp:
+    ts = pd.Timestamp(text)
+    if ts.tzinfo is None:
+        raise ValueError(f"{text!r} must carry a UTC offset")
+    return ts.tz_convert("UTC")
+
+
+def check_only(base: dict, settings: MarketDataSettings, log) -> int:  # noqa: ANN001
+    """Offline readiness report (never connects, never sends)."""
+    risk = load_risk_settings()
+    signal = load_signal_settings()
+    telegram = load_telegram_settings()
+    symbol = settings.symbol
+    blockers: list[str] = []
+    for tf in (Timeframe.H1, Timeframe.H4):
+        manifest = load_manifest(manifest_path(base, symbol, tf))
+        if manifest is None:
+            blockers.append(f"manifest {tf.value} missing (--provision-{tf.value.lower()})")
+        elif not manifest.live_alerts_allowed:
+            blockers.append(f"ATR parity {tf.value} {manifest.atr_parity_status} (SWING-017)")
+    if not risk.cost_model_complete:
+        blockers.append("risk.fees null (RISK-014)")
+    if not signal.freshness_resolved:
+        blockers.append("quote.max_age_seconds null (Q-074)")
+    if not telegram.enabled:
+        blockers.append("telegram.enabled false (record only)")
+    if not telegram.deadline_resolved:
+        blockers.append("telegram.delivery.max_delay_seconds null (TG-11)")
+    try:
+        ledger = SignalStore(get_path(base, "signals_dir")).load(symbol, signal.ledger_hash)
+        log.info(
+            "Signal ledger: %d decision(s), %d READY", len(ledger.decisions), len(ledger.ready())
+        )
+    except (SignalStoreError, ValueError, OSError) as exc:
+        blockers.append(f"signal store unreadable ({type(exc).__name__})")
+    for b in blockers:
+        log.warning("Not ready: %s", b)
+    log.info("Paper run %s", "would record decisions only" if blockers else "ready")
+    return 0
+
+
+def provision(
+    service: MarketDataService, base: dict, settings: MarketDataSettings, args, log
+) -> int:  # noqa: ANN001
+    swing = load_swing_settings()
+    spec = service.get_symbol_info()
+    now = pd.Timestamp.now(tz="UTC")
+    for tf, text in ((Timeframe.H1, args.provision_h1), (Timeframe.H4, args.provision_h4)):
+        if text is None:
+            continue
+        anchor = utc(text)
+        series = service.get_historical_candles(tf, anchor, now=now)
+        path = manifest_path(base, settings.symbol, tf)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        provision_swing_manifest(
+            series,
+            analysis_start_utc=anchor,
+            settings=swing,
+            spec=spec,
+            broker_timezone=str(settings.broker_timezone),
+            broker_time_offset_hours=settings.broker_time_offset_hours,
+            created_at=now,
+            path=path,  # never overwritten (DOW-20)
+        )
+        log.info("Manifest %s written: %s", tf.value, path)
+    return 0
+
+
+def run(service: MarketDataService, base: dict, settings: MarketDataSettings, args, log) -> int:  # noqa: ANN001
+    symbol = settings.symbol
+    manifests = {tf: load_manifest(manifest_path(base, symbol, tf)) for tf in Timeframe}
+    if manifests.get(Timeframe.H1) is None or manifests.get(Timeframe.H4) is None:
+        log.error("Manifests missing: run --provision-h1 / --provision-h4 first (DOW-20)")
+        return 1
+    spec = service.get_symbol_info()
+    swing = load_swing_settings()
+    config = LivePipelineConfig(
+        spec=spec,
+        h1_manifest=manifests[Timeframe.H1],
+        h4_manifest=manifests[Timeframe.H4],
+        swing_settings=swing,
+        gap_policy=GapPolicy.from_market_data_settings(settings),
+        dow_settings=load_dow_settings(),
+        trendline_settings=load_trendline_settings(),
+        entry_settings=load_entry_settings(),
+    )
+    fetch_series, fetch_quote = market_data_fetchers(
+        service,
+        h1_start=config.h1_manifest.analysis_start_utc,
+        h4_start=config.h4_manifest.analysis_start_utc,
+    )
+    signals_dir = get_path(base, "signals_dir")
+    telegram = load_telegram_settings()
+    notifier = None
+    if args.send and telegram.enabled:
+        notifier = build_notification_service(
+            settings=telegram, spec=spec, store=DeliveryStore(signals_dir)
+        )
+    elif args.send:
+        log.warning("--send ignored: telegram.enabled is false (record only)")
+    with RunnerLock(signals_dir):
+        runner = PaperRunner(
+            symbol=symbol,
+            fetch_series=fetch_series,
+            fetch_quote=fetch_quote,
+            analyze=lambda h1, h4: analyze_live(h1, h4, config),
+            missing_hours=missing_hours_checker(settings),
+            risk_settings=load_risk_settings(),
+            signal_settings=load_signal_settings(),
+            leverage_settings=load_leverage_settings(),
+            signal_store=SignalStore(signals_dir),
+            notifier=notifier,
+        )
+        log.info("Paper run %s; Telegram %s", symbol, "ON" if runner.sending_enabled else "OFF")
+        runner.recover()
+        cycles = 0
+        while True:
+            report = runner.run_cycle()
+            log.info("Cycle %s", json.dumps(report.to_dict(), sort_keys=True))
+            cycles += 1
+            if args.interval is None or (args.max_cycles and cycles >= args.max_cycles):
+                return 0
+            time.sleep(args.interval)
+
+
+def main() -> int:
+    args = parse_args()
+    load_env()
+    base = load_config()
+    level = base.get("logging", {}).get("level", "INFO")
+    get_logger("gold_forecast", level)
+    log = get_logger("paper_run", level)
+    if args.interval is not None and args.interval <= 0:
+        log.error("--interval must be > 0")
+        return 1
+    try:
+        settings = MarketDataSettings.from_config(
+            base, load_market_data_config(), symbol=args.symbol
+        )
+        if args.check_only:
+            return check_only(base, settings, log)
+        clock = settings.broker_clock()
+    except (ValueError, MT5Error, TelegramConfigError) as exc:
+        log.error("Configuration error: %s", exc)
+        return 1
+    service = MarketDataService(
+        MT5MarketDataSource(
+            MT5Client(MT5Credentials.from_env()), clock, chunk_days=settings.chunk_days
+        ),
+        settings,
+    )
+    try:
+        service.connect()
+        if args.provision_h1 or args.provision_h4:
+            return provision(service, base, settings, args, log)
+        return run(service, base, settings, args, log)
+    except (
+        MT5Error,
+        MarketDataError,
+        RunnerLockError,
+        SignalStoreError,
+        TelegramConfigError,
+    ) as exc:
+        log.error("%s", exc)
+        return 1
+    except KeyboardInterrupt:
+        log.info("Stopped by operator")
+        return 0
+    finally:
+        service.disconnect()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
