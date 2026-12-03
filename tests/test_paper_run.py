@@ -161,6 +161,14 @@ def test_ready_signal_is_decided_once_and_sent_once_across_polls_and_restart(tmp
     (d,) = first.decisions
     assert d.is_new and d.outcome == SignalOutcome.READY.value and d.deliverable
     assert first.notifications_sent == 1 and len(fake.calls) == 1
+    s = r.ledger.decisions[0].signal  # Entry band, SL / TP, R:R, leverage of the plan
+    assert s.side.value == "BUY" and s.entry_low <= 97.8 + 0.30 <= s.entry_high  # Ask in band
+    assert s.sl_price < s.entry_low < s.entry_high < s.tp_price and s.rr > 0
+    assert s.structure_as_of == BAR51 and s.touched_at == QUOTE_AT
+    worst = s.entry_high  # SIGNAL-006 / LEV-002: worst-case BUY entry and the rounded SL
+    expected = LEVERAGE.target_loss_usdt / (LEVERAGE.margin_usdt * (worst - s.sl_price) / worst)
+    assert s.leverage.entry_price == worst
+    assert s.leverage.leverage_theoretical == pytest.approx(expected, rel=1e-9)
     for _ in range(3):  # polling the same quote
         clock.advance(3)
         again = r.run_cycle()
@@ -326,3 +334,122 @@ def test_market_data_fetchers_serve_closed_bars_only():
     assert (s1.frame.index + Timeframe.H1.duration <= now).all()
     assert (s4.frame.index + Timeframe.H4.duration <= now).all()
     assert fetch_quote(now).symbol == "XAUUSD"
+
+
+# -- Prompt #22: end-to-end with the real Swing detector (replay feed, no hand pivots) -------
+
+
+class _TickReplay(ReplayMarketDataSource):
+    """Quote = open of the H1 bar forming at ``now``, stamped open + 1 min (TEST DATA ONLY)."""
+
+    def latest_tick(self, symbol):  # noqa: ANN001, ANN201
+        from gold_forecast.market_data.models import RawTick
+
+        self.resolve_symbol(symbol)
+        frame = self.frames[Timeframe.H1]
+        t = self.now.floor("h")
+        if t not in frame.index or self.now < t + pd.Timedelta(minutes=1):
+            return None
+        row = frame.loc[t]
+        return RawTick(
+            bid=float(row["open"]),
+            ask=float(row["open"]) + 0.30,
+            time_utc=t + pd.Timedelta(minutes=1),
+        )
+
+
+def _trend_rows(n: int, amplitude: float, drift: float, base: float, period: float) -> list:
+    """Deterministic rising waves (sine + drift); valid OHLC by construction (TEST DATA ONLY,
+    not market-like): Dow UP on H1 and H4, so Entry zones and touches exist."""
+    import numpy as np
+
+    i = np.arange(n)
+    close = base + amplitude * np.sin(i / period) + drift * i
+    open_ = np.concatenate([[base], close[:-1]])
+    high = np.maximum(open_, close) + 0.6 + (i % 4) * 0.2
+    low = np.minimum(open_, close) - 0.5 - (i % 3) * 0.25
+    return [tuple(map(float, r)) for r in zip(open_, high, low, close, strict=True)]
+
+
+def _e2e(tmp_path, steps: int, restart_every: int | None):  # noqa: ANN001, ANN202
+    from gold_forecast.runtime import LivePipelineConfig, analyze_live
+    from swing_fixtures import GAP_POLICY, frame_from_rows, h1_weeks, h4_weeks
+    from swing_fixtures import provision as provision_manifest
+
+    t1, t4 = h1_weeks(3), h4_weeks(6)
+    h1 = frame_from_rows(t1, _trend_rows(len(t1), 15.0, 0.3, 2000.0, 6.0)).iloc[:270]
+    h4 = frame_from_rows(t4, _trend_rows(len(t4), 25.0, 1.0, 1990.0, 4.0))
+    spec = make_spec()
+    first = len(h1) - steps
+    box = {"t": h1.index[first]}
+    source = _TickReplay("XAUUSD", {"H1": h1, "H4": h4}, now=box["t"], specification=spec)
+    svc = MarketDataService(source, make_settings(), now=lambda: box["t"], sleep=lambda s: None)
+    svc.connect()
+    s1 = svc.get_historical_candles("H1", h1.index[0], now=box["t"])
+    s4 = svc.get_historical_candles("H4", h4.index[0], now=box["t"])
+    swing, m1 = provision_manifest(s1, warmup=20, spec=spec)
+    _, m4 = provision_manifest(s4, warmup=20, spec=spec)
+    config = LivePipelineConfig(
+        spec=spec,
+        h1_manifest=m1,
+        h4_manifest=m4,
+        swing_settings=swing,
+        gap_policy=GAP_POLICY,
+        dow_settings=UPDATED,
+        trendline_settings=TL_SETTINGS,
+        entry_settings=ENTRY_SETTINGS,
+    )
+    fetch_series, fetch_quote = market_data_fetchers(
+        svc, h1_start=h1.index[0], h4_start=h4.index[0]
+    )
+    served: list[tuple[pd.Timestamp, pd.Timestamp, pd.Timestamp]] = []
+
+    def series(now):  # noqa: ANN001, ANN202
+        a, b = fetch_series(now)
+        served.append((now, a.frame.index[-1] + Timeframe.H1.duration, b.frame.index[-1]))
+        return a, b
+
+    def make():  # noqa: ANN202
+        return PaperRunner(
+            symbol="XAUUSD",
+            fetch_series=series,
+            fetch_quote=fetch_quote,
+            analyze=lambda a, b: analyze_live(a, b, config),
+            missing_hours=MISSING,
+            risk_settings=ZERO_FEES,
+            signal_settings=SIM_SIGNAL,
+            leverage_settings=LEVERAGE,
+            signal_store=SignalStore(tmp_path),
+            clock=lambda: box["t"],
+        )
+
+    r, reports = make(), []
+    for k, t in enumerate(h1.index[first:]):
+        if restart_every and k and k % restart_every == 0:
+            r = make()
+        for sec in (62, 64):  # two polls of the same quote
+            box["t"] = t + pd.Timedelta(seconds=sec)
+            source.set_now(box["t"])
+            reports.append(r.run_cycle())
+    return r.ledger, reports, served
+
+
+def test_e2e_live_engines_closed_bars_restart_and_no_duplicates(tmp_path):
+    """Market Data -> Swing (LIVE, real detector) -> Dow -> Trendline -> Entry -> Risk ->
+    Signal, polled twice per bar: only closed bars are analysed (ENG-22), every decision is
+    read on the latest H1 bar closed before its quote (ENTRY-007), no decision surfaces twice
+    (SIGNAL-001/002) and restarting every 7 bars gives the identical ledger (SIGNAL-005)."""
+    ledger, reports, served = _e2e(tmp_path / "a", 30, None)
+    restarted, _, _ = _e2e(tmp_path / "b", 30, 7)
+    assert {r.status for r in reports} == {CycleStatus.OK}
+    assert all(
+        h1_close <= now and h4_open + pd.Timedelta(hours=4) <= now
+        for now, h1_close, h4_open in served
+    )
+    seen = [d.decision_id for r in reports for d in r.decisions]
+    assert len(seen) == len(set(seen)) == len(ledger.decisions) > 0
+    assert all(d.is_new for r in reports for d in r.decisions)
+    for d in ledger.decisions:
+        assert d.structure_as_of == d.observed_at.floor("h")  # bar closed at the quote's hour
+        assert d.observed_at <= d.processed_at <= d.observed_at + pd.Timedelta(seconds=30)
+    assert [d.to_dict() for d in restarted.decisions] == [d.to_dict() for d in ledger.decisions]
