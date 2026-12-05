@@ -2,7 +2,10 @@
 // no HTML is ever built from API data. Mutations send X-Goldbot-Request + expected_revision.
 "use strict";
 
-const state = { revision: null, timer: null, refreshMs: 5000, editing: null, busy: false };
+const state = {
+  revision: null, timer: null, refreshMs: 5000, editing: null, busy: false,
+  send: {}, logOpen: {},
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -77,7 +80,8 @@ function when(iso) {
 
 const BADGE = {
   RUNNING: "ok", STOPPED: "", ERROR: "err", PAUSED: "warn", NEEDS_PROVISIONING: "warn",
-  PENDING: "warn", NOT_LOADED: "", STARTING: "warn", OK: "ok",
+  PENDING: "warn", NOT_LOADED: "", STARTING: "warn", OK: "ok", DATA_UNAVAILABLE: "warn",
+  STORE_ERROR: "err", ANALYSIS_BLOCKED: "warn", STALE: "warn",
 };
 
 function badge(text, extra = "") {
@@ -86,34 +90,108 @@ function badge(text, extra = "") {
 
 // -- rendering --------------------------------------------------------------------------------
 
-function renderBot(bot, config) {
-  const stateBadge = $("bot-state");
-  const label = { RUNNING: "Running", STOPPED: "Stopped", ERROR: "Error" }[bot.state] || bot.state;
-  stateBadge.textContent = label;
-  stateBadge.className = `badge ${BADGE[bot.state] ?? ""}`;
-  $("s-uptime").textContent = bot.state === "STOPPED" ? "–" : duration(bot.uptime_seconds);
-  $("s-heartbeat").textContent = when(bot.last_heartbeat);
-  $("s-market").textContent = when(bot.last_market_data_at);
-  const modes = { supervisor: "Nhiều mã (registry)", single: "Một mã", legacy: "Một mã (bản cũ, đọc log)" };
-  $("s-mode").textContent = bot.mode ? modes[bot.mode] || bot.mode : "–";
-  $("s-pid").textContent = bot.pid ?? "–";
-  $("s-telegram").textContent =
-    bot.sending_enabled === null || bot.sending_enabled === undefined ? "–" : bot.sending_enabled ? "BẬT" : "TẮT";
-  $("s-hot").textContent = bot.hot_reload_active ? "Có" : config.apply_registry ? "Bật trong config, chờ khởi động lại" : "Tắt";
-  $("s-lock").textContent = { held: "Đang giữ", free: "Trống", unknown: "Không xác định" }[bot.lock] || bot.lock;
-  const list = $("bot-messages");
-  list.replaceChildren(...(bot.messages || []).map((m) => el("li", {}, m)));
+const STATE_LABEL = { RUNNING: "Đang chạy", STOPPED: "Đã dừng", ERROR: "Lỗi" };
+const BOT_DESC = {
+  H1: "Khung H1, lọc xu hướng H4",
+  M15: "Khung M15 độc lập (DEC-M15-001)",
+};
+
+function stat(label, value) {
+  return el("div", {}, el("dt", {}, label), el("dd", {}, value ?? "–"));
+}
+
+function botCard(bot) {
+  const name = bot.bot;
+  const ctl = bot.control || {};
+  const rt = Object.values(bot.symbols || {})[0] || {};
+  const alive = bot.process_alive;
+  const stopping = Boolean(ctl.stop_requested_at) && alive;
+  let label = STATE_LABEL[bot.state] || bot.state;
+  if (stopping) label = "Đang dừng…";
+  if (bot.heartbeat_elsewhere) label = "Chạy ở nơi khác";
+  const head = el("div", { class: "card-head" },
+    el("div", { class: "bot-title" }, el("h3", {}, `Bot ${name}`),
+      el("span", { class: `badge big ${stopping ? "warn" : BADGE[bot.state] ?? ""}` }, label)),
+    el("span", { class: "muted" }, Object.keys(bot.symbols || {}).join(", ")));
+  const telegram = bot.sending_enabled === null || bot.sending_enabled === undefined ? "–"
+    : bot.sending_enabled ? "BẬT (gửi tín hiệu)" : "TẮT (chỉ ghi lại)";
+  const reasons = (rt.last_cycle_reasons || []).join(", ");
+  const stats = el("dl", { class: "stats" },
+    stat("Uptime", alive ? duration(bot.uptime_seconds) : "–"),
+    stat("Heartbeat gần nhất", when(bot.last_heartbeat)),
+    stat("Chu kỳ gần nhất", rt.last_cycle_status
+      ? `${rt.last_cycle_status}${reasons ? ` (${reasons})` : ""}` : "–"),
+    stat("Số chu kỳ / tín hiệu mới", rt.cycles !== undefined ? `${rt.cycles} / ${rt.new_decisions ?? 0}` : "–"),
+    stat("Nến đóng gần nhất", utc(rt.last_h1_close)),
+    stat("Dữ liệu thị trường OK", when(bot.last_market_data_at)),
+    stat("Telegram", telegram),
+    stat("PID", bot.pid),
+  );
+  const messages = el("ul", { class: "messages" }, ...(bot.messages || []).map((m) => el("li", {}, m)));
+  if (!alive && bot.stop_reason) messages.prepend(el("li", {}, `Lần chạy trước kết thúc: ${bot.stop_reason}`));
+
+  const controls = el("div", { class: "controls" });
+  if (!bot.control) {
+    controls.append(el("span", { class: "note" }, "Dashboard này không có quyền bật / tắt bot."));
+  } else if (alive || ctl.started_here) {
+    controls.append(el("button", {
+      class: "btn btn-stop", type: "button", onclick: () => stopBot(name, false),
+      ...(ctl.stop_supported && !stopping ? {} : { disabled: "" }),
+    }, stopping ? "Đang dừng…" : "Tắt bot"));
+    const waited = stopping ? (Date.now() - Date.parse(ctl.stop_requested_at)) / 1000 : 0;
+    if (!ctl.stop_supported || waited > (ctl.stop_timeout_seconds || 60)) {
+      controls.append(el("button", { class: "btn btn-danger", type: "button", onclick: () => stopBot(name, true) },
+        "Buộc dừng"));
+    }
+    controls.append(el("span", { class: "note" }, ctl.stop_supported
+      ? "Tắt: bot chạy xong chu kỳ hiện tại rồi dừng sạch (tối đa vài giây)."
+      : "Bot này khởi động bằng phiên bản cũ nên không đọc lệnh tắt mềm: chỉ có thể buộc dừng (dừng ngay tiến trình)."));
+  } else {
+    const checked = state.send[name] ?? false;
+    const box = el("input", { type: "checkbox", id: `send-${name}` });
+    box.checked = checked;
+    box.addEventListener("change", () => { state.send[name] = box.checked; });
+    controls.append(
+      el("button", {
+        class: "btn btn-start", type: "button", onclick: () => startBot(name),
+        ...(ctl.can_start ? {} : { disabled: "" }),
+      }, "Bật bot"),
+      el("label", { class: "check", for: `send-${name}` }, box, "Gửi tín hiệu Telegram"),
+    );
+    const notes = [];
+    if (ctl.start_blocker) notes.push(`Không bật được: ${ctl.start_blocker}.`);
+    if (ctl.telegram_enabled === false) notes.push("telegram.enabled = false trong configs/notify.yaml: muốn gửi Telegram phải bật nó trước.");
+    if (notes.length) controls.append(el("span", { class: "note" }, notes.join(" ")));
+  }
+
+  const log = el("details", { class: "log" });
+  if (state.logOpen[name]) log.open = true;
+  log.addEventListener("toggle", () => { state.logOpen[name] = log.open; });
+  log.append(el("summary", {}, `Log${ctl.log_file ? ` (${ctl.log_file})` : ""}`),
+    el("pre", {}, (ctl.log_tail || []).join("\n") || "Chưa có log."));
+
+  const cls = bot.state === "RUNNING" ? "running" : bot.state === "ERROR" ? "error" : "";
+  return el("article", { class: `card bot-card ${cls}` }, head,
+    el("p", { class: "bot-sub" }, BOT_DESC[name] || ""), stats, messages, controls,
+    bot.control ? log : null);
+}
+
+function renderBots(data) {
+  $("bots").replaceChildren(...data.bots.map(botCard));
+  const running = data.bots.filter((b) => b.process_alive).map((b) => b.bot);
+  $("bots-info").textContent = `${running.length ? `Đang chạy: ${running.join(", ")}` : "Không có bot nào chạy"}`
+    + ` · tối đa ${data.config.max_running_bots ?? 1} bot cùng lúc (một IP Binance)`;
 }
 
 function renderBanner(data) {
   const banner = $("banner");
   const bot = data.bot;
   let text = "";
-  if (bot.state !== "STOPPED" && !bot.hot_reload_active) {
-    text = "Bot đang chạy chế độ một mã: thay đổi danh sách mã được lưu nhưng chỉ có hiệu lực sau khi "
-      + "đặt management.bot.apply_registry: true và khởi động lại bot một lần (dashboard không bao giờ tự khởi động lại bot).";
-  } else if (bot.hot_reload_active && !data.registry.applied_by_bot) {
+  if (bot.process_alive && bot.hot_reload_active && !data.registry.applied_by_bot) {
     text = "Bot chưa áp dụng thay đổi mới nhất của danh sách mã (sẽ áp dụng ở chu kỳ tiếp theo).";
+  } else if (bot.process_alive && !bot.hot_reload_active) {
+    text = "Bot chạy chế độ một mã: thay đổi danh sách mã được lưu nhưng chỉ có hiệu lực khi "
+      + "đặt management.bot.apply_registry: true rồi bật lại bot H1.";
   }
   banner.textContent = text;
   banner.classList.toggle("hidden", !text);
@@ -121,8 +199,9 @@ function renderBanner(data) {
 
 function manifestCell(manifests) {
   const parts = [];
-  for (const tf of ["H1", "H4"]) {
+  for (const tf of ["H1", "H4", "M15"]) {
     const m = (manifests || {})[tf] || {};
+    if (tf === "M15" && !m.exists) continue;
     let text = `${tf}: chưa có`;
     let cls = "warn";
     if (m.exists && m.error) { text = `${tf}: lỗi`; cls = "err"; }
@@ -154,6 +233,7 @@ function symbolRow(sym) {
       el("span", { class: "sub" }, validation)),
     el("td", { dataLabel: "Trạng thái" },
       badge(sym.effective_state),
+      sym.bot_timeframe ? el("span", { class: "sub" }, `bot ${sym.bot_timeframe}`) : null,
       sym.paused ? el("span", { class: "sub" }, "đã tạm dừng trong registry") : null,
       sym.hint ? el("span", { class: "sub" }, sym.hint) : null),
     el("td", { dataLabel: "Manifest" }, manifestCell(sym.manifests)),
@@ -171,7 +251,7 @@ function symbolRow(sym) {
 function render(data) {
   state.revision = data.registry.revision;
   state.refreshMs = Math.max(1000, (data.config.refresh_seconds || 5) * 1000);
-  renderBot(data.bot, data.config);
+  renderBots(data);
   renderBanner(data);
   const body = $("symbols-body");
   const rows = data.symbols.map(symbolRow);
@@ -222,6 +302,24 @@ function provisionText(result) {
   if (!p) return "";
   if (!p.ok) return ` · Tạo manifest thất bại: ${p.error}`;
   return ` · Manifest: ${Object.entries(p.timeframes).map(([k, v]) => `${k} ${v}`).join(", ")}`;
+}
+
+function startBot(name) {
+  const send = Boolean(state.send[name]);
+  const msg = `Bật bot ${name}${send ? " và GỬI tín hiệu Telegram" : " (chỉ ghi lại, không gửi Telegram)"}?`
+    + "\nBot đọc dữ liệu công khai Binance mỗi 30 giây, không đặt lệnh.";
+  if (!window.confirm(msg)) return null;
+  return run(() => api("POST", `/api/bots/${name}/start`, { send }),
+    (r) => `Bot ${name} đã bật (PID ${r.pid}), log: ${r.log_file}`);
+}
+
+function stopBot(name, force) {
+  const msg = force
+    ? `BUỘC DỪNG bot ${name}? Tiến trình bị dừng ngay, không chờ hết chu kỳ.`
+    : `Tắt bot ${name}? Bot dừng sau khi xong chu kỳ hiện tại.`;
+  if (!window.confirm(msg)) return null;
+  return run(() => api("POST", `/api/bots/${name}/stop`, { force }),
+    force ? `Bot ${name}: đã buộc dừng` : `Bot ${name}: đã gửi lệnh tắt`);
 }
 
 function togglePause(sym) {

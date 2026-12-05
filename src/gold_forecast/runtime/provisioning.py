@@ -44,7 +44,7 @@ def manifests_ready(base: dict, symbol: str) -> bool:
 def manifest_summary(base: dict, symbol: str) -> dict[str, Any]:
     """Per timeframe: exists, anchor, ATR validation status (no price data)."""
     out: dict[str, Any] = {}
-    for tf in (Timeframe.H1, Timeframe.H4):
+    for tf in (Timeframe.H1, Timeframe.H4, Timeframe.M15):  # M15: DEC-M15-001
         path = manifest_path(base, symbol, tf)
         item: dict[str, Any] = {"exists": path.is_file()}
         if item["exists"]:

@@ -21,6 +21,10 @@ no higher-timeframe filter), in its own process with its own manifest
 (``--provision-m15``), store ``<paths.signals_dir>/m15`` and heartbeat
 ``<paths.runtime_dir>/m15``; the H1 run is unchanged (default ``--timeframe H1``).
 
+Stop (DEC-OPS-003): Ctrl+C, SIGTERM (container stop) or a stop request written by the
+management dashboard (``<runtime dir>/stop_request.json``, polled between cycles) end the run
+cleanly with a final heartbeat; a request left over from an earlier run is cleared at start.
+
 Usage:
     python scripts/12_paper_run.py --check-only            # offline: configs, manifests, store
     python scripts/12_paper_run.py --provision-h1 2026-10-01T00:00Z --provision-h4 2026-06-01T00:00Z
@@ -34,8 +38,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal as os_signal
 import sys
-import time
 from pathlib import Path
 
 import pandas as pd
@@ -71,6 +75,13 @@ from gold_forecast.runtime import (
     analyze_live,
     market_data_fetchers,
     missing_hours_checker,
+)
+from gold_forecast.runtime.control import (
+    STOPPED_BY_DASHBOARD,
+    clear_stop_request,
+    stop_requested,
+    timeframe_dir,
+    wait_or_stop,
 )
 from gold_forecast.runtime.heartbeat import BotStatusWriter, SymbolRuntime, describe_error
 from gold_forecast.runtime.management_settings import (
@@ -127,8 +138,21 @@ def run_timeframes(timeframe: Timeframe) -> tuple[Timeframe, ...]:
 def per_timeframe_dir(base: dict, key: str, timeframe: Timeframe) -> Path:
     """``paths.<key>`` for H1 (unchanged); ``paths.<key>/m15`` for M15 (own ledger, lock,
     deliveries and heartbeat - DEC-M15-001)."""
-    root = get_path(base, key)
-    return root if timeframe is Timeframe.H1 else root / timeframe.value.lower()
+    return timeframe_dir(get_path(base, key), timeframe)
+
+
+def stop_by_dashboard(runtime_dir: Path, log) -> bool:  # noqa: ANN001
+    """True (request consumed, logged) when the dashboard asked this run to stop."""
+    if not stop_requested(runtime_dir):
+        return False
+    clear_stop_request(runtime_dir)
+    log.info("Stopped by dashboard request")
+    return True
+
+
+def _terminate(signum, frame) -> None:  # noqa: ANN001, ARG001
+    """SIGTERM (``docker stop``) -> the same clean path as Ctrl+C."""
+    raise KeyboardInterrupt
 
 
 def utc(text: str) -> pd.Timestamp:
@@ -313,8 +337,10 @@ def run(
         log.error("Manifests missing: run %s first (DOW-20)", flags)
         return 1
     signals_dir = per_timeframe_dir(base, "signals_dir", timeframe)
+    runtime_dir = per_timeframe_dir(base, "runtime_dir", timeframe)
     notifier_factory, _ = notifier_factory_for(args, log)
     with RunnerLock(signals_dir):
+        clear_stop_request(runtime_dir)  # an old request never stops a new run
         runner = build_runner(
             service,
             base,
@@ -324,10 +350,11 @@ def run(
             timeframe=timeframe,
         )
         heartbeat = BotStatusWriter(
-            per_timeframe_dir(base, "runtime_dir", timeframe),
+            runtime_dir,
             mode="single",
             interval_seconds=None if args.once else args.interval,
             sending_enabled=runner.sending_enabled,
+            timeframe=timeframe.value,
         )
         runtime = SymbolRuntime(symbol, state="RUNNING")
         log.info(
@@ -342,6 +369,9 @@ def run(
         cycles = 0
         try:
             while True:
+                if stop_by_dashboard(runtime_dir, log):
+                    stop_reason = STOPPED_BY_DASHBOARD
+                    return 0
                 report = runner.run_cycle()
                 log.info("Cycle %s", json.dumps(report.to_dict(), sort_keys=True))
                 runtime.observe(report)
@@ -350,7 +380,9 @@ def run(
                 if args.once or (args.max_cycles and cycles >= args.max_cycles):
                     stop_reason = "completed"
                     return 0
-                time.sleep(args.interval)
+                if wait_or_stop(args.interval, runtime_dir) and stop_by_dashboard(runtime_dir, log):
+                    stop_reason = STOPPED_BY_DASHBOARD
+                    return 0
         except KeyboardInterrupt:
             raise
         except BaseException as exc:
@@ -393,6 +425,7 @@ def run_supervised(
         return SymbolWorker(runner=runner, close=sym_service.disconnect)
 
     with RunnerLock(signals_dir):  # one bot process for every symbol
+        clear_stop_request(runtime_dir)  # an old request never stops a new run
         registry = RegistryStore(
             runtime_dir,
             default_symbol=primary,
@@ -410,6 +443,7 @@ def run_supervised(
             mode="supervisor",
             interval_seconds=None if args.once else args.interval,
             sending_enabled=sending,
+            timeframe=Timeframe.H1.value,
         )
         log.info(
             "Paper run supervisor (%s); Telegram %s", registry.path, "ON" if sending else "OFF"
@@ -418,6 +452,9 @@ def run_supervised(
         iterations = 0
         try:
             while True:
+                if stop_by_dashboard(runtime_dir, log):
+                    stop_reason = STOPPED_BY_DASHBOARD
+                    return 0
                 supervisor.sync()
                 for symbol, report in supervisor.run_iteration().items():
                     log.info("Cycle %s %s", symbol, json.dumps(report.to_dict(), sort_keys=True))
@@ -430,7 +467,9 @@ def run_supervised(
                 if args.once or (args.max_cycles and iterations >= args.max_cycles):
                     stop_reason = "completed"
                     return 0
-                time.sleep(args.interval)
+                if wait_or_stop(args.interval, runtime_dir) and stop_by_dashboard(runtime_dir, log):
+                    stop_reason = STOPPED_BY_DASHBOARD
+                    return 0
         except KeyboardInterrupt:
             raise
         except BaseException as exc:
@@ -449,6 +488,7 @@ def run_supervised(
 
 def main() -> int:
     args = parse_args()
+    os_signal.signal(os_signal.SIGTERM, _terminate)
     load_env()
     base = load_config()
     level = base.get("logging", {}).get("level", "INFO")

@@ -12,10 +12,14 @@ Endpoints (JSON in / out):
 - ``POST /api/symbols/<SYMBOL>/provision`` ``{h1_anchor?, h4_anchor?, expected_revision}``
 - ``POST /api/symbols/<SYMBOL>/revalidate`` ``{expected_revision}``
 - ``DELETE /api/symbols/<SYMBOL>``         ``{expected_revision}`` (files stay on disk)
+- ``POST /api/bots/<TF>/start``            ``{send}`` -> start the H1 / M15 bot (DEC-OPS-003)
+- ``POST /api/bots/<TF>/stop``             ``{force?}`` -> stop request, or terminate
 
-Safety: the API only edits the symbol registry and creates missing manifests from public
-market data. It never starts, stops or signals the bot process, never touches orders, never
-reads ``.env`` and never returns a secret. Mutations need ``X-Goldbot-Request: 1`` + JSON and a
+Safety: the API edits the symbol registry, creates missing manifests from public market data
+and (DEC-OPS-003) starts / stops the paper-run bot processes through ``BotController``
+(refused while the bot runs, above ``max_running_bots``, without manifests). It never touches
+orders, never sends Telegram itself, never reads ``.env`` and never returns a secret.
+Mutations need ``X-Goldbot-Request: 1`` + JSON and a
 same-origin ``Origin`` (cross-site requests are refused); the ``Host`` header must be the
 loopback address the server listens on (DNS rebinding).
 """
@@ -32,6 +36,7 @@ from urllib.parse import unquote
 
 import pandas as pd
 
+from gold_forecast.management.control import BotControlError, BotController
 from gold_forecast.management.status import STOPPED, BotStatusReader
 from gold_forecast.management.validation import SymbolCheck
 from gold_forecast.runtime.heartbeat import describe_error
@@ -102,10 +107,12 @@ class ManagementApi:
         manifest_info: ManifestInfo,
         primary_symbol: str,
         clock: Callable[[], pd.Timestamp] | None = None,
+        controller: BotController | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
         self.status_reader = status_reader
+        self.controller = controller
         self.validator = validator
         self.provisioner = provisioner
         self.manifest_info = manifest_info
@@ -129,7 +136,7 @@ class ManagementApi:
         try:
             self._check_request(method, headers, body)
             return self._route(method.upper(), path.split("?", 1)[0], self._json(method, body))
-        except ApiError as exc:
+        except (ApiError, BotControlError) as exc:
             return ApiResponse(exc.status, {"error": exc.message, **exc.extra})
         except Exception as exc:  # noqa: BLE001 - the operator gets a message, the log the trace
             _log.exception("Management API failure")
@@ -172,6 +179,8 @@ class ManagementApi:
             return ApiResponse(200, self.overview())
         if rest == ["status"] and method == "GET":
             return ApiResponse(200, {"bot": self.status_reader.read()})
+        if len(rest) == 3 and rest[0] == "bots" and method == "POST":
+            return ApiResponse(200, self.bot_action(rest[1], rest[2], data))
         if rest == ["symbols", "validate"] and method == "POST":
             return ApiResponse(200, self.validate(data))
         if rest == ["symbols"] and method == "POST":
@@ -240,9 +249,38 @@ class ManagementApi:
 
     # -- views --------------------------------------------------------------------------------
 
+    def bots(self) -> list[dict[str, Any]]:
+        """Status + control block of every bot (H1, M15); only H1 without a controller."""
+        if self.controller is None:
+            return [{**self.status_reader.read(), "bot": "H1", "control": None}]
+        statuses = self.controller.statuses()
+        return [
+            {**status, "bot": name, "control": self.controller.view(name, status, statuses)}
+            for name, status in statuses.items()
+        ]
+
+    def bot_action(self, name: str, action: str, data: Mapping[str, Any]) -> dict[str, Any]:
+        """``start`` / ``stop`` of one bot (DEC-OPS-003)."""
+        if self.controller is None:
+            raise ApiError(404, "bot control is not available")
+        if action == "start":
+            unknown = set(data) - {"send"}
+            if unknown:
+                raise ApiError(400, f"unknown fields {sorted(unknown)}")
+            return self.controller.start(name, send=data.get("send", False))
+        if action == "stop":
+            unknown = set(data) - {"force"}
+            if unknown:
+                raise ApiError(400, f"unknown fields {sorted(unknown)}")
+            return self.controller.stop(name, force=data.get("force", False))
+        raise ApiError(404, "not found")
+
     def overview(self) -> dict[str, Any]:
-        """Bot status + registry + merged per-symbol state (one consistent read)."""
-        bot = self.status_reader.read()
+        """Bot status + registry + merged per-symbol state (one consistent read).
+
+        ``bot`` is the first running bot (H1 first), else the H1 bot: the symbol rows show it."""
+        bots = self.bots()
+        bot = next((b for b in bots if b.get("process_alive")), bots[0])
         registry = self._read_registry()
         runtime = bot.get("symbols") or {}
         hot = bool(bot.get("hot_reload_active"))
@@ -259,11 +297,13 @@ class ManagementApi:
                     "runtime": rt,
                     "effective_state": state,
                     "hint": hint,
+                    "bot_timeframe": bot.get("bot") if rt is not None else None,
                 }
             )
         extra = [s for s in runtime if registry.get(s) is None]
         return {
             "bot": bot,
+            "bots": bots,
             "registry": {
                 "revision": registry.revision,
                 "updated_at": registry.updated_at,
@@ -277,6 +317,8 @@ class ManagementApi:
                 "refresh_seconds": self.settings.refresh_seconds,
                 "max_symbols": self.settings.max_symbols,
                 "primary_symbol": self.primary_symbol,
+                "max_running_bots": self.settings.max_running_bots,
+                "bot_control": self.controller is not None,
             },
         }
 

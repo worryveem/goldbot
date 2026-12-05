@@ -2,9 +2,10 @@
 
 Serves the static UI (``management/static``) and routes ``/api/*`` to ``ManagementApi``.
 ``build_management_api`` wires the production components: the registry under
-``paths.runtime_dir``, the status reader (bot lock under ``paths.signals_dir``, heartbeat, log
-fallback), the Binance exchangeInfo validator and the manifest provisioner - all public
-market data, no key. The server never loads ``.env``.
+``paths.runtime_dir``, one status reader per bot (H1: lock under ``paths.signals_dir``,
+heartbeat, log fallback; M15: ``<dir>/m15``), the bot controller (start / stop, DEC-OPS-003),
+the Binance exchangeInfo validator and the manifest provisioner - all public market data, no
+key. The server never loads ``.env`` (the bot it starts loads it itself).
 """
 
 from __future__ import annotations
@@ -22,13 +23,15 @@ import pandas as pd
 
 from gold_forecast.config import PROJECT_ROOT, get_path
 from gold_forecast.management.api import ManagementApi, ProvisioningUnavailableError
+from gold_forecast.management.control import BotController, BotTarget, bot_targets
 from gold_forecast.management.status import BotStatusReader, LegacyLogTracker
 from gold_forecast.management.validation import validate_symbol
 from gold_forecast.market_data.binance import BinanceConnectionError, BinanceFuturesMarketDataSource
 from gold_forecast.market_data.service import MarketDataService, build_market_data_source
 from gold_forecast.market_data.settings import MarketDataSettings
+from gold_forecast.notify import load_telegram_settings
 from gold_forecast.runtime.management_settings import ManagementSettings
-from gold_forecast.runtime.provisioning import manifest_summary, provision_symbol
+from gold_forecast.runtime.provisioning import manifest_path, manifest_summary, provision_symbol
 from gold_forecast.runtime.registry import RegistryStore
 
 _log = logging.getLogger(__name__)
@@ -82,6 +85,35 @@ def build_management_api(
             service.disconnect()
 
     runtime_dir = get_path(base, "runtime_dir")
+    targets = bot_targets(get_path(base, "signals_dir"), runtime_dir)
+    readers = {
+        name: BotStatusReader(
+            signals_dir=target.signals_dir,
+            runtime_dir=target.runtime_dir,
+            settings=settings,
+            # pre-heartbeat log fallback exists for H1 only (M15 logs are excluded from it)
+            log_tracker=LegacyLogTracker(settings.legacy_log_glob, root=PROJECT_ROOT, exclude="m15")
+            if name == "H1"
+            else None,
+        )
+        for name, target in targets.items()
+    }
+
+    def manifests_missing(target: BotTarget) -> list[str]:
+        return [
+            tf.value
+            for tf in target.needed
+            if not manifest_path(base, primary.symbol, tf).is_file()
+        ]
+
+    controller = BotController(
+        targets=targets,
+        readers=readers,
+        settings=settings,
+        project_root=PROJECT_ROOT,
+        manifests_missing=manifests_missing,
+        telegram_enabled=lambda: load_telegram_settings().enabled,
+    )
     return ManagementApi(
         settings=settings,
         registry=RegistryStore(
@@ -90,12 +122,8 @@ def build_management_api(
             max_symbols=settings.max_symbols,
             note_max_length=settings.note_max_length,
         ),
-        status_reader=BotStatusReader(
-            signals_dir=get_path(base, "signals_dir"),
-            runtime_dir=runtime_dir,
-            settings=settings,
-            log_tracker=LegacyLogTracker(settings.legacy_log_glob, root=PROJECT_ROOT),
-        ),
+        status_reader=readers["H1"],
+        controller=controller,
         validator=lambda symbol: validate_symbol(symbol, source_factory=source_factory),
         provisioner=provisioner,
         manifest_info=lambda symbol: manifest_summary(base, symbol),

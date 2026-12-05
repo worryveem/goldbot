@@ -1,0 +1,26 @@
+# Secrets never enter the image (compose passes .env as environment)
+.env
+.env.*
+!.env.example
+
+# Runtime data and outputs are mounted as volumes, not copied
+data
+logs
+artifacts
+build
+
+# Not needed to run the bot / dashboard
+.git
+.venv
+venv
+.claude
+.streamlit
+app
+notebooks
+tests
+docs
+**/__pycache__
+**/*.pyc
+*.egg-info
+.pytest_cache
+.ruff_cache

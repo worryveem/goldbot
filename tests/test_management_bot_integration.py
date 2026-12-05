@@ -17,6 +17,7 @@ from gold_forecast.market_data.binance import BinanceFuturesMarketDataSource
 from gold_forecast.market_data.models import Timeframe
 from gold_forecast.market_data.service import MarketDataService
 from gold_forecast.market_data.settings import MarketDataSettings
+from gold_forecast.runtime.control import CONTROL_PROTOCOL, request_stop, stop_requested
 from gold_forecast.runtime.management_settings import ManagementSettings
 from gold_forecast.runtime.paper import RunnerLock, RunnerLockError
 from gold_forecast.runtime.provisioning import (
@@ -151,3 +152,42 @@ def test_a_second_bot_process_is_refused(env):
     with RunnerLock(env["tmp"] / "signals"), pytest.raises(RunnerLockError):
         script.run_supervised(base, settings, ManagementSettings(apply_registry=True), ARGS, LOG)
     assert not (env["tmp"] / "runtime" / "bot_status.json").exists()
+
+
+def _stop_after_first_wait(monkeypatch, script) -> None:  # noqa: ANN001
+    """The dashboard asks for a stop while the bot waits for its next cycle."""
+
+    def fake_wait(seconds, directory):  # noqa: ANN001, ANN202
+        request_stop(directory, requested_at=pd.Timestamp.now(tz="UTC"))
+        return True
+
+    monkeypatch.setattr(script, "wait_or_stop", fake_wait)
+
+
+def test_single_mode_stops_on_a_dashboard_request(env, monkeypatch):
+    base, script = env["base"], env["script"]
+    runtime = env["tmp"] / "runtime"
+    request_stop(runtime, requested_at=pd.Timestamp.now(tz="UTC"))  # stale: cleared at start
+    _stop_after_first_wait(monkeypatch, script)
+    settings = MarketDataSettings.from_config(base, env["market"])
+    service = MarketDataService(BinanceFuturesMarketDataSource(http_get=env["fake"]), settings)
+    service.connect()
+    args = argparse.Namespace(once=False, max_cycles=None, interval=30, send=False)
+    assert script.run(service, base, settings, ManagementSettings(), args, LOG) == 0
+    hb = heartbeat(env)
+    assert hb["symbols"]["BTCUSDT"]["cycles"] == 1  # the stale request did not stop it
+    assert hb["stopped"] and hb["stop_reason"] == "stopped by dashboard"
+    assert hb["control"] == CONTROL_PROTOCOL and hb["timeframe"] == "H1"
+    assert not stop_requested(runtime)
+
+
+def test_supervised_run_stops_on_a_dashboard_request(env, monkeypatch):
+    base, script = env["base"], env["script"]
+    _stop_after_first_wait(monkeypatch, script)
+    settings = MarketDataSettings.from_config(base, env["market"])
+    args = argparse.Namespace(once=False, max_cycles=None, interval=30, send=False)
+    code = script.run_supervised(base, settings, ManagementSettings(apply_registry=True), args, LOG)
+    assert code == 0
+    hb = heartbeat(env)
+    assert hb["mode"] == "supervisor" and hb["stop_reason"] == "stopped by dashboard"
+    assert not stop_requested(env["tmp"] / "runtime")

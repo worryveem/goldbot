@@ -5,6 +5,29 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-05 – Bật/tắt bot từ dashboard + Docker `bot_trade` (DEC-OPS-003)
+
+Môi trường: Windows 11, `.venv`, Docker Desktop 29.8. Toàn bộ test chạy offline. Không khởi động bot
+thật nào: bot M15 đang chạy (PID 19932) giữ nguyên.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ test | `pytest` | 1 | **2612 passed / 8 failed / 6 skipped**. Cả 8 lỗi là test "repo config không gửi Telegram" (`test_notify_*`, `test_paper_run`), do `configs/notify.yaml` đang tạm `enabled: true` cho lần chạy live M15 (chưa commit). Chạy lại 8 test với `notify.yaml` của HEAD (`GOLD_FORECAST_ROOT` trỏ tới bản sao configs): **8 passed** |
+| Test điều khiển | `pytest tests/test_management_control.py` | 0 | 24 passed: yêu cầu dừng; `wait_or_stop`; heartbeat có `control`/`timeframe`; bật đúng lệnh `--timeframe M15 --send`; từ chối khi bot đang chạy, vượt `max_running_bots`, thiếu manifest, Telegram tắt; báo bot thoát ngay; heartbeat còn mới nhưng không thấy PID; tắt mềm; bot bản cũ chỉ buộc dừng; API + CSRF; host `0.0.0.0` chỉ trong container; `GOLDBOT_AUTOSTART`; tiến trình con thật (`python -c sleep`) bị dừng |
+| Tích hợp bot | `pytest tests/test_management_bot_integration.py` | 0 | 6 passed (+2): bot một mã và bot supervisor dừng theo yêu cầu của dashboard (`stop_reason: stopped by dashboard`), yêu cầu cũ bị xóa khi khởi động |
+| Lint | `ruff check .` / `ruff format --check .` | 0 | PASS. JS: `node --check app.js` OK |
+| Dashboard mới, dữ liệu thật (chỉ đọc) | `14_management_dashboard.py --check-only` | 0 | H1 STOPPED (bị chặn bật: "đã có bot M15 đang chạy"); M15 RUNNING, PID 19932, chỉ cho buộc dừng (bản cũ) |
+| Docker | `docker compose build` | 0 | image `bot_trade:latest` (729 MB nội dung) |
+| Container thử (cổng 8799, bản sao dữ liệu, không bật bot) | `docker run … --port 8799` | 0 | `/` và `/static/app.js` trả 200. M15: `heartbeat_elsewhere`, chặn bật. `docker stop` mất 0,9 giây |
+
+Chưa kiểm chứng:
+- bấm Bật/Tắt bot thật (theo yêu cầu không chạy thêm bot);
+- healthcheck trên cổng 8765;
+- `docker compose up` với `data/` thật;
+- giao diện trên trình duyệt (chỉ kiểm qua API và cú pháp JS).
+
+---
+
 ## 2026-12-05 – Khung M15 độc lập (DEC-M15-001)
 
 Môi trường: Windows 11, `.venv`. Test offline (fake Telegram, `no_network`).

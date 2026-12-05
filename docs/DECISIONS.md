@@ -386,3 +386,22 @@ Mẫu một mục mới:
 - Ngày 2026-12-05, chủ dự án quyết định. Trạng thái **LOCKED**. Chi tiết: [decisions/DEC-M15-001.md](decisions/DEC-M15-001.md); rule M15-001…005 ([STRATEGY_RULES §8.4](STRATEGY_RULES.md)).
 - (a) M15 độc lập, không lọc H1/H4; (b) giữ số nến (12 / 300 / 250 / ATR14), `max_unexpected_gap_hours` giữ đơn vị giờ; (c) TG-03 sửa: dòng đầu `SYMBOL | TF | SIDE` cho mọi khung; (d) chống trùng theo symbol + timeframe + setup; (e) chưa backtest M15.
 - Ảnh hưởng code: `Timeframe.M15`, `EXECUTION_TIMEFRAMES`; Entry/Risk/Signal đọc khung thực thi từ settings; `runtime/paper.py`; `scripts/12_paper_run.py --timeframe M15 --provision-m15`; `notify/formatter.py`. Hash/ID của luồng H1 không đổi.
+
+## DEC-OPS-003 – Bật / tắt bot từ dashboard + Docker `bot_trade`
+
+- Ngày 2026-12-05, chủ dự án quyết định. Trạng thái **LOCKED**. Chi tiết:
+  [decisions/DEC-OPS-003.md](decisions/DEC-OPS-003.md). Thay thế câu "dashboard không bao giờ
+  khởi động/dừng bot" của DEC-OPS-002 mục (3).
+- Nội dung:
+  - (1) Dashboard hiển thị riêng từng bot H1 và M15.
+  - (2) Nút Bật / Tắt / Buộc dừng. Mặc định tối đa 1 bot cùng lúc
+    (`management.bot.max_running_bots`, một IP Binance). Tắt mềm qua `stop_request.json`.
+  - (3) Image và container `bot_trade` chứa cả backend và frontend; mount data, logs, configs;
+    `.env` truyền qua `env_file`; cổng chỉ mở trên loopback.
+- Ảnh hưởng code:
+  - `runtime/control.py` (mới), `runtime/heartbeat.py`, `runtime/management_settings.py`,
+    `runtime/provisioning.py` (manifest M15);
+  - `management/control.py` (mới), `management/{api,server,status}.py`, UI tĩnh;
+  - `scripts/12_paper_run.py` (yêu cầu dừng, SIGTERM), `scripts/14_management_dashboard.py`;
+  - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
+- Không đổi rule chiến lược.

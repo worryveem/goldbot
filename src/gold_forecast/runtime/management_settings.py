@@ -54,9 +54,16 @@ class ManagementSettings:
     worker_retry_seconds: float = 300.0
     legacy_log_glob: str = "logs/paper_run_*.log"
     refresh_seconds: float = 5.0
+    # DEC-OPS-003: start / stop from the dashboard
+    max_running_bots: int = 1
+    stop_timeout_seconds: float = 60.0
+    start_check_seconds: float = 3.0
+    # Inside the bot_trade container only (GOLDBOT_CONTAINER=1): the server binds the
+    # container interface; the port is published on the host loopback by docker-compose.
+    container: bool = False
 
     def __post_init__(self) -> None:
-        if not is_loopback_host(self.host):
+        if not is_loopback_host(self.host) and not self.container:
             raise ManagementConfigError(
                 f"management.server.host {self.host!r} is not a loopback address: the "
                 "dashboard has no login and must not be exposed"
@@ -65,6 +72,10 @@ class ManagementSettings:
             raise ManagementConfigError("management.server.port must be in [1, 65535]")
         if not isinstance(self.apply_registry, bool):
             raise ManagementConfigError("management.bot.apply_registry must be true or false")
+        if isinstance(self.max_running_bots, bool) or not (
+            isinstance(self.max_running_bots, int) and self.max_running_bots >= 1
+        ):
+            raise ManagementConfigError("management.bot.max_running_bots must be an integer >= 1")
         if not self.legacy_log_glob or Path(self.legacy_log_glob).is_absolute():
             raise ManagementConfigError("management.bot.legacy_log_glob must be a relative glob")
 
@@ -98,6 +109,15 @@ class ManagementSettings:
             worker_retry_seconds=float(_number(bot, "worker_retry_seconds", minimum=1)),
             legacy_log_glob=str(bot.get("legacy_log_glob") or ""),
             refresh_seconds=float(_number(ui, "refresh_seconds", minimum=1)),
+            max_running_bots=_number(
+                {"max_running_bots": 1, **bot}, "max_running_bots", minimum=1, integer=True
+            ),
+            stop_timeout_seconds=float(
+                _number({"stop_timeout_seconds": 60, **bot}, "stop_timeout_seconds", minimum=5)
+            ),
+            start_check_seconds=float(
+                _number({"start_check_seconds": 3, **bot}, "start_check_seconds", minimum=0)
+            ),
         )
 
 

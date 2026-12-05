@@ -17,6 +17,7 @@ from typing import Any
 
 import pandas as pd
 
+from gold_forecast.runtime.control import CONTROL_PROTOCOL
 from gold_forecast.runtime.files import atomic_write_json
 from gold_forecast.runtime.paper import CycleReport, CycleStatus
 
@@ -124,6 +125,7 @@ class BotStatusWriter:
         sending_enabled: bool,
         clock: Callable[[], pd.Timestamp] | None = None,
         pid: int | None = None,
+        timeframe: str | None = None,
     ) -> None:
         if mode not in {"single", "supervisor"}:
             raise ValueError("mode must be 'single' or 'supervisor'")
@@ -134,6 +136,7 @@ class BotStatusWriter:
         self._clock = clock or _now
         self.pid = os.getpid() if pid is None else pid
         self.started_at = self._clock()
+        self.timeframe = timeframe
 
     def payload(
         self,
@@ -160,6 +163,9 @@ class BotStatusWriter:
             "stopped_at": _iso(now) if stopped else None,
             "stop_reason": stop_reason,
             "symbols": {k: dict(v) for k, v in symbols.items()},
+            # DEC-OPS-003: execution timeframe and the stop request honoured by this bot
+            "timeframe": self.timeframe,
+            "control": CONTROL_PROTOCOL,
         }
 
     def write(

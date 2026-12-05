@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-05 | DEC-OPS-003 | Dashboard hiển thị bot H1/M15, nút Bật/Tắt/Buộc dừng (tối đa 1 bot), container Docker `bot_trade` (BE + FE); 2612 passed (8 lỗi do `notify.yaml` bật tạm, đạt với HEAD). |
 | 2026-12-05 | DEC-M15-001 | Khung M15 độc lập (không lọc H1/H4, giữ số nến, tin có timeframe, chống trùng theo timeframe): `--timeframe M15`, store riêng; 2594 passed; chạy live M15 tới tin đầu tiên. |
 | 2026-12-05 | DEC-OPS-002 | Dashboard quản lý bot (`scripts/14_management_dashboard.py`): trạng thái thật + danh sách mã, heartbeat trong `12_paper_run.py`, áp dụng nhiều mã khi chạy sau cờ `management.bot.apply_registry` (mặc định tắt). OFFLINE VERIFIED; live chưa kiểm chứng (IP Binance bị cấm). |
 | 2026-12-03 | DEC-OPS-001 | Q-074 = 15 s / poll 30 s, TG-11 = 120 s, D-012 / D-019 / D-020 LOCKED, Q-109 (k) `touch_state_stale` không tiêu thụ vùng; smoke test Telegram `scripts/13_telegram_smoke_test.py` (chưa chạy live). Q-081 mở. |

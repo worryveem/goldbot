@@ -32,6 +32,14 @@ management:
     # Log files of a bot process started before the heartbeat existed (status fallback,
     # project-root relative glob; the newest file is read).
     legacy_log_glob: logs/paper_run_*.log
+    # DEC-OPS-003 (owner, 2026-12-05): start / stop buttons. At most this many bot processes
+    # (H1, M15) may run at the same time from this machine: every bot reads Binance from the
+    # same IP, so keep 1 unless the IP weight has been checked (2400 / min, soft limit 1200).
+    max_running_bots: 1
+    # A dashboard stop request not honoured within this delay offers "force stop".
+    stop_timeout_seconds: 60
+    # After a start, the dashboard waits this long to report a bot that exits at once.
+    start_check_seconds: 3
 
   ui:
     refresh_seconds: 5

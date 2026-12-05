@@ -125,8 +125,9 @@ class LegacyLogState:
 class LegacyLogTracker:
     """Incremental reader of the newest file matching ``pattern`` (thread-safe)."""
 
-    def __init__(self, pattern: str, *, root: Path) -> None:
+    def __init__(self, pattern: str, *, root: Path, exclude: str | None = None) -> None:
         self.pattern = str(root / pattern)
+        self.exclude = exclude.lower() if exclude else None
         self._lock = threading.Lock()
         self._path: str | None = None
         self._offset = 0
@@ -134,7 +135,12 @@ class LegacyLogTracker:
         self.state = LegacyLogState()
 
     def _newest(self) -> str | None:
-        files = [p for p in glob.glob(self.pattern) if os.path.isfile(p)]
+        files = [
+            p
+            for p in glob.glob(self.pattern)
+            if os.path.isfile(p)
+            and not (self.exclude and self.exclude in os.path.basename(p).lower())
+        ]
         return max(files, key=os.path.getmtime) if files else None
 
     def poll(self) -> LegacyLogState:
@@ -284,17 +290,39 @@ class BotStatusReader:
             "registry_error": None,
             "symbols": {},
             "messages": messages,
+            # DEC-OPS-003: what the start / stop buttons need
+            "process_alive": False,
+            "heartbeat_elsewhere": False,
+            "control_protocol": None,
+            "timeframe": None,
+            "stop_reason": None,
         }
         alive_by_hb = bool(heartbeat) and not heartbeat.get("stopped") and hb_alive is not False
         if lock == "held" and alive_by_hb or (lock == "unknown" and hb_alive):
             self._from_heartbeat(out, heartbeat, now, stale)
+            out["process_alive"] = True
         elif lock == "held":
             self._from_legacy(out, legacy, now, stale)
+            out["process_alive"] = True
         elif lock == "unknown":
             out["state"] = ERROR
+            out["process_alive"] = True  # cannot tell: never start a second bot on top of it
             messages.append("bot lock could not be checked and no live heartbeat was found")
         else:
             self._stopped(out, heartbeat, legacy)
+            if heartbeat and not heartbeat.get("stopped") and hb_fresh:
+                # e.g. a bot on the host seen from the container (shared data dir, other PIDs)
+                out["heartbeat_elsewhere"] = True
+                out["pid"] = heartbeat.get("pid")
+                out["last_heartbeat"] = _iso(hb_at)
+                messages.append(
+                    "heartbeat is still fresh but its process is not visible here: a bot may be "
+                    "running on another machine / container sharing this data folder"
+                )
+        if heartbeat:
+            out["timeframe"] = heartbeat.get("timeframe")
+            if out["process_alive"]:
+                out["control_protocol"] = heartbeat.get("control")
         return out
 
     # -- branches -----------------------------------------------------------------------------

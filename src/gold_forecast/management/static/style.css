@@ -86,7 +86,35 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16p
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .badge.err { background: var(--err-bg); color: var(--err); }
 .badge.small { font-size: 11px; padding: 1px 7px; font-weight: 500; }
-#bot-state { font-size: 14px; padding: 4px 14px; }
+.badge.big { font-size: 14px; padding: 4px 14px; }
+
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 10px; }
+.section-head h2 { font-size: 16px; margin: 0; }
+.bots-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+.bot-card.running { border-left: 4px solid var(--ok); }
+.bot-card.error { border-left: 4px solid var(--err); }
+.bot-title { display: flex; align-items: center; gap: 10px; }
+.bot-title h3 { margin: 0; font-size: 17px; }
+.bot-sub { color: var(--muted); font-size: 12px; margin: -6px 0 12px; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.controls .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.controls .note { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.btn-start { background: var(--ok); border-color: var(--ok); color: #fff; }
+.btn-stop { background: var(--err); border-color: var(--err); color: #fff; }
+details.log { margin-top: 12px; }
+details.log summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+details.log pre {
+  margin: 8px 0 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font: 11px/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
 
 .stats {
   display: grid;
@@ -128,7 +156,7 @@ table.symbols { width: 100%; border-collapse: collapse; }
   font: inherit;
 }
 .btn:hover { border-color: var(--primary); }
-.btn:disabled { opacity: .55; cursor: progress; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
 .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn-ghost { background: transparent; }
 .btn-danger { color: var(--err); }

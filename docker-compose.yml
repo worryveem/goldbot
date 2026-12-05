@@ -1,0 +1,35 @@
+# bot_trade: signal bot + management dashboard (DEC-OPS-003). Guide: docs/docker.md
+#
+#   docker compose up -d --build      # build + start, dashboard on http://localhost:8765
+#   docker compose logs -f bot_trade  # dashboard output (bot logs: ./logs/paper_run_<tf>_*.log)
+#   docker compose down               # stops the bot cleanly, then the container
+#
+# Only ONE bot may read Binance from this machine: stop any bot started outside the container
+# first (the dashboard refuses to start while another bot's heartbeat is fresh).
+
+name: bot_trade
+
+services:
+  bot_trade:
+    build: .
+    image: bot_trade:latest
+    container_name: bot_trade
+    init: true                     # reaps the bot child process, forwards SIGTERM
+    restart: unless-stopped
+    env_file:
+      - path: .env                 # TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_IDS (never in the image)
+        required: false
+    environment:
+      GOLD_FORECAST_ROOT: /app
+      GOLDBOT_CONTAINER: "1"
+      GOLDBOT_DASHBOARD_HOST: 0.0.0.0   # inside the container only; published on host loopback
+      # Bot started with the container: empty (default, use the Start button), M15, M15:send,
+      # H1 or H1:send. Can be set in .env: GOLDBOT_AUTOSTART=M15:send
+      GOLDBOT_AUTOSTART: ${GOLDBOT_AUTOSTART:-}
+    ports:
+      - "127.0.0.1:8765:8765"      # loopback only: the dashboard has no login
+    volumes:
+      - ./data:/app/data           # manifests, signal ledger, heartbeat, registry
+      - ./logs:/app/logs           # bot logs
+      - ./configs:/app/configs:ro  # edit configs on the host (e.g. notify.yaml), restart the bot
+    stop_grace_period: 40s         # the bot finishes its cycle and stops cleanly
