@@ -49,6 +49,9 @@ all = ["gold-price-prediction[mt5,dl,dashboard,notebook,dev]"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"gold_forecast.management" = ["static/*"]
+
 # ---------------------------------------------------------------------------
 # Tooling
 # ---------------------------------------------------------------------------

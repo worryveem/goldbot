@@ -10,6 +10,12 @@ configs/notify.yaml (default false); otherwise decisions are only recorded. Cade
 decision Q-074): one cycle every ``quote.poll_interval_seconds`` (30 s) of
 configs/market_data.yaml until stopped; ``--interval`` overrides it, ``--once`` runs one cycle.
 
+Symbol registry (DEC-OPS-002): with ``management.bot.apply_registry: true`` in
+configs/management.yaml the run follows ``<paths.runtime_dir>/symbols.json`` (managed by
+scripts/14_management_dashboard.py) and adds / pauses / resumes / removes symbols between
+cycles without a restart; with ``false`` (default) it runs the single configured symbol as
+before. Both modes write the heartbeat ``<paths.runtime_dir>/bot_status.json`` (no secrets).
+
 Usage:
     python scripts/12_paper_run.py --check-only            # offline: configs, manifests, store
     python scripts/12_paper_run.py --provision-h1 2026-10-01T00:00Z --provision-h4 2026-06-01T00:00Z
@@ -59,6 +65,14 @@ from gold_forecast.runtime import (
     market_data_fetchers,
     missing_hours_checker,
 )
+from gold_forecast.runtime.heartbeat import BotStatusWriter, SymbolRuntime, describe_error
+from gold_forecast.runtime.management_settings import (
+    ManagementSettings,
+    load_management_settings,
+)
+from gold_forecast.runtime.provisioning import manifests_ready, symbol_signals_dir
+from gold_forecast.runtime.registry import RegistryStore
+from gold_forecast.runtime.supervisor import SymbolSupervisor, SymbolWorker
 from gold_forecast.signals import SignalStore, SignalStoreError, load_signal_settings
 from gold_forecast.strategy.dow import load_dow_settings
 from gold_forecast.strategy.entry import load_entry_settings
@@ -97,8 +111,14 @@ def utc(text: str) -> pd.Timestamp:
     return ts.tz_convert("UTC")
 
 
-def check_only(base: dict, settings: MarketDataSettings, log) -> int:  # noqa: ANN001
+def check_only(
+    base: dict, settings: MarketDataSettings, management: ManagementSettings, log
+) -> int:  # noqa: ANN001
     """Offline readiness report (never connects, never sends)."""
+    log.info(
+        "Symbol registry %s (management.bot.apply_registry)",
+        "applied live" if management.apply_registry else "ignored: single symbol",
+    )
     risk = load_risk_settings()
     signal = load_signal_settings()
     telegram = load_telegram_settings()
@@ -164,12 +184,21 @@ def provision(
     return 0
 
 
-def run(service: MarketDataService, base: dict, settings: MarketDataSettings, args, log) -> int:  # noqa: ANN001
+def build_runner(
+    service: MarketDataService,
+    base: dict,
+    settings: MarketDataSettings,
+    *,
+    signals_dir: Path,
+    notifier_factory,  # noqa: ANN001 - (spec, store dir) -> NotificationService | None
+) -> PaperRunner:
+    """The live engines of one symbol on a connected service (manifests must exist)."""
     symbol = settings.symbol
     manifests = {tf: load_manifest(manifest_path(base, symbol, tf)) for tf in Timeframe}
     if manifests.get(Timeframe.H1) is None or manifests.get(Timeframe.H4) is None:
-        log.error("Manifests missing: run --provision-h1 / --provision-h4 first (DOW-20)")
-        return 1
+        raise MarketDataError(
+            f"{symbol}: manifests missing: run --provision-h1 / --provision-h4 first (DOW-20)"
+        )
     spec = service.get_symbol_info()
     swing = load_swing_settings()
     config = LivePipelineConfig(
@@ -187,42 +216,179 @@ def run(service: MarketDataService, base: dict, settings: MarketDataSettings, ar
         h1_start=config.h1_manifest.analysis_start_utc,
         h4_start=config.h4_manifest.analysis_start_utc,
     )
-    signals_dir = get_path(base, "signals_dir")
+    return PaperRunner(
+        symbol=symbol,
+        fetch_series=fetch_series,
+        fetch_quote=fetch_quote,
+        analyze=lambda h1, h4: analyze_live(h1, h4, config),
+        missing_hours=missing_hours_checker(settings),
+        risk_settings=load_risk_settings(),
+        signal_settings=load_signal_settings(),
+        leverage_settings=load_leverage_settings(),
+        signal_store=SignalStore(signals_dir),
+        notifier=notifier_factory(spec, signals_dir),
+        # venue clock vs edge clock, bounded by the skew checked at connect
+        quote_clock_tolerance_seconds=(
+            settings.max_clock_skew_seconds if settings.source == SOURCE_BINANCE_USDM else 0.0
+        ),
+    )
+
+
+def notifier_factory_for(args, log):  # noqa: ANN001, ANN201
+    """Telegram only with ``--send`` and ``telegram.enabled`` (TG-12); otherwise None."""
     telegram = load_telegram_settings()
-    notifier = None
-    if args.send and telegram.enabled:
-        notifier = build_notification_service(
-            settings=telegram, spec=spec, store=DeliveryStore(signals_dir)
-        )
-    elif args.send:
+    if args.send and not telegram.enabled:
         log.warning("--send ignored: telegram.enabled is false (record only)")
-    with RunnerLock(signals_dir):
-        runner = PaperRunner(
-            symbol=symbol,
-            fetch_series=fetch_series,
-            fetch_quote=fetch_quote,
-            analyze=lambda h1, h4: analyze_live(h1, h4, config),
-            missing_hours=missing_hours_checker(settings),
-            risk_settings=load_risk_settings(),
-            signal_settings=load_signal_settings(),
-            leverage_settings=load_leverage_settings(),
-            signal_store=SignalStore(signals_dir),
-            notifier=notifier,
-            # venue clock vs edge clock, bounded by the skew checked at connect
-            quote_clock_tolerance_seconds=(
-                settings.max_clock_skew_seconds if settings.source == SOURCE_BINANCE_USDM else 0.0
-            ),
+    enabled = bool(args.send and telegram.enabled)
+
+    def factory(spec, store_dir: Path):  # noqa: ANN001, ANN202
+        if not enabled:
+            return None
+        return build_notification_service(
+            settings=telegram, spec=spec, store=DeliveryStore(store_dir)
         )
+
+    return factory, enabled
+
+
+def run(
+    service: MarketDataService,
+    base: dict,
+    settings: MarketDataSettings,
+    management: ManagementSettings,
+    args,  # noqa: ANN001
+    log,  # noqa: ANN001
+) -> int:
+    if management.apply_registry:
+        return run_supervised(base, settings, management, args, log)
+    symbol = settings.symbol
+    manifests = {tf: load_manifest(manifest_path(base, symbol, tf)) for tf in Timeframe}
+    if manifests.get(Timeframe.H1) is None or manifests.get(Timeframe.H4) is None:
+        log.error("Manifests missing: run --provision-h1 / --provision-h4 first (DOW-20)")
+        return 1
+    signals_dir = get_path(base, "signals_dir")
+    notifier_factory, _ = notifier_factory_for(args, log)
+    with RunnerLock(signals_dir):
+        runner = build_runner(
+            service, base, settings, signals_dir=signals_dir, notifier_factory=notifier_factory
+        )
+        heartbeat = BotStatusWriter(
+            get_path(base, "runtime_dir"),
+            mode="single",
+            interval_seconds=None if args.once else args.interval,
+            sending_enabled=runner.sending_enabled,
+        )
+        runtime = SymbolRuntime(symbol, state="RUNNING")
         log.info("Paper run %s; Telegram %s", symbol, "ON" if runner.sending_enabled else "OFF")
         runner.recover()
+        heartbeat.write({symbol: runtime.to_dict()})
+        stop_reason = "stopped by operator"
         cycles = 0
-        while True:
-            report = runner.run_cycle()
-            log.info("Cycle %s", json.dumps(report.to_dict(), sort_keys=True))
-            cycles += 1
-            if args.once or (args.max_cycles and cycles >= args.max_cycles):
-                return 0
-            time.sleep(args.interval)
+        try:
+            while True:
+                report = runner.run_cycle()
+                log.info("Cycle %s", json.dumps(report.to_dict(), sort_keys=True))
+                runtime.observe(report)
+                heartbeat.write({symbol: runtime.to_dict()})
+                cycles += 1
+                if args.once or (args.max_cycles and cycles >= args.max_cycles):
+                    stop_reason = "completed"
+                    return 0
+                time.sleep(args.interval)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:
+            stop_reason = f"error: {describe_error(exc)}"
+            raise
+        finally:
+            heartbeat.write({symbol: runtime.to_dict()}, stopped=True, stop_reason=stop_reason)
+
+
+def run_supervised(
+    base: dict,
+    settings: MarketDataSettings,
+    management: ManagementSettings,
+    args,  # noqa: ANN001
+    log,  # noqa: ANN001
+) -> int:
+    """Registry-driven run: symbols are added / paused / removed live (DEC-OPS-002)."""
+    primary = settings.symbol
+    market_config = load_market_data_config()
+    signals_dir = get_path(base, "signals_dir")
+    runtime_dir = get_path(base, "runtime_dir")
+    notifier_factory, sending = notifier_factory_for(args, log)
+
+    def build_worker(symbol: str) -> SymbolWorker:
+        sym_settings = MarketDataSettings.from_config(base, market_config, symbol=symbol)
+        sym_service = MarketDataService(build_market_data_source(sym_settings), sym_settings)
+        sym_service.connect()
+        try:
+            runner = build_runner(
+                sym_service,
+                base,
+                sym_settings,
+                signals_dir=symbol_signals_dir(base, symbol, primary),
+                notifier_factory=notifier_factory,
+            )
+            runner.recover()
+        except BaseException:
+            sym_service.disconnect()
+            raise
+        return SymbolWorker(runner=runner, close=sym_service.disconnect)
+
+    with RunnerLock(signals_dir):  # one bot process for every symbol
+        registry = RegistryStore(
+            runtime_dir,
+            default_symbol=primary,
+            max_symbols=management.max_symbols,
+            note_max_length=management.note_max_length,
+        )
+        supervisor = SymbolSupervisor(
+            registry=registry,
+            factory=build_worker,
+            manifests_ready=lambda symbol: manifests_ready(base, symbol),
+            retry_seconds=management.worker_retry_seconds,
+        )
+        heartbeat = BotStatusWriter(
+            runtime_dir,
+            mode="supervisor",
+            interval_seconds=None if args.once else args.interval,
+            sending_enabled=sending,
+        )
+        log.info(
+            "Paper run supervisor (%s); Telegram %s", registry.path, "ON" if sending else "OFF"
+        )
+        stop_reason = "stopped by operator"
+        iterations = 0
+        try:
+            while True:
+                supervisor.sync()
+                for symbol, report in supervisor.run_iteration().items():
+                    log.info("Cycle %s %s", symbol, json.dumps(report.to_dict(), sort_keys=True))
+                heartbeat.write(
+                    supervisor.runtime(),
+                    registry_revision=supervisor.registry_revision,
+                    registry_error=supervisor.registry_error,
+                )
+                iterations += 1
+                if args.once or (args.max_cycles and iterations >= args.max_cycles):
+                    stop_reason = "completed"
+                    return 0
+                time.sleep(args.interval)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:
+            stop_reason = f"error: {describe_error(exc)}"
+            raise
+        finally:
+            supervisor.close()
+            heartbeat.write(
+                supervisor.runtime(),
+                registry_revision=supervisor.registry_revision,
+                registry_error=supervisor.registry_error,
+                stopped=True,
+                stop_reason=stop_reason,
+            )
 
 
 def main() -> int:
@@ -245,8 +411,9 @@ def main() -> int:
         settings = MarketDataSettings.from_config(
             base, load_market_data_config(), symbol=args.symbol
         )
+        management = load_management_settings()
         if args.check_only:
-            return check_only(base, settings, log)
+            return check_only(base, settings, management, log)
         source = build_market_data_source(settings)
     except (ValueError, MarketDataError, TelegramConfigError) as exc:
         log.error("Configuration error: %s", exc)
@@ -256,7 +423,7 @@ def main() -> int:
         service.connect()
         if args.provision_h1 or args.provision_h4:
             return provision(service, base, settings, args, log)
-        return run(service, base, settings, args, log)
+        return run(service, base, settings, management, args, log)
     except (
         BinanceError,
         SymbolSpecificationError,

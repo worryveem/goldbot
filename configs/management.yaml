@@ -1,0 +1,37 @@
+# Bot management dashboard (scripts/14_management_dashboard.py) and the symbol registry.
+# Operational settings only: no strategy parameter lives here (strategy.yaml / market_data.yaml).
+# Secrets are never read by the dashboard (it does not load .env).
+
+management:
+  server:
+    # Loopback only: the dashboard has no login, so a non-loopback host is refused.
+    host: 127.0.0.1
+    port: 8765
+    max_body_bytes: 16384
+
+  registry:
+    # Symbols watched by the bot (data/runtime/symbols.json, paths.runtime_dir). Every symbol is
+    # analysed sequentially in one cycle, so keep the list short.
+    max_symbols: 10
+    note_max_length: 200
+
+  bot:
+    # DEC-OPS-002 (owner, 2026-12-05): false (default) = the paper run keeps its single-symbol
+    # behaviour (--symbol / market_data.yaml) and ignores the registry; the dashboard only
+    # registers, validates and provisions symbols. true = scripts/12_paper_run.py reads the
+    # registry every cycle and adds / pauses / resumes / removes symbols without a restart.
+    # Read at bot start: switching it needs one bot restart.
+    apply_registry: false
+    # Heartbeat (data/runtime/bot_status.json) older than this while the bot holds its lock
+    # = Error (process alive but not cycling).
+    heartbeat_stale_seconds: 120
+    # Consecutive DATA_UNAVAILABLE / STORE_ERROR cycles of every active symbol = Error.
+    error_after_failed_cycles: 3
+    # A symbol whose worker failed to start / crashed is retried after this delay.
+    worker_retry_seconds: 300
+    # Log files of a bot process started before the heartbeat existed (status fallback,
+    # project-root relative glob; the newest file is read).
+    legacy_log_glob: logs/paper_run_*.log
+
+  ui:
+    refresh_seconds: 5

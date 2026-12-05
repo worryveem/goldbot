@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goldbot – Quản lý bot</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Goldbot <span class="muted">· Quản lý bot tín hiệu</span></h1>
+    <div class="topbar-right">
+      <span id="refreshed" class="muted">Đang tải…</span>
+      <button id="refresh-btn" type="button" class="btn btn-ghost">Làm mới</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="banner" class="banner hidden" role="status"></div>
+
+    <section class="card" aria-labelledby="bot-title">
+      <div class="card-head">
+        <h2 id="bot-title">Trạng thái bot</h2>
+        <span id="bot-state" class="badge">…</span>
+      </div>
+      <dl class="stats">
+        <div><dt>Uptime</dt><dd id="s-uptime">–</dd></div>
+        <div><dt>Heartbeat gần nhất</dt><dd id="s-heartbeat">–</dd></div>
+        <div><dt>Dữ liệu thị trường OK gần nhất</dt><dd id="s-market">–</dd></div>
+        <div><dt>Chế độ</dt><dd id="s-mode">–</dd></div>
+        <div><dt>PID</dt><dd id="s-pid">–</dd></div>
+        <div><dt>Telegram</dt><dd id="s-telegram">–</dd></div>
+        <div><dt>Áp dụng mã khi đang chạy</dt><dd id="s-hot">–</dd></div>
+        <div><dt>Khóa tiến trình</dt><dd id="s-lock">–</dd></div>
+      </dl>
+      <ul id="bot-messages" class="messages"></ul>
+    </section>
+
+    <section class="card" aria-labelledby="sym-title">
+      <div class="card-head">
+        <h2 id="sym-title">Danh sách mã</h2>
+        <span id="registry-info" class="muted"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="symbols">
+          <thead>
+            <tr>
+              <th>Mã</th>
+              <th>Trạng thái</th>
+              <th>Manifest H1 / H4</th>
+              <th>Chu kỳ gần nhất</th>
+              <th>Dữ liệu TT</th>
+              <th>Ghi chú</th>
+              <th class="actions-col">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="symbols-body"></tbody>
+        </table>
+      </div>
+      <p id="extra-running" class="muted hidden"></p>
+    </section>
+
+    <section class="card" aria-labelledby="add-title">
+      <div class="card-head"><h2 id="add-title">Thêm mã</h2></div>
+      <form id="add-form" class="form-grid" autocomplete="off">
+        <label>Mã Binance USDⓈ-M
+          <input id="add-symbol" name="symbol" required maxlength="30" placeholder="SOLUSDT">
+        </label>
+        <div class="form-inline">
+          <button id="validate-btn" type="button" class="btn">Kiểm tra trên Binance</button>
+          <span id="validate-result" class="muted"></span>
+        </div>
+        <label>Mốc H1 (UTC, tùy chọn)
+          <input id="add-h1" name="h1_anchor" placeholder="2026-10-01T00:00Z">
+        </label>
+        <label>Mốc H4 (UTC, tùy chọn)
+          <input id="add-h4" name="h4_anchor" placeholder="2026-06-01T00:00Z">
+        </label>
+        <label class="wide">Ghi chú
+          <input id="add-note" name="note" maxlength="200">
+        </label>
+        <label class="check"><input id="add-paused" type="checkbox"> Thêm ở trạng thái tạm dừng</label>
+        <div class="form-actions wide">
+          <button type="submit" class="btn btn-primary">Thêm mã</button>
+          <span class="muted">Chỉ đọc dữ liệu công khai của Binance; không đặt lệnh, không gửi Telegram.
+            Có đủ hai mốc thì dashboard tạo manifest ngay (DOW-20, không ghi đè).</span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="edit-dialog">
+    <form id="edit-form" method="dialog" class="form-grid">
+      <h3 id="edit-title">Sửa mã</h3>
+      <label class="wide">Ghi chú <input id="edit-note" maxlength="200"></label>
+      <label>Mốc H1 (UTC) <input id="edit-h1" placeholder="2026-10-01T00:00Z"></label>
+      <label>Mốc H4 (UTC) <input id="edit-h4" placeholder="2026-06-01T00:00Z"></label>
+      <p id="edit-hint" class="muted wide"></p>
+      <div class="form-actions wide">
+        <button id="edit-save" type="button" class="btn btn-primary">Lưu</button>
+        <button id="edit-provision" type="button" class="btn">Lưu + tạo manifest</button>
+        <button id="edit-cancel" type="button" class="btn btn-ghost">Đóng</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="alert"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

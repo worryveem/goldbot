@@ -181,6 +181,18 @@ CORE_MODULES = [
     "gold_forecast.backtest.simulator",
     "gold_forecast.backtest.metrics",
     "gold_forecast.backtest.engine",
+    "gold_forecast.runtime",
+    "gold_forecast.runtime.files",
+    "gold_forecast.runtime.registry",
+    "gold_forecast.runtime.heartbeat",
+    "gold_forecast.runtime.supervisor",
+    "gold_forecast.runtime.provisioning",
+    "gold_forecast.runtime.management_settings",
+    "gold_forecast.management",
+    "gold_forecast.management.status",
+    "gold_forecast.management.validation",
+    "gold_forecast.management.api",
+    "gold_forecast.management.server",
 ]
 
 
