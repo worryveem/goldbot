@@ -5,6 +5,41 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-05 – Prompt #26 bước 5 – Mức C (`--send`) + sửa lệch đồng hồ paper run
+
+Môi trường: Windows 11, `.venv`, Binance public, `telegram.enabled: true` tạm thời (chủ dự án đồng ý chạy tới tín hiệu READY đầu tiên).
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Sẵn sàng offline | `12_paper_run.py --check-only`, `11_telegram.py` | 0 | chỉ còn `enabled: false` chặn; token + 1 chat |
+| Paper run live lần 1 | `12_paper_run.py --send` (04:12–04:23Z) | dừng tay | 22 chu kỳ, 19 OK, **3 `quote_after_observed_bars` giả** (lệch đồng hồ máy/Binance), 0 chạm, 0 tin |
+| Test paper run sau sửa | `pytest tests/test_paper_run.py` | 1 | 23 passed, 1 failed: `test_repository_configuration_records_decisions_and_never_delivers` – **dự kiến** vì `enabled: true` tạm thời; chạy lại khi `enabled` về `false` |
+| Lint | `ruff check` / `ruff format --check` (file đã sửa) | 0 | PASS |
+| Paper run live lần 2 | `12_paper_run.py --send` (từ 04:24Z, bản sửa) | đang chạy | Telegram ON |
+| Toàn bộ test (bản commit Prompt 26, `enabled: false`) | `pytest` | 0 | **PASS – 2461 passed / 6 skipped** (MT5) |
+
+**Chưa kiểm chứng:** tín hiệu READY thật qua Telegram; toàn bộ `pytest` trên cây làm việc khi `enabled` còn `true` (test bảo vệ cấu hình fail có chủ đích).
+
+---
+
+## 2026-12-04 – Prompt #26 – Cài đặt + kiểm chứng Telegram (live smoke test)
+
+Môi trường: Windows 11, `.venv`. Bí mật chỉ trong `.env` (gitignore); không in token / chat id.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test Telegram + paper run | `pytest tests/test_notify_*.py tests/test_paper_run.py` | 0 | **PASS – 308 passed** (trước và sau smoke test) |
+| Bí mật | `11_telegram.py` | 0 | token set, 1 destination(s); LIVE BLOCKED (`enabled: false`) |
+| Smoke test (không confirm) | `13_telegram_smoke_test.py` (tạm `enabled: true`) | 2 | REFUSED: pass `--confirm` … 1 destination(s) |
+| **Smoke test LIVE** | `13_telegram_smoke_test.py --confirm` (chủ dự án đồng ý) | 0 | **PASS – `dst_97a19ab05ac959bf: DELIVERED http=200 message_id=2`**; sau đó `enabled: false` |
+| Dữ liệu Binance (public) | `10_market_data.py` | 0 | H1 / H4: 1000 nến đóng, no issues; quote VALID |
+| Manifest | `12_paper_run.py --provision-h1 2026-10-01T00:00Z --provision-h4 2026-06-01T00:00Z` | 0 | H1 1552 nến, H4 1120 nến, no issues |
+| Paper run 1 chu kỳ | `12_paper_run.py --once` (không `--send`) | 0 | status OK, touches 0, decisions 0, notifications 0 |
+
+**Chưa kiểm chứng:** tín hiệu READY thật gửi qua Telegram (`--send`), chạy dài hạn.
+
+---
+
 ## 2026-12-03 – DEC-OPS-001 – Tham số vận hành + smoke test Telegram
 
 Môi trường: Windows 11, `.venv`. Không gửi Telegram thật (fixture `no_network`, opener / transport giả).

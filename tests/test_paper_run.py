@@ -121,7 +121,16 @@ def analyzer(parity: bool):  # noqa: ANN201
     return analyze
 
 
-def runner(tmp_path, feed: Feed, clock: Clock, *, sim: bool = True, notifier=None, store=None):  # noqa: ANN001, ANN201
+def runner(
+    tmp_path,
+    feed: Feed,
+    clock: Clock,
+    *,
+    sim: bool = True,
+    notifier=None,
+    store=None,
+    tolerance: float = 0.0,
+):  # noqa: ANN001, ANN201
     return PaperRunner(
         symbol=CASE.symbol,
         fetch_series=feed.series,
@@ -134,6 +143,7 @@ def runner(tmp_path, feed: Feed, clock: Clock, *, sim: bool = True, notifier=Non
         signal_store=store or SignalStore(tmp_path / "signals"),
         notifier=notifier,
         clock=clock,
+        quote_clock_tolerance_seconds=tolerance,
     )
 
 
@@ -455,3 +465,75 @@ def test_e2e_live_engines_closed_bars_restart_and_no_duplicates(tmp_path):
         assert d.observed_at <= d.processed_at <= d.observed_at + pd.Timedelta(seconds=30)
     assert [d.to_dict() for d in restarted.decisions] == [d.to_dict() for d in ledger.decisions]
 
+
+class TickingClock(Clock):
+    """Edge clock advancing ``step`` seconds per reading (started, fetched, guard, processed)."""
+
+    def __init__(self, t: pd.Timestamp, step: float) -> None:
+        super().__init__(t)
+        self.step = pd.Timedelta(seconds=step)
+
+    def __call__(self) -> pd.Timestamp:
+        now = self.t
+        self.t = self.t + self.step
+        return now
+
+
+def test_venue_clock_slightly_ahead_is_within_the_skew_tolerance(tmp_path):
+    """Live run 2026-12-05: the Binance quote time (.311) was later than the edge-clock series
+    read (.266) -> every such cycle was skipped. Within the connect skew limit it is compared
+    with tolerance; without tolerance the old refusal stays."""
+    start = QUOTE_AT - pd.Timedelta(seconds=0.5)  # series read 0.1 s before the quote time
+    strict = runner(tmp_path / "strict", Feed(), TickingClock(start, 0.4))
+    skipped = strict.run_cycle()
+    assert skipped.status is CycleStatus.STATE_NOT_CURRENT
+    assert skipped.reasons == ("quote_after_observed_bars",) and strict.ledger.decisions == ()
+    r = runner(tmp_path / "tol", Feed(), TickingClock(start, 0.4), tolerance=5.0)
+    ok = r.run_cycle()
+    assert ok.status is CycleStatus.OK and ok.state_as_of == BAR51
+    (d,) = r.ledger.decisions
+    assert d.observed_at == QUOTE_AT and d.processed_at >= d.observed_at
+
+
+def test_skew_tolerance_never_reads_a_state_before_an_unreceived_bar_close(tmp_path):
+    """ENTRY-007 / SIGNAL-002: the quote (venue clock) is just after the close of bar 52 but
+    the edge-clock read was just before it -> the bar is missing, nothing is consumed."""
+    feed = Feed()
+    feed.quote_time = CASE.close_time(52) + pd.Timedelta(seconds=0.3)
+    clock = TickingClock(CASE.close_time(52) - pd.Timedelta(seconds=0.5), 0.4)
+    r = runner(tmp_path, feed, clock, tolerance=5.0)
+    late = r.run_cycle()
+    assert late.status is CycleStatus.STATE_NOT_CURRENT
+    assert late.reasons == ("h1_bar_not_received",) and late.state_as_of == BAR51
+    assert r.ledger.decisions == () and not (tmp_path / "signals" / "signal_ledger.json").exists()
+
+
+def test_skew_beyond_the_tolerance_is_still_refused(tmp_path):
+    clock = TickingClock(QUOTE_AT - pd.Timedelta(seconds=0.5), 0.2)  # read 0.3 s before
+    r = runner(tmp_path, Feed(), clock, tolerance=0.1)
+    report = r.run_cycle()
+    assert report.reasons == ("quote_after_observed_bars",) and r.ledger.decisions == ()
+
+
+def test_quote_after_the_processing_clock_consumes_no_zone(tmp_path):
+    """SIGNAL-004 stores a touch observed after ``processed_at`` as BLOCKED
+    observation_after_processing, which would consume the zone (SIGNAL-002) on a clock skew:
+    the cycle is skipped instead and the same touch is decided once the edge clock is past it."""
+    clock = Clock(QUOTE_AT - pd.Timedelta(seconds=1))
+    r = runner(tmp_path, Feed(), clock, tolerance=5.0)
+    skipped = r.run_cycle()
+    assert skipped.status is CycleStatus.STATE_NOT_CURRENT
+    assert skipped.reasons == ("quote_after_processing_clock",) and skipped.touches == 0
+    assert r.ledger.decisions == () and not (tmp_path / "signals" / "signal_ledger.json").exists()
+    clock.advance(2)
+    ok = r.run_cycle()
+    assert ok.status is CycleStatus.OK
+    (d,) = ok.decisions
+    assert d.is_new and d.outcome == SignalOutcome.READY.value
+    assert "observation_after_processing" not in d.gate_reasons
+
+
+@pytest.mark.parametrize("bad", [-0.1, 60, float("nan"), True, "5"])
+def test_quote_clock_tolerance_is_validated(tmp_path, bad):  # noqa: ANN001
+    with pytest.raises(ValueError, match="quote_clock_tolerance_seconds"):
+        runner(tmp_path, Feed(), Clock(QUOTE_AT), tolerance=bad)

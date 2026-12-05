@@ -245,6 +245,12 @@ class PaperRunner:
     ``missing_hours(state_as_of, observed_at)`` the open-market hours of bars that should have
     closed in between (``missing_hours_checker``). ``notifier`` None (default) = record only,
     nothing is sent. ``clock`` is the edge UTC clock (``processed_at`` of SIGNAL-004).
+
+    ``quote_clock_tolerance_seconds``: the quote time comes from the venue clock, the series
+    ``as_of`` from the edge clock; the source refuses a skew above its limit at connect
+    (Binance ``max_clock_skew_seconds``). A quote at most this much later than the series read
+    is still compared with it (a skipped cycle otherwise); a bar close in between is caught by
+    ``missing_hours``, which uses the quote's own time. 0 (default) = no tolerance.
     """
 
     def __init__(
@@ -261,7 +267,12 @@ class PaperRunner:
         signal_store: SignalStore,
         notifier: NotificationService | None = None,
         clock: Clock | None = None,
+        quote_clock_tolerance_seconds: float = 0.0,
     ) -> None:
+        tol = quote_clock_tolerance_seconds
+        if isinstance(tol, bool) or not isinstance(tol, int | float) or not 0 <= tol < 60:
+            raise ValueError("quote_clock_tolerance_seconds must be a number in [0, 60)")
+        self._quote_tolerance = pd.Timedelta(seconds=float(tol))
         self.symbol = symbol
         self._fetch_series = fetch_series
         self._fetch_quote = fetch_quote
@@ -356,7 +367,7 @@ class PaperRunner:
         if not obs.usable:
             return self._finish(CycleStatus.QUOTE_UNUSABLE, obs.reasons, **base)
         entry = engines.layers.entry_run
-        if obs.observed_at > min(h1.as_of, h4.as_of):
+        if obs.observed_at > min(h1.as_of, h4.as_of) + self._quote_tolerance:
             return self._finish(
                 CycleStatus.STATE_NOT_CURRENT, ("quote_after_observed_bars",), **base
             )
@@ -369,6 +380,12 @@ class PaperRunner:
         if self._missing_hours(state.as_of, obs.observed_at) > 0:
             # a newer open-market H1 bar may have closed: never consume a zone on this state
             return self._finish(CycleStatus.STATE_NOT_CURRENT, ("h1_bar_not_received",), **base)
+        if obs.observed_at > self._now():
+            # venue clock ahead of the edge clock: SIGNAL-004 would store the touch BLOCKED
+            # observation_after_processing and consume the zone; skip, retry next cycle
+            return self._finish(
+                CycleStatus.STATE_NOT_CURRENT, ("quote_after_processing_clock",), **base
+            )
         detection = detect_touches(state, obs, self.ledger.touch_ledger())
         base["touches"] = len(detection.events)
         summaries: list[DecisionSummary] = []

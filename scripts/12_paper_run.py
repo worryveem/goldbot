@@ -43,6 +43,7 @@ from gold_forecast.market_data import (
 )
 from gold_forecast.market_data.manifest import load_manifest
 from gold_forecast.market_data.models import Timeframe
+from gold_forecast.market_data.settings import SOURCE_BINANCE_USDM
 from gold_forecast.notify import (
     DeliveryStore,
     TelegramConfigError,
@@ -207,6 +208,10 @@ def run(service: MarketDataService, base: dict, settings: MarketDataSettings, ar
             leverage_settings=load_leverage_settings(),
             signal_store=SignalStore(signals_dir),
             notifier=notifier,
+            # venue clock vs edge clock, bounded by the skew checked at connect
+            quote_clock_tolerance_seconds=(
+                settings.max_clock_skew_seconds if settings.source == SOURCE_BINANCE_USDM else 0.0
+            ),
         )
         log.info("Paper run %s; Telegram %s", symbol, "ON" if runner.sending_enabled else "OFF")
         runner.recover()
