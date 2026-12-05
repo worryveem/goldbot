@@ -25,6 +25,7 @@ from gold_forecast.market_data import (
     BinanceConnectionError,
     BinanceDataError,
     BinanceFuturesMarketDataSource,
+    BinanceRateLimitError,
     BinanceRequestError,
     BinanceSymbolError,
     HttpResponse,
@@ -130,7 +131,8 @@ class FakeBinance:
         self.now = now
         self.info = exchange_info(**info)
         self.calls: list[str] = []
-        self.failures: list[int | Exception | bytes] = []
+        self.failures: list[int | Exception | bytes | HttpResponse] = []
+        self.weight: int | None = None  # X-MBX-USED-WEIGHT-1M of every normal answer
         self.server_offset = pd.Timedelta(0)
         self.tick_lag = pd.Timedelta(seconds=1)
 
@@ -143,6 +145,8 @@ class FakeBinance:
                 raise failure
             if isinstance(failure, bytes):
                 return HttpResponse(200, failure)
+            if isinstance(failure, HttpResponse):
+                return failure
             return HttpResponse(failure, b'{"code":-1,"msg":"x"}')
         parts = urlsplit(url)
         q = {k: v[0] for k, v in parse_qs(parts.query).items()}
@@ -165,7 +169,8 @@ class FakeBinance:
             }
         else:  # pragma: no cover - the adapter refuses other paths before calling
             return HttpResponse(404, b"{}")
-        return HttpResponse(200, json.dumps(body).encode())
+        headers = {} if self.weight is None else {"X-MBX-USED-WEIGHT-1M": str(self.weight)}
+        return HttpResponse(200, json.dumps(body).encode(), headers)
 
     def _klines(self, q: dict[str, str]) -> list:
         tf = {"1h": Timeframe.H1, "4h": Timeframe.H4}[q["interval"]]
@@ -467,11 +472,114 @@ def test_transient_failures_are_retried_with_reconnect(fake):
     assert sum("/ping" in c for c in fake.calls) >= 2  # reconnected after the failures
 
 
-def test_rate_limit_and_malformed_answer_are_retried(fake):
+def test_malformed_answer_is_retried(fake):
     svc = make_service(fake)
     svc.connect()
-    fake.failures = [429, b"not json"]
+    fake.failures = [b"not json"]
     assert len(svc.get_latest_closed_candles(Timeframe.H4, 3).frame) == 3
+
+
+class Monotonic:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def limited_service(fake: FakeBinance, **source_kwargs):  # noqa: ANN003, ANN201
+    mono = Monotonic()
+    source = BinanceFuturesMarketDataSource(http_get=fake, monotonic=mono, **source_kwargs)
+    svc = MarketDataService(source, binance_settings(), now=lambda: fake.now, sleep=lambda s: None)
+    svc.connect()
+    return svc, source, mono
+
+
+def test_rate_limit_is_never_retried_and_no_request_is_sent_until_retry_after(fake):
+    """Live incident 2026-12-05: a 429 retried 2 s later (data call + reconnect ping) became
+    an IP ban (418). Now: one request, then nothing reaches Binance until Retry-After."""
+    svc, source, mono = limited_service(fake)
+    before = len(fake.calls)
+    fake.failures = [HttpResponse(429, b"{}", {"Retry-After": "30"})]
+    with pytest.raises(BinanceRateLimitError, match="30 s"):
+        svc.get_latest_closed_candles(Timeframe.H1, 5)
+    assert len(fake.calls) - before == 1  # no retry, no reconnect ping
+    assert source.cooldown_remaining() == pytest.approx(30.0)
+    mono.t += 29
+    for call in (
+        lambda: svc.get_current_quote(),
+        lambda: svc.get_latest_closed_candles(Timeframe.H4, 3),
+        lambda: svc.connect(),
+    ):
+        with pytest.raises(BinanceRateLimitError, match="request not sent"):
+            call()
+    assert not source.is_alive()
+    assert len(fake.calls) - before == 1  # refused locally, never on the network
+    mono.t += 1.5
+    assert source.cooldown_remaining() == 0.0
+    assert len(svc.get_latest_closed_candles(Timeframe.H1, 5).frame) == 5
+
+
+def test_ip_ban_without_retry_after_uses_a_long_default(fake):
+    svc, source, _ = limited_service(fake)
+    fake.failures = [418]
+    with pytest.raises(BinanceRateLimitError, match="HTTP 418"):
+        svc.get_current_quote()
+    assert source.cooldown_remaining() == pytest.approx(600.0)
+
+
+def test_rate_limit_during_a_reconnect_stops_at_once(fake):
+    """A transient error triggers a reconnect; a 429 on its ping ends the call (no more)."""
+    svc, source, _ = limited_service(fake)
+    before = len(fake.calls)
+    fake.failures = [503, HttpResponse(429, b"{}", {"retry-after": "120"})]
+    with pytest.raises(BinanceRateLimitError):
+        svc.get_latest_closed_candles(Timeframe.H1, 5)
+    assert len(fake.calls) - before == 2 and "/ping" in fake.calls[-1]
+    assert source.cooldown_remaining() == pytest.approx(120.0)
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("abc", 60.0), ("-5", 60.0), ("nan", 60.0), ("0", 60.0), ("999999999", 3 * 24 * 3600.0)],
+)
+def test_unreadable_or_extreme_retry_after_is_bounded(fake, header, expected):
+    _, source, _ = limited_service(fake)
+    fake.failures = [HttpResponse(429, b"{}", {"Retry-After": header})]
+    with pytest.raises(BinanceRateLimitError):
+        source.resolve_symbol(SYMBOL)
+    assert source.cooldown_remaining() == pytest.approx(expected)
+
+
+def test_ip_weight_near_the_limit_pauses_before_binance_answers_429(fake):
+    """The weight header counts every client of the IP: at the soft limit the answer is
+    still used, then nothing is sent for 60 s."""
+    svc, source, mono = limited_service(fake, weight_soft_limit=1200)
+    fake.weight = 1199
+    assert len(svc.get_latest_closed_candles(Timeframe.H1, 5).frame) == 5
+    assert source.cooldown_remaining() == 0.0
+    fake.weight = 1200
+    assert len(svc.get_latest_closed_candles(Timeframe.H1, 5).frame) == 5
+    assert source.cooldown_remaining() == pytest.approx(60.0)
+    before = len(fake.calls)
+    with pytest.raises(BinanceRateLimitError):
+        svc.get_current_quote()
+    assert len(fake.calls) == before
+    mono.t += 60.5
+    fake.weight = 10
+    assert svc.get_current_quote().status is QuoteStatus.VALID
+
+
+@pytest.mark.parametrize("bad", [0, 2400, -1, True, 1200.5])
+def test_weight_soft_limit_is_validated(bad):
+    with pytest.raises(ValueError, match="weight_soft_limit"):
+        BinanceFuturesMarketDataSource(weight_soft_limit=bad)
+
+
+def test_rate_limit_becomes_a_data_unavailable_cycle_in_the_paper_run():
+    from gold_forecast.runtime import paper
+
+    assert issubclass(BinanceRateLimitError, paper._DATA_ERRORS)
 
 
 def test_persistent_outage_is_bounded_and_never_becomes_data(fake):

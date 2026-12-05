@@ -22,7 +22,8 @@ history:
 
 connection:
   # Bounded retries (never infinite) for connect / data calls (network errors, timeouts,
-  # HTTP 429 / 5xx, malformed answers); other HTTP 4xx are not retried.
+  # HTTP 5xx, malformed answers); other HTTP 4xx are not retried. HTTP 429 / 418 (rate limit /
+  # IP ban) are never retried: no request at all until Retry-After has passed (2026-12-05).
   max_attempts: 3
   retry_delay_seconds: 2.0
   # Compare the local UTC clock with GET /fapi/v1/time on connect (closed-bar timing).

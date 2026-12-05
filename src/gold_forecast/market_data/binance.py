@@ -18,9 +18,16 @@ the canonical ``spread`` column is 0 and is never read for the LAST basis
 ``tick_volume`` is the number of trades and ``real_volume`` the base-asset volume rounded to
 an integer (informational, unused by the strategy). Prices are never altered.
 
-Errors: network failures, timeouts, HTTP 429 and 5xx raise ``BinanceConnectionError``;
-malformed answers raise ``BinanceDataError`` (both retried by the service, bounded); other
-4xx raise ``BinanceRequestError`` (not retried). The forming kline is returned like MT5's
+Errors: network failures, timeouts and 5xx raise ``BinanceConnectionError``; malformed
+answers raise ``BinanceDataError`` (both retried by the service, bounded); other 4xx raise
+``BinanceRequestError`` (not retried).
+
+Rate limits (live incident 2026-12-05: a 429 retried after 2 s turned into an automatic IP
+ban, HTTP 418): HTTP 429 / 418 raise ``BinanceRateLimitError`` (never retried) and start a
+cool-down of ``Retry-After`` seconds during which every request is refused locally, without
+any network call. The IP-wide ``X-MBX-USED-WEIGHT-1M`` header (other programs on the same IP
+included) at or above ``weight_soft_limit`` starts a 60 s cool-down before Binance answers
+429. The forming kline is returned like MT5's
 forming bar; the service drops it (closed candles only).
 """
 
@@ -29,6 +36,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -54,6 +62,13 @@ logger = logging.getLogger(__name__)
 
 BINANCE_USDM_SERVER = "binance-usdm"
 KLINE_LIMIT = 1500  # maximum of /fapi/v1/klines
+IP_WEIGHT_LIMIT_1M = 2400  # Binance USDⓈ-M REQUEST_WEIGHT per minute and IP
+WEIGHT_HEADER = "x-mbx-used-weight-1m"
+RATE_LIMIT_STATUSES = frozenset({418, 429})
+# cool-down when Retry-After is missing or unreadable (418 = ban: longer); 3 days = longest ban
+DEFAULT_RETRY_AFTER_SECONDS = {429: 60.0, 418: 600.0}
+MAX_RETRY_AFTER_SECONDS = 3 * 24 * 3600.0
+WEIGHT_COOLDOWN_SECONDS = 60.0
 PUBLIC_PATHS = frozenset(
     {
         "/fapi/v1/ping",
@@ -72,7 +87,11 @@ class BinanceError(RuntimeError):
 
 
 class BinanceConnectionError(BinanceError):
-    """Network failure, timeout, rate limit (429) or server error (5xx): transient."""
+    """Network failure, timeout or server error (5xx): transient."""
+
+
+class BinanceRateLimitError(BinanceError):
+    """HTTP 429 / 418 or an active cool-down: never retried, no request until it ends."""
 
 
 class BinanceDataError(BinanceError):
@@ -80,7 +99,7 @@ class BinanceDataError(BinanceError):
 
 
 class BinanceRequestError(BinanceError):
-    """Refused request (4xx other than 429, e.g. unknown symbol, 418 ban): not retried."""
+    """Refused request (4xx other than 418 / 429, e.g. unknown symbol): not retried."""
 
 
 class BinanceSymbolError(BinanceError):
@@ -185,6 +204,34 @@ def klines_to_frame(rows: list[Any], timeframe: Timeframe) -> pd.DataFrame:
     return frame.astype(COLUMN_DTYPES)[list(COLUMN_DTYPES)]
 
 
+def _header(response: HttpResponse, name: str) -> str | None:
+    for key, value in (response.headers or {}).items():
+        if str(key).lower() == name:
+            return str(value)
+    return None
+
+
+def _retry_after_seconds(response: HttpResponse) -> float:
+    """``Retry-After`` in seconds (bounded), else the default of the status."""
+    default = DEFAULT_RETRY_AFTER_SECONDS.get(response.status, 60.0)
+    raw = _header(response, "retry-after")
+    try:
+        value = float(raw) if raw is not None else default
+    except ValueError:
+        value = default
+    if not math.isfinite(value) or value <= 0:
+        value = default
+    return min(value, MAX_RETRY_AFTER_SECONDS)
+
+
+def _used_weight(response: HttpResponse) -> int | None:
+    raw = _header(response, WEIGHT_HEADER)
+    try:
+        return int(raw) if raw is not None else None
+    except ValueError:
+        return None
+
+
 class BinanceFuturesMarketDataSource:
     """``MarketDataSource`` over Binance USDⓈ-M public REST market data (read-only)."""
 
@@ -196,9 +243,20 @@ class BinanceFuturesMarketDataSource:
         contract_type: str = "PERPETUAL",
         max_clock_skew_seconds: float = 5.0,
         http_get: HttpGet = urllib_http_get,
+        weight_soft_limit: int = IP_WEIGHT_LIMIT_1M // 2,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         if not base_url.startswith("https://"):
             raise ValueError("base_url must be https://")
+        if (
+            isinstance(weight_soft_limit, bool)
+            or not isinstance(weight_soft_limit, int)
+            or not 0 < weight_soft_limit < IP_WEIGHT_LIMIT_1M
+        ):
+            raise ValueError(f"weight_soft_limit must be an integer in (0, {IP_WEIGHT_LIMIT_1M})")
+        self.weight_soft_limit = weight_soft_limit
+        self._monotonic = monotonic
+        self._blocked_until: float | None = None  # monotonic seconds
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.contract_type = contract_type
@@ -214,8 +272,35 @@ class BinanceFuturesMarketDataSource:
             raise ValueError(f"{path} is not a public market data endpoint (read-only, Q-108)")
         query = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
         url = f"{self.base_url}{path}" + (f"?{query}" if query else "")
+        remaining = self.cooldown_remaining()
+        if remaining > 0:
+            raise BinanceRateLimitError(
+                f"{path}: rate limit cool-down, {remaining:.0f} s left (request not sent)"
+            )
         response = self._http_get(url, self.timeout_seconds)
-        if response.status == 429 or response.status >= 500:
+        if response.status in RATE_LIMIT_STATUSES:
+            wait = _retry_after_seconds(response)
+            self._cool_down(wait)
+            logger.warning(
+                "Binance HTTP %d on %s: no request for %.0f s (Retry-After)",
+                response.status,
+                path,
+                wait,
+            )
+            raise BinanceRateLimitError(
+                f"{path}: HTTP {response.status}, no request for {wait:.0f} s (Retry-After)"
+            )
+        used = _used_weight(response)
+        if used is not None and used >= self.weight_soft_limit:
+            self._cool_down(WEIGHT_COOLDOWN_SECONDS)
+            logger.warning(
+                "Binance IP weight %d/%d in the last minute (soft limit %d): pausing %.0f s",
+                used,
+                IP_WEIGHT_LIMIT_1M,
+                self.weight_soft_limit,
+                WEIGHT_COOLDOWN_SECONDS,
+            )
+        if response.status >= 500:
             raise BinanceConnectionError(f"{path}: HTTP {response.status}")
         if response.status != 200:
             raise BinanceRequestError(f"{path}: HTTP {response.status} {response.body[:200]!r}")
@@ -223,6 +308,17 @@ class BinanceFuturesMarketDataSource:
             return json.loads(response.body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
             raise BinanceDataError(f"{path}: answer is not JSON") from exc
+
+    def cooldown_remaining(self) -> float:
+        """Seconds left before a request may be sent again (0 when none is pending)."""
+        if self._blocked_until is None:
+            return 0.0
+        return max(0.0, self._blocked_until - self._monotonic())
+
+    def _cool_down(self, seconds: float) -> None:
+        until = self._monotonic() + seconds
+        if self._blocked_until is None or until > self._blocked_until:
+            self._blocked_until = until
 
     def _require(self) -> None:
         if not self._connected:
