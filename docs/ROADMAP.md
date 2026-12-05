@@ -79,6 +79,8 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-05 | DEC-M15-001 | Khung M15 độc lập (không lọc H1/H4, giữ số nến, tin có timeframe, chống trùng theo timeframe): `--timeframe M15`, store riêng; 2594 passed; chạy live M15 tới tin đầu tiên. |
+| 2026-12-05 | DEC-OPS-002 | Dashboard quản lý bot (`scripts/14_management_dashboard.py`): trạng thái thật + danh sách mã, heartbeat trong `12_paper_run.py`, áp dụng nhiều mã khi chạy sau cờ `management.bot.apply_registry` (mặc định tắt). OFFLINE VERIFIED; live chưa kiểm chứng (IP Binance bị cấm). |
 | 2026-12-03 | DEC-OPS-001 | Q-074 = 15 s / poll 30 s, TG-11 = 120 s, D-012 / D-019 / D-020 LOCKED, Q-109 (k) `touch_state_stale` không tiêu thụ vùng; smoke test Telegram `scripts/13_telegram_smoke_test.py` (chưa chạy live). Q-081 mở. |
 | 2026-12-04 | Prompt #26 (đang làm) | Telegram cài đặt: `.env` 1 chat riêng; **smoke test live PASS** (`message_id=2`), `enabled` trả về `false`; manifest paper run H1 2026-10-01 / H4 2026-06-01; 1 chu kỳ paper run OK (0 tín hiệu). 2026-12-05: mức C – `--send` chạy tới tín hiệu READY đầu tiên (`enabled: true` tạm thời); sửa lệch đồng hồ paper run (`quote_clock_tolerance_seconds`, `quote_after_processing_clock`). |
 | 2026-12-03 | #24 | Context 12* → OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE: kiểm định cuối Binance BTCUSDT, không lỗi, không đổi code/rule. Live vẫn chặn (Q-074, TG-11). |

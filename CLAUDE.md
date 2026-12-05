@@ -43,8 +43,9 @@ python scripts/07_walk_forward.py --check-only|--dry-run|--run|--resume|--report
 python scripts/08_optimize_models.py   # refused unless the walk-forward decision is PASS
 python scripts/10_market_data.py [--symbol XAUUSDm] [--bars N] [--sync]   # signal bot market data: spec, closed H1/H4, ATR, quote (read-only; --sync updates data/raw)
 python scripts/11_telegram.py [--preview]   # Telegram config + secrets check, preview of stored READY messages (offline, never sends)
-python scripts/12_paper_run.py [--check-only] [--once] [--send]   # paper run on Binance BTCUSDT, every 30 s (quote.poll_interval_seconds); Telegram only with --send + telegram.enabled
+python scripts/12_paper_run.py [--check-only] [--once] [--send] [--timeframe H1|M15]   # paper run on Binance BTCUSDT, every 30 s (quote.poll_interval_seconds); Telegram only with --send + telegram.enabled; --timeframe M15 = independent M15 run (DEC-M15-001, own store data/signals/m15, manifest via --provision-m15)
 python scripts/13_telegram_smoke_test.py [--confirm]   # owner step: one fixed non-signal Telegram message per chat, no retry, no state; refuses unless telegram.enabled + --confirm
+python scripts/14_management_dashboard.py [--check-only] [--port N]   # bot management dashboard (DEC-OPS-002): real bot status + symbol registry, loopback only, never starts the bot / sends Telegram
 ```
 
 The package must be installed (`pip install -e .`) for tests and scripts to import `gold_forecast`; there is no `sys.path` hacking.

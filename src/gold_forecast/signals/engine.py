@@ -36,7 +36,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from gold_forecast.market_data.manifest import AtrParityStatus
-from gold_forecast.market_data.models import Timeframe, require_utc
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, require_utc
 from gold_forecast.signals.models import (
     GateReason,
     SignalDecision,
@@ -103,7 +103,7 @@ def plan_matches_touch(plan: RiskPlan, touch: TouchEvent) -> bool:
         and plan.symbol == touch.symbol
         and plan.side is touch.side
         and plan.timeframe is touch.timeframe
-        and touch.timeframe is Timeframe.H1
+        and touch.timeframe in EXECUTION_TIMEFRAMES  # H1 or M15 (DEC-M15-001)
         and tuple(plan.candidate_ids) == tuple(touch.candidate_ids)
         and plan.computed_at == touch.observed_at
         and plan.structure_as_of == touch.state_as_of
@@ -275,6 +275,11 @@ class SignalEngine:
         leverage_settings: LeverageSettings,
         ledger: SignalLedger | None = None,
     ) -> None:
+        if entry_run.timeframe is not settings.timeframe:
+            raise ValueError(
+                f"Entry run on {entry_run.timeframe.value} but signal settings for "
+                f"{settings.timeframe.value} (one engine per execution timeframe, DEC-M15-001)"
+            )
         self.settings = settings
         self._risk = risk_engine
         self._entry = entry_run

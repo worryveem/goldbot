@@ -23,7 +23,7 @@ from enum import StrEnum
 
 import pandas as pd
 
-from gold_forecast.market_data.models import Timeframe, require_utc
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe, require_utc
 from gold_forecast.strategy.dow.engine import DowRunResult
 from gold_forecast.strategy.dow.models import DowStatus, TrendState
 from gold_forecast.strategy.trendline.engine import TrendlineRunResult
@@ -36,6 +36,8 @@ from gold_forecast.strategy.trendline.models import (
 )
 
 FILTER_TIMEFRAME = Timeframe.H1  # TREND-005 / ENTRY-006: H1 is the execution-analysis timeframe
+# DEC-M15-001: TREND-005 is evaluated on the execution timeframe, H1 or M15 (independent runs)
+FILTER_TIMEFRAMES = tuple(EXECUTION_TIMEFRAMES)
 
 
 class Side(StrEnum):
@@ -79,8 +81,11 @@ def trend_filter(state: TrendlineState, side: Side, tick_size: float) -> TrendFi
     ``state`` must be an H1 state (``TrendlineRunResult.state_at(T)``). Reasons are internal
     codes (never sent to Telegram, TG-03).
     """
-    if state.timeframe is not FILTER_TIMEFRAME:
-        raise ValueError(f"TREND-005 is evaluated on H1 states, got {state.timeframe.value}")
+    if state.timeframe not in FILTER_TIMEFRAMES:
+        raise ValueError(
+            f"TREND-005 is evaluated on execution-timeframe states (H1 / M15), "
+            f"got {state.timeframe.value}"
+        )
     reasons: list[str] = []
     if state.status is not TrendlineStatusCode.READY:
         reasons.append(f"data_not_ready_{state.status.value}")
@@ -148,10 +153,15 @@ def timeframe_context(
 
     The H1 side is ``h1.state_at(as_of)``; the H4 side is ``h4_dow.structure_at(as_of)``,
     which uses only H4 bars closed at ``as_of``. H4 never comes from H1 bars here (H4 is the
-    broker's own series - Market Data contract).
+    broker's own series - Market Data contract). DEC-M15-001: for an M15 run ``h4_dow`` is the
+    M15 Dow run itself (no higher-timeframe filter), so the alignment adds no condition.
     """
-    if h1.timeframe is not FILTER_TIMEFRAME or h4_dow.timeframe is not Timeframe.H4:
-        raise ValueError("timeframe_context needs an H1 trendline run and an H4 Dow run")
+    expected = EXECUTION_TIMEFRAMES.get(h1.timeframe)
+    if expected is None or h4_dow.timeframe is not expected:
+        raise ValueError(
+            "timeframe_context needs an H1 trendline run and an H4 Dow run "
+            "(or an M15 trendline run and the same M15 Dow run, DEC-M15-001)"
+        )
     if h1.symbol != h4_dow.symbol:
         raise ValueError(f"symbol mismatch: H1 {h1.symbol} vs H4 {h4_dow.symbol}")
     t = require_utc(as_of, "as_of")

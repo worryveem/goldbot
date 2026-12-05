@@ -77,7 +77,7 @@ def test_tg_05_ready_buy_is_delivered_once_with_telegram_evidence(tmp_path):
     assert rec.processed_at == d.processed_at and rec.delivered_at == clock.t
     assert rec.signal_id == d.decision_id and rec.notification_type == "trade_signal"
     assert [c.chat_id for c in fake.calls] == [CHAT_A]
-    assert fake.calls[0].text.startswith("XAUUSD — BUY\n")
+    assert fake.calls[0].text.startswith("XAUUSD | H1 | BUY\n")
     log = list(DeliveryStore(tmp_path).read_log())
     assert [x.status for x in log] == [S.SENDING, S.DELIVERED]  # claim persisted before the send
     assert DeliveryStore(tmp_path).load().get(rec.delivery_id) == rec

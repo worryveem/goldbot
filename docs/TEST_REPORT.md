@@ -5,6 +5,52 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-05 – Khung M15 độc lập (DEC-M15-001)
+
+Môi trường: Windows 11, `.venv`. Test offline (fake Telegram, `no_network`).
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ test | `pytest` | 0 | **PASS – 2594 passed / 6 skipped** (MT5) |
+| Test M15 | `pytest tests/test_m15_strategy.py` | 0 | 16 passed: cặp khung hợp lệ, hash H1 không đổi, M15 = H1 trên cùng kịch bản (cùng ứng viên), M15 không đọc H4, Risk → Signal READY, tin `XAUUSD \| M15 \| BUY`, H1 + M15 cùng chạm = 2 tín hiệu, paper cycle M15, fetcher chỉ đọc M15 |
+| Lint | `ruff check .` / `ruff format --check .` | 0 | PASS |
+| Manifest M15 | `12_paper_run.py --provision-m15 2026-11-21T00:00Z` | 0 | 1367 nến M15, không issue |
+| Chu kỳ live ghi nhận | `12_paper_run.py --once --timeframe M15` | 0 | OK, 0 chạm |
+
+Đơn vị thời gian đã kiểm: hết hạn Entry / Risk / warm-up / ATR đếm nến (12 nến M15 = 3 giờ); ngưỡng gap đếm khe giờ: live thiếu 1 nến M15 = 1 giờ > 0,5 → bỏ chu kỳ / STALE; phát lại lịch sử thiếu 1 nến M15 = 0,5 giờ (gap ngắn). Chưa kiểm chứng: backtest M15 (M15-005).
+
+---
+
+## 2026-12-05 – Dashboard quản lý bot (DEC-OPS-002)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gọi Binance/Telegram (test dùng fake + `no_network`; server test chỉ loopback).
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ test | `pytest` | 0 | **PASS – 2562 passed / 6 skipped** (MT5) |
+| Test mới | `pytest tests/test_management_*.py` | 0 | PASS (registry, status, supervisor, API, server, tích hợp `12_paper_run.py` trên fake Binance) |
+| Lint | `ruff check .` / `ruff format --check .` | 0 | PASS |
+| JS | `node --check .../static/app.js` | 0 | PASS |
+| Build | `pip wheel . --no-deps --no-build-isolation` | 0 | PASS, wheel chứa `management/static/*` |
+| Trạng thái thật | `14_management_dashboard.py --check-only` (04:47Z) | 0 | RUNNING / legacy / lock held, 45 chu kỳ đọc từ log; bot không bị ảnh hưởng |
+
+Chưa kiểm chứng: validate/provision trên Binance thật (IP bị cấm), bot bản mới ghi heartbeat ngoài test, chế độ `apply_registry: true` live.
+
+---
+
+## 2026-12-05 – Binance cấm IP (418) + sửa xử lý rate limit
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Paper run live lần 2 | `12_paper_run.py --send` (04:24–04:52Z) | dừng tay | 53 chu kỳ, 50 OK, 0 `quote_after_observed_bars`, 0 chạm; 04:50:43Z HTTP 429 → retry + ping sau 2 s → HTTP 418 `retry-after: 1375` |
+| Test liên quan | `pytest tests/test_market_data_binance.py tests/test_paper_run.py tests/test_market_data_config.py tests/test_project_structure.py` | 0 | 266 passed |
+| Toàn bộ test (HEAD + bản sửa rate limit) | `pytest` | 0 | **PASS – 2476 passed / 6 skipped** (MT5) |
+| Lint | `ruff check` / `ruff format` (file đã sửa) | 0 | PASS |
+
+**Chưa kiểm chứng:** cool-down trên Binance thật (chỉ fake HTTP); nguyên nhân 429 (client khác cùng IP – chưa xác nhận).
+
+---
+
 ## 2026-12-05 – Prompt #26 bước 5 – Mức C (`--send`) + sửa lệch đồng hồ paper run
 
 Môi trường: Windows 11, `.venv`, Binance public, `telegram.enabled: true` tạm thời (chủ dự án đồng ý chạy tới tín hiệu READY đầu tiên).

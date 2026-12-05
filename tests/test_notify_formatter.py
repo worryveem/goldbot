@@ -31,7 +31,7 @@ from notify_fixtures import signal_variant as variant
 pytestmark = pytest.mark.usefixtures("no_network")
 
 BUY_TEXT = (
-    "XAUUSD — BUY\n"
+    "XAUUSD | H1 | BUY\n"
     "Xu hướng: UPTREND\n"
     "Entry: 97.57 - 98.40\n"
     "SL: 96.52\n"
@@ -44,7 +44,7 @@ BUY_TEXT = (
     "có thể lệch giá sàn giao dịch."
 )
 SELL_TEXT = (
-    "XAUUSD — SELL\n"
+    "XAUUSD | H1 | SELL\n"
     "Xu hướng: DOWNTREND\n"
     "Entry: 101.90 - 102.73\n"
     "SL: 103.98\n"
@@ -72,13 +72,16 @@ def test_tg_02_tg_10_tg_13_sell_message_exact_text():
 
 
 @pytest.mark.parametrize("kind", ["buy", "sell"])
-def test_tg_03_message_has_no_reason_timeframe_status_or_internal_id(kind):
+def test_tg_03_message_has_no_reason_status_or_internal_id(kind):
+    """TG-03 as amended by DEC-M15-001: the execution timeframe is shown in the header only."""
     d = ready(kind)
     text = fmt(d)
     s = d.signal
+    assert text.splitlines()[0] == f"XAUUSD | H1 | {s.side.value}"
+    assert text.count("H1") == 1
     forbidden = [
-        "H1",
         "H4",
+        "M15",
         "timeframe",
         "Method",
         "CORRECTION",
@@ -102,8 +105,8 @@ def test_tg_03_message_has_no_reason_timeframe_status_or_internal_id(kind):
 
 
 def test_tg_02_side_and_trend_label_follow_the_signal():
-    assert fmt(ready("buy")).splitlines()[:2] == ["XAUUSD — BUY", "Xu hướng: UPTREND"]
-    assert fmt(ready("sell")).splitlines()[:2] == ["XAUUSD — SELL", "Xu hướng: DOWNTREND"]
+    assert fmt(ready("buy")).splitlines()[:2] == ["XAUUSD | H1 | BUY", "Xu hướng: UPTREND"]
+    assert fmt(ready("sell")).splitlines()[:2] == ["XAUUSD | H1 | SELL", "Xu hướng: DOWNTREND"]
 
 
 def test_formatter_reads_values_and_does_not_modify_the_signal():
@@ -210,7 +213,7 @@ def test_tg_16_labels_come_from_config_and_signal_not_from_code():
         LIVE_SIM, price_source_label="Binance Futures", leverage_exchange_label="Binance"
     )
     text = fmt(d, settings=settings)
-    assert text.startswith("BTCUSDT — BUY\n")
+    assert text.startswith("BTCUSDT | H1 | BUY\n")
     assert "Leverage (Binance BTCUSDT, tham khảo): 52x" in text
     assert "nguồn dữ liệu Binance Futures," in text
     assert "XAUUSD" not in text and "MT5" not in text
@@ -242,7 +245,7 @@ def test_tg_14_band_widened_outward_never_inward():
 def test_plain_text_keeps_special_characters_verbatim(symbol):
     # parse_mode none (D-020): Telegram parses no entity, so nothing needs escaping
     text = fmt(variant(ready("buy"), symbol=symbol))
-    assert text.splitlines()[0] == f"{symbol} — BUY"
+    assert text.splitlines()[0] == f"{symbol} | H1 | BUY"
     assert DISCLAIMER in text and "Xu hướng" in text
 
 

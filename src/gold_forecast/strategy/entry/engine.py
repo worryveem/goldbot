@@ -247,18 +247,27 @@ def _input_problems(
     trendlines: TrendlineRunResult,
     h4_dow: DowRunResult,
     spec: SymbolSpecification,
+    settings: EntrySettings,
 ) -> tuple[list[str], str | None]:
-    """Fail-closed input checks; returns (problems, hash chain of the anchored H1 bars)."""
+    """Fail-closed input checks; returns (problems, hash chain of the anchored bars).
+
+    The execution timeframe is ``settings.timeframe`` (H1, or M15 per DEC-M15-001) and the
+    direction Dow must be on ``settings.direction_timeframe`` (H4 for H1; for M15 the M15
+    Dow run itself)."""
     problems: list[str] = []
-    if series.timeframe is not Timeframe.H1:
-        problems.append(f"series_not_h1:{series.timeframe.value}")
+    exe, direction = settings.timeframe, settings.direction_timeframe
+    tag = exe.value.lower()
+    if series.timeframe is not exe:
+        problems.append(f"series_not_{tag}:{series.timeframe.value}")
     for name, tf in (("swing", swing.timeframe), ("dow", dow.timeframe)):
-        if tf is not Timeframe.H1:
-            problems.append(f"{name}_not_h1:{tf.value}")
-    if trendlines.timeframe is not Timeframe.H1:
-        problems.append(f"trendlines_not_h1:{trendlines.timeframe.value}")
-    if h4_dow.timeframe is not Timeframe.H4:
-        problems.append(f"h4_dow_not_h4:{h4_dow.timeframe.value}")
+        if tf is not exe:
+            problems.append(f"{name}_not_{tag}:{tf.value}")
+    if trendlines.timeframe is not exe:
+        problems.append(f"trendlines_not_{tag}:{trendlines.timeframe.value}")
+    if h4_dow.timeframe is not direction:
+        problems.append(f"h4_dow_not_{direction.value.lower()}:{h4_dow.timeframe.value}")
+    elif direction is exe and h4_dow is not dow:
+        problems.append("direction_dow_not_execution_dow")  # DEC-M15-001: no other filter
     symbols = {series.symbol, swing.symbol, dow.symbol, trendlines.symbol, h4_dow.symbol}
     if len(symbols | {spec.symbol}) != 1:
         problems.append(f"symbol_mismatch:{sorted(symbols | {spec.symbol})}")
@@ -308,7 +317,7 @@ def _identity(
     assert trendlines.snapshot is not None
     return {
         "symbol": series.symbol,
-        "timeframe": Timeframe.H1.value,
+        "timeframe": settings.timeframe.value,
         "analysis_start_utc": _utc(trendlines.analysis_start_utc).isoformat(),  # type: ignore[arg-type]
         "algorithm_id": settings.algorithm_id,
         "params_hash": settings.params_hash,
@@ -355,7 +364,7 @@ class EntryEngine:
         """Process the H1 bars not yet processed. Implements ENTRY-001...013, ENT-01...08."""
         base = {
             "symbol": series.symbol,
-            "timeframe": Timeframe.H1,
+            "timeframe": self.settings.timeframe,
             "observed_until": series.as_of,
             "tick_size": spec.trade_tick_size,
             "price_basis": spec.price_source.value,
@@ -377,7 +386,9 @@ class EntryEngine:
                 **base,
             )
 
-        problems, chain = _input_problems(series, swing, dow, trendlines, h4_dow, spec)
+        problems, chain = _input_problems(
+            series, swing, dow, trendlines, h4_dow, spec, self.settings
+        )
         if problems:
             return blocked(*problems)
         assert chain is not None
@@ -385,7 +396,7 @@ class EntryEngine:
         work = series.frame.loc[anchor:]
         n = len(work)
         identity = _identity(series, dow, trendlines, h4_dow, spec, self.settings)
-        close_times = tuple(pd.DatetimeIndex(work.index) + Timeframe.H1.duration)
+        close_times = tuple(pd.DatetimeIndex(work.index) + self.settings.timeframe.duration)
 
         machine, records = self._resume(identity, work, trendlines, close_times)
         if isinstance(machine, str):

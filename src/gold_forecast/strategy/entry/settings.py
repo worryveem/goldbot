@@ -8,6 +8,7 @@ on backtest results (TP-06) nor read as evidence of profitability (GEN-05).
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from gold_forecast.config import load_strategy_config
-from gold_forecast.market_data.models import Timeframe
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
 from gold_forecast.strategy.entry.models import EntrySource
 
 ALGORITHM_ID = "entry/v1.1"  # ENT-01...08, ENTRY-001...013
@@ -84,13 +85,18 @@ class EntrySettings:
     rule_version: str = RULE_VERSION
 
     def __post_init__(self) -> None:
-        _locked(Timeframe.parse(self.timeframe), LOCKED_TIMEFRAME, "timeframe", "ENTRY-006")
+        # DEC-M15-001: H1 (H4 direction filter, ENTRY-006) or M15 (independent, no filter)
+        timeframe = Timeframe.parse(self.timeframe)
+        if timeframe not in EXECUTION_TIMEFRAMES:
+            _locked(timeframe, LOCKED_TIMEFRAME, "timeframe", "ENTRY-006, DEC-M15-001")
         _locked(
             Timeframe.parse(self.direction_timeframe),
-            LOCKED_DIRECTION_TIMEFRAME,
+            EXECUTION_TIMEFRAMES[timeframe],
             "direction_timeframe",
-            "ENTRY-006",
+            "ENTRY-006, DEC-M15-001",
         )
+        object.__setattr__(self, "timeframe", timeframe)
+        object.__setattr__(self, "direction_timeframe", EXECUTION_TIMEFRAMES[timeframe])
         try:
             sources = tuple(EntrySource(s) for s in self.sources)
         except ValueError as exc:
@@ -109,6 +115,15 @@ class EntrySettings:
         _locked(self.algorithm_id, ALGORITHM_ID, "algorithm", "ENTRY-001...013")
         _locked(self.rule_version, RULE_VERSION, "rule_version", "DEC-PACK")
         object.__setattr__(self, "sources", sources)
+
+    def for_timeframe(self, timeframe: Timeframe | str) -> EntrySettings:
+        """The same LOCKED rules on another execution timeframe (DEC-M15-001: H1 or M15).
+
+        Bar counts (``expiry_h1_bars``, ATR period) stay bar counts of that timeframe."""
+        tf = Timeframe.parse(timeframe)
+        return dataclasses.replace(
+            self, timeframe=tf, direction_timeframe=EXECUTION_TIMEFRAMES.get(tf, tf)
+        )
 
     @property
     def atr_mult(self) -> float:

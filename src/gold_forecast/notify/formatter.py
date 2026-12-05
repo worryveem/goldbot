@@ -11,7 +11,8 @@ the Signal Engine - ARC-07); nothing is recomputed. Display rounding only:
 - leverage = ``leverage_theoretical`` rounded down to an integer, below 1 -> ``N/A``, no exchange
   cap (TG-15); labelled with the reference contract (TG-16);
 - three extra lines: signal id, touch time in UTC, disclaimer with the price source (TG-13,
-  TG-16). No entry method, source, timeframe, status or reason (TG-03).
+  TG-16). The header shows the execution timeframe (``BTCUSDT | M15 | BUY``, TG-03 as amended
+  by DEC-M15-001); no entry method, source, status or reason (TG-03).
 
 Plain text (``parse_mode`` none, D-020): Telegram does not parse entities, so no character needs
 escaping and a symbol cannot inject formatting. Anything that would make the text wrong or
@@ -24,6 +25,7 @@ import math
 import unicodedata
 from decimal import Decimal
 
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES
 from gold_forecast.notify.settings import TELEGRAM_MAX_MESSAGE_CHARS, TelegramSettings
 from gold_forecast.signals.models import TradeSignal
 from gold_forecast.strategy.risk.pricing import RoundDirection, round_to_tick
@@ -119,8 +121,9 @@ def format_signal_message(
 ) -> str:
     """Plain-text Telegram message of ``signal``. Implements TG-02, TG-03, TG-10, TG-13...TG-16.
 
-    Lines: ``{symbol} — {side}``, ``Xu hướng``, ``Entry`` (band), ``SL``, ``TP``, ``R:R``,
-    ``Leverage (<exchange> <contract>, tham khảo)``, ``ID``, ``Time`` (touch, UTC), disclaimer.
+    Lines: ``{symbol} | {timeframe} | {side}`` (DEC-M15-001), ``Xu hướng``, ``Entry`` (band),
+    ``SL``, ``TP``, ``R:R``, ``Leverage (<exchange> <contract>, tham khảo)``, ``ID``,
+    ``Time`` (touch, UTC), disclaimer.
     """
     if not isinstance(signal, TradeSignal):
         raise MessageFormatError("only a TradeSignal can be formatted")
@@ -140,11 +143,13 @@ def format_signal_message(
     ordered = (slv < lo <= hi < tpv) if side is Side.BUY else (tpv < lo <= hi < slv)
     if not ordered:
         raise MessageFormatError("displayed SL / Entry / TP are not in order for the side")
+    if signal.timeframe not in EXECUTION_TIMEFRAMES:
+        raise MessageFormatError(f"{signal.timeframe!r} is not an execution timeframe")
     if signal.leverage.side is not side:
         raise MessageFormatError("leverage side differs from the signal side")
     when = signal.touched_at.tz_convert("UTC").strftime("%Y-%m-%d %H:%M UTC")
     lines = [
-        f"{symbol} — {side.value}",
+        f"{symbol} | {signal.timeframe.value} | {side.value}",  # TG-03 / DEC-M15-001
         f"Xu hướng: {signal.trend_label}",
         f"Entry: {entry_low} - {entry_high}",
         f"SL: {sl}",

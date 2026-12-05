@@ -10,7 +10,9 @@ symbol: BTCUSDT
 
 # ENTRY-006 / TG-08: H4 = direction filter, H1 = execution analysis. H4 klines are loaded
 # directly (interval 4h, UTC boundaries 00/04/08/12/16/20), never aggregated from H1.
-timeframes: [H1, H4]
+# DEC-M15-001: M15 (interval 15m) = second, independent execution timeframe, no filter
+# (scripts/12_paper_run.py --timeframe M15, separate process and store).
+timeframes: [H1, H4, M15]
 
 history:
   # Bars requested by get_latest_closed_candles() per refresh. Fetch size only: it does not
@@ -19,6 +21,7 @@ history:
   latest_bars:
     H1: 1000
     H4: 1000
+    M15: 1000
 
 connection:
   # Bounded retries (never infinite) for connect / data calls (network errors, timeouts,
@@ -40,6 +43,10 @@ sessions:
   # clock). Every missing expected H1 / H4 bar is a data gap: any gap exceeds 0.5 h, so it
   # is a long gap that cancels the affected setups (SWING-023) and a live feed missing a bar
   # is STALE (fail closed). Candles are never invented or forward-filled.
+  # DEC-M15-001: the limit stays in hours (not converted for M15). M15: a live feed missing a
+  # bar counts 1 open hour slot (> 0.5) -> STALE / the LIVE Swing run blocks, as on H1; in a
+  # historical replay one missing M15 bar spans 0.5 h between bar opens (not > 0.5, short gap)
+  # and two or more are long gaps.
   continuous: true
   max_unexpected_gap_hours: 0.5
 

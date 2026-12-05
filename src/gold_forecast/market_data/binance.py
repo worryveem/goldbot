@@ -78,7 +78,7 @@ PUBLIC_PATHS = frozenset(
         "/fapi/v1/ticker/bookTicker",
     }
 )
-INTERVALS = {Timeframe.H1: "1h", Timeframe.H4: "4h"}
+INTERVALS = {Timeframe.H1: "1h", Timeframe.H4: "4h", Timeframe.M15: "15m"}
 _USER_AGENT = "gold-forecast-signal-bot (read-only market data)"
 
 

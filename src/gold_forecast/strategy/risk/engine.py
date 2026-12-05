@@ -35,7 +35,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from gold_forecast.market_data.models import CandleSeries, SymbolSpecification, Timeframe
+from gold_forecast.market_data.models import (
+    EXECUTION_TIMEFRAMES,
+    CandleSeries,
+    SymbolSpecification,
+    Timeframe,
+)
 from gold_forecast.strategy.dow.engine import DowRunResult
 from gold_forecast.strategy.dow.models import DowStatus, TrendState
 from gold_forecast.strategy.entry.engine import EntryRunResult
@@ -77,13 +82,16 @@ def _input_problems(
         problems.append("entry_blocked")
     if dow.is_blocked:
         problems.append("dow_blocked")
+    # DEC-M15-001: the execution timeframe of the Entry run (H1, or M15); same for all inputs
+    exe = entry.timeframe if entry.timeframe in EXECUTION_TIMEFRAMES else Timeframe.H1
+    tag = exe.value.lower()
     for name, tf in (
         ("entry", entry.timeframe),
         ("dow", dow.timeframe),
         ("series", series.timeframe),
     ):
-        if tf is not Timeframe.H1:
-            problems.append(f"{name}_not_h1:{tf.value}")
+        if tf is not exe:
+            problems.append(f"{name}_not_{tag}:{tf.value}")
     symbols = {entry.symbol, dow.symbol, series.symbol, spec.symbol}
     if len(symbols) != 1:
         problems.append(f"symbol_mismatch:{sorted(symbols)}")
@@ -237,7 +245,7 @@ class _Assessment:
                 self.reject(RejectReason.INPUTS_INCONSISTENT, p)
             return
         entry = e._entry
-        if t.symbol != entry.symbol or t.timeframe is not Timeframe.H1:
+        if t.symbol != entry.symbol or t.timeframe is not entry.timeframe:
             self.reject(RejectReason.INPUTS_INCONSISTENT, "touch_symbol_or_timeframe_mismatch")
             return
         if t.price_basis != entry.price_basis:

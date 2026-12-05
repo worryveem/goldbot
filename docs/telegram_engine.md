@@ -60,7 +60,7 @@ service.handle_many(signal_engine.ledger.ready())  # sau restart / mỗi nhịp 
 Ví dụ từ fixture offline (scenario E, **không** phải giá live):
 
 ```text
-XAUUSD — BUY
+XAUUSD | H1 | BUY
 Xu hướng: UPTREND
 Entry: 97.57 - 98.40
 SL: 96.52
@@ -74,7 +74,7 @@ Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ li
 
 | Dòng | Nguồn | Quy tắc |
 |---|---|---|
-| `XAUUSD — BUY` | `signal.symbol`, `signal.side` | TG-02 |
+| `XAUUSD \| H1 \| BUY` | `signal.symbol`, `signal.timeframe` (H1 / M15), `signal.side` | TG-02, TG-03 sửa bởi M15-003 (DEC-M15-001) |
 | `Xu hướng` | `signal.trend_label` (UPTREND / DOWNTREND, phải khớp chiều) | TG-02 |
 | `Entry` | `entry_low` làm tròn **xuống**, `entry_high` làm tròn **lên** theo `trade_tick_size` | TG-14 (Q-111) |
 | `SL`, `TP` | `sl_price`, `tp_price` – đã trên lưới tick (RISK-016); lệch lưới → lỗi, không gửi | TG-14 |
@@ -84,7 +84,7 @@ Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ li
 | `Time` | `touched_at` (lúc quote chạm), UTC, `YYYY-MM-DD HH:MM` | TG-13 |
 | cảnh báo | cố định + `price_source_label` (config) | TG-13, TG-16 |
 
-**Không** có phương pháp Entry (nguồn), timeframe H1/H4, trạng thái, lý do, id nội bộ (TG-03; prompt #17 đề
+Timeframe chỉ ở dòng đầu (M15-003, DEC-M15-001). **Không** có phương pháp Entry (nguồn), khung lọc H4, trạng thái, lý do, id nội bộ (TG-03; prompt #17 đề
 nghị hiển thị phương pháp và H4/H1 – xung đột với TG-03 LOCKED, giữ TG-03, DEC-TG-001 §3).
 
 Văn bản thuần, không `parse_mode` (D-020): Telegram không phân tích Markdown/HTML, nên `<b>`, `*`, `_`,

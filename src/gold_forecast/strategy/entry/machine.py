@@ -25,7 +25,6 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from gold_forecast.market_data.models import Timeframe
 from gold_forecast.strategy.dow.models import TrendState
 from gold_forecast.strategy.entry.eligibility import (
     Eligibility,
@@ -88,7 +87,7 @@ class EntryMachine:
     def __init__(self, *, settings: EntrySettings, symbol: str) -> None:
         self.settings = settings
         self.symbol = symbol
-        self.timeframe = Timeframe.H1
+        self.timeframe = settings.timeframe  # H1, or M15 (DEC-M15-001)
         self._candidates: dict[str, EntryCandidate] = {}
         self._active: list[str] = []
         self._events: list[EntryEvent] = []

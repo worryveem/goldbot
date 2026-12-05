@@ -216,6 +216,14 @@ class EntrySnapshot:
         return candidates, events, records
 
 
+def _bar_length(ident: dict) -> pd.Timedelta:
+    """Bar length of the snapshot's execution timeframe (H1, or M15 - DEC-M15-001)."""
+    try:
+        return Timeframe.parse(ident.get("timeframe", Timeframe.H1.value)).duration
+    except ValueError:
+        return Timeframe.H1.duration
+
+
 def snapshot_problems(
     snap: EntrySnapshot,
     candidates: tuple[EntryCandidate, ...],
@@ -228,8 +236,8 @@ def snapshot_problems(
     symbol = ident.get("symbol")
     if [r.bar_index for r in records] != list(range(snap.last_bar_index + 1)):
         problems.append("records do not cover bars 0..last_bar_index in order")
-    elif records and records[-1].as_of != snap.last_bar_time + Timeframe.H1.duration:
-        problems.append("last record does not close at last_bar_time + 1h")
+    elif records and records[-1].as_of != snap.last_bar_time + _bar_length(ident):
+        problems.append("last record does not close at last_bar_time + one bar")
     by_id: dict[str, EntryCandidate] = {}
     for c in candidates:
         expected = candidate_id(symbol, c.timeframe, c.side, c.source, c.reference_key)

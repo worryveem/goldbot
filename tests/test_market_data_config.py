@@ -30,7 +30,7 @@ def test_project_configs_load() -> None:
     assert settings.is_binance and settings.symbol == "BTCUSDT"  # Q-108
     assert settings.binance_contract_type == "PERPETUAL"
     assert settings.binance_base_url == "https://fapi.binance.com"
-    assert settings.timeframes == (Timeframe.H1, Timeframe.H4)
+    assert settings.timeframes == (Timeframe.H1, Timeframe.H4, Timeframe.M15)  # DEC-M15-001
     assert settings.atr_period == 14 and settings.atr_method == "sma_true_range"
     assert settings.quote_max_age_seconds == 15.0  # owner decision Q-074 (2026-12-03)
     clock = settings.broker_clock()

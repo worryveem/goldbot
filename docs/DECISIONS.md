@@ -380,3 +380,9 @@ Mẫu một mục mới:
 - Ngày 2026-12-05, chủ dự án quyết định. Trạng thái **LOCKED**.
 - (1) Mã thêm từ dashboard là Binance USDⓈ-M PERPETUAL, TRADING, quote USDT; chạy cùng bộ rule/tham số LOCKED như BTCUSDT (mở rộng DEC-Q108-001 mục 1, GEN-02); mỗi mã cần manifest riêng + kiểm định ATR gốc trước khi phát tín hiệu; Telegram theo cùng điều kiện `--send` + `telegram.enabled`. (2) Mốc `analysis_start_utc` H1/H4 do người vận hành nhập trên dashboard (DOW-20, không ghi đè). (3) Áp dụng khi bot đang chạy chỉ khi `management.bot.apply_registry: true` (mặc định `false`, chủ dự án bật sau, cần khởi động lại bot một lần); dashboard không bao giờ khởi động/dừng bot.
 - Ảnh hưởng code: `runtime/{registry,heartbeat,supervisor,provisioning,files,management_settings}.py`, `management/` (API, server, UI tĩnh), `scripts/12_paper_run.py` (heartbeat + nhánh supervisor), `scripts/14_management_dashboard.py`, `configs/management.yaml`, `configs/base.yaml` (`paths.runtime_dir`). Không đổi rule chiến lược, không đổi engine. Hướng dẫn: [management_dashboard.md](management_dashboard.md).
+
+## DEC-M15-001 – Khung M15 độc lập (đóng Q-113)
+
+- Ngày 2026-12-05, chủ dự án quyết định. Trạng thái **LOCKED**. Chi tiết: [decisions/DEC-M15-001.md](decisions/DEC-M15-001.md); rule M15-001…005 ([STRATEGY_RULES §8.4](STRATEGY_RULES.md)).
+- (a) M15 độc lập, không lọc H1/H4; (b) giữ số nến (12 / 300 / 250 / ATR14), `max_unexpected_gap_hours` giữ đơn vị giờ; (c) TG-03 sửa: dòng đầu `SYMBOL | TF | SIDE` cho mọi khung; (d) chống trùng theo symbol + timeframe + setup; (e) chưa backtest M15.
+- Ảnh hưởng code: `Timeframe.M15`, `EXECUTION_TIMEFRAMES`; Entry/Risk/Signal đọc khung thực thi từ settings; `runtime/paper.py`; `scripts/12_paper_run.py --timeframe M15 --provision-m15`; `notify/formatter.py`. Hash/ID của luồng H1 không đổi.

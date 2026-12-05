@@ -612,8 +612,8 @@ def replay_bar_touches(
     ledger = ledger or TouchLedger()
     if run.is_blocked or run.bars_processed < 2:
         return TouchReplay((), ledger)
-    if series.symbol != run.symbol or series.timeframe is not Timeframe.H1:
-        raise ValueError("replay_bar_touches needs the H1 series of the run")
+    if series.symbol != run.symbol or series.timeframe is not run.timeframe:
+        raise ValueError("replay_bar_touches needs the execution series of the run")
     work = series.frame.loc[run.analysis_start_utc :]
     if len(work) != run.bars_processed:
         raise ValueError("series does not match the processed bars of the run")
@@ -649,7 +649,7 @@ def replay_bar_touches(
         versions = tuple(c.at(run.close_time(i)) for c in alive)
         state = run.state_for_bar(i, tuple(v for v in versions if v is not None))
         obs = TouchObservation.from_closed_bar(
-            run.symbol, open_j, float(highs[j]), float(lows[j]), float(spreads[j])
+            run.symbol, open_j, float(highs[j]), float(lows[j]), float(spreads[j]), run.timeframe
         )
         detection = detect_touches(state, obs, ledger)
         ledger = detection.ledger

@@ -16,11 +16,18 @@ scripts/14_management_dashboard.py) and adds / pauses / resumes / removes symbol
 cycles without a restart; with ``false`` (default) it runs the single configured symbol as
 before. Both modes write the heartbeat ``<paths.runtime_dir>/bot_status.json`` (no secrets).
 
+M15 (DEC-M15-001): ``--timeframe M15`` runs the same pipeline on M15 alone (no H1 / H4 state,
+no higher-timeframe filter), in its own process with its own manifest
+(``--provision-m15``), store ``<paths.signals_dir>/m15`` and heartbeat
+``<paths.runtime_dir>/m15``; the H1 run is unchanged (default ``--timeframe H1``).
+
 Usage:
     python scripts/12_paper_run.py --check-only            # offline: configs, manifests, store
     python scripts/12_paper_run.py --provision-h1 2026-10-01T00:00Z --provision-h4 2026-06-01T00:00Z
     python scripts/12_paper_run.py --once                  # one cycle (record only)
     python scripts/12_paper_run.py --max-cycles 120        # every 30 s, 120 cycles
+    python scripts/12_paper_run.py --provision-m15 2026-11-21T00:00Z   # M15 manifest
+    python scripts/12_paper_run.py --timeframe M15         # M15 run (separate process)
 """
 
 from __future__ import annotations
@@ -48,7 +55,7 @@ from gold_forecast.market_data import (
     build_market_data_source,
 )
 from gold_forecast.market_data.manifest import load_manifest
-from gold_forecast.market_data.models import Timeframe
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
 from gold_forecast.market_data.settings import SOURCE_BINANCE_USDM
 from gold_forecast.notify import (
     DeliveryStore,
@@ -88,6 +95,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--check-only", action="store_true", help="Offline checks, no network")
     parser.add_argument("--provision-h1", default=None, help="H1 manifest anchor (UTC ISO)")
     parser.add_argument("--provision-h4", default=None, help="H4 manifest anchor (UTC ISO)")
+    parser.add_argument("--provision-m15", default=None, help="M15 manifest anchor (UTC ISO)")
+    parser.add_argument(
+        "--timeframe",
+        type=Timeframe.parse,
+        choices=list(EXECUTION_TIMEFRAMES),
+        default=Timeframe.H1,
+        help="Execution timeframe: H1 (H4 filter, default) or M15 (independent, DEC-M15-001)",
+    )
     parser.add_argument(
         "--interval",
         type=float,
@@ -104,6 +119,18 @@ def manifest_path(base: dict, symbol: str, tf: Timeframe) -> Path:
     return get_path(base, "paper_dir") / "manifests" / f"{symbol.lower()}_{tf.value.lower()}.json"
 
 
+def run_timeframes(timeframe: Timeframe) -> tuple[Timeframe, ...]:
+    """Manifests a run needs: (H1, H4) for H1, (M15,) for M15 (DEC-M15-001)."""
+    return tuple(dict.fromkeys((timeframe, EXECUTION_TIMEFRAMES[timeframe])))
+
+
+def per_timeframe_dir(base: dict, key: str, timeframe: Timeframe) -> Path:
+    """``paths.<key>`` for H1 (unchanged); ``paths.<key>/m15`` for M15 (own ledger, lock,
+    deliveries and heartbeat - DEC-M15-001)."""
+    root = get_path(base, key)
+    return root if timeframe is Timeframe.H1 else root / timeframe.value.lower()
+
+
 def utc(text: str) -> pd.Timestamp:
     ts = pd.Timestamp(text)
     if ts.tzinfo is None:
@@ -112,19 +139,24 @@ def utc(text: str) -> pd.Timestamp:
 
 
 def check_only(
-    base: dict, settings: MarketDataSettings, management: ManagementSettings, log
-) -> int:  # noqa: ANN001
+    base: dict,
+    settings: MarketDataSettings,
+    management: ManagementSettings,
+    log,  # noqa: ANN001
+    timeframe: Timeframe = Timeframe.H1,
+) -> int:
     """Offline readiness report (never connects, never sends)."""
     log.info(
         "Symbol registry %s (management.bot.apply_registry)",
         "applied live" if management.apply_registry else "ignored: single symbol",
     )
     risk = load_risk_settings()
-    signal = load_signal_settings()
+    signal = load_signal_settings().for_timeframe(timeframe)
     telegram = load_telegram_settings()
     symbol = settings.symbol
     blockers: list[str] = []
-    for tf in (Timeframe.H1, Timeframe.H4):
+    log.info("Execution timeframe %s", timeframe.value)
+    for tf in run_timeframes(timeframe):
         manifest = load_manifest(manifest_path(base, symbol, tf))
         if manifest is None:
             blockers.append(f"manifest {tf.value} missing (--provision-{tf.value.lower()})")
@@ -139,7 +171,8 @@ def check_only(
     if not telegram.deadline_resolved:
         blockers.append("telegram.delivery.max_delay_seconds null (TG-11)")
     try:
-        ledger = SignalStore(get_path(base, "signals_dir")).load(symbol, signal.ledger_hash)
+        store_dir = per_timeframe_dir(base, "signals_dir", timeframe)
+        ledger = SignalStore(store_dir).load(symbol, signal.ledger_hash)
         log.info(
             "Signal ledger: %d decision(s), %d READY", len(ledger.decisions), len(ledger.ready())
         )
@@ -163,7 +196,11 @@ def provision(
     spec_path.parent.mkdir(parents=True, exist_ok=True)
     spec_path.write_text(json.dumps(spec.to_dict(), indent=2), encoding="utf-8")
     log.info("Symbol specification written: %s", spec_path)  # read by 11_telegram --preview
-    for tf, text in ((Timeframe.H1, args.provision_h1), (Timeframe.H4, args.provision_h4)):
+    for tf, text in (
+        (Timeframe.H1, args.provision_h1),
+        (Timeframe.H4, args.provision_h4),
+        (Timeframe.M15, args.provision_m15),
+    ):
         if text is None:
             continue
         anchor = utc(text)
@@ -191,39 +228,44 @@ def build_runner(
     *,
     signals_dir: Path,
     notifier_factory,  # noqa: ANN001 - (spec, store dir) -> NotificationService | None
+    timeframe: Timeframe = Timeframe.H1,
 ) -> PaperRunner:
-    """The live engines of one symbol on a connected service (manifests must exist)."""
+    """The live engines of one symbol on a connected service (manifests must exist).
+
+    ``timeframe`` M15 (DEC-M15-001): the same engines on the M15 series alone."""
     symbol = settings.symbol
-    manifests = {tf: load_manifest(manifest_path(base, symbol, tf)) for tf in Timeframe}
-    if manifests.get(Timeframe.H1) is None or manifests.get(Timeframe.H4) is None:
-        raise MarketDataError(
-            f"{symbol}: manifests missing: run --provision-h1 / --provision-h4 first (DOW-20)"
-        )
+    exe, direction = timeframe, EXECUTION_TIMEFRAMES[timeframe]
+    needed = run_timeframes(exe)
+    manifests = {tf: load_manifest(manifest_path(base, symbol, tf)) for tf in needed}
+    if any(m is None for m in manifests.values()):
+        flags = " / ".join(f"--provision-{tf.value.lower()}" for tf in needed)
+        raise MarketDataError(f"{symbol}: manifests missing: run {flags} first (DOW-20)")
     spec = service.get_symbol_info()
     swing = load_swing_settings()
     config = LivePipelineConfig(
         spec=spec,
-        h1_manifest=manifests[Timeframe.H1],
-        h4_manifest=manifests[Timeframe.H4],
+        h1_manifest=manifests[exe],
+        h4_manifest=manifests[direction],
         swing_settings=swing,
         gap_policy=GapPolicy.from_market_data_settings(settings),
         dow_settings=load_dow_settings(),
         trendline_settings=load_trendline_settings(),
-        entry_settings=load_entry_settings(),
+        entry_settings=load_entry_settings().for_timeframe(exe),
     )
     fetch_series, fetch_quote = market_data_fetchers(
         service,
         h1_start=config.h1_manifest.analysis_start_utc,
         h4_start=config.h4_manifest.analysis_start_utc,
+        timeframe=exe,
     )
     return PaperRunner(
         symbol=symbol,
         fetch_series=fetch_series,
         fetch_quote=fetch_quote,
         analyze=lambda h1, h4: analyze_live(h1, h4, config),
-        missing_hours=missing_hours_checker(settings),
+        missing_hours=missing_hours_checker(settings, exe),
         risk_settings=load_risk_settings(),
-        signal_settings=load_signal_settings(),
+        signal_settings=load_signal_settings().for_timeframe(exe),
         leverage_settings=load_leverage_settings(),
         signal_store=SignalStore(signals_dir),
         notifier=notifier_factory(spec, signals_dir),
@@ -259,27 +301,41 @@ def run(
     args,  # noqa: ANN001
     log,  # noqa: ANN001
 ) -> int:
-    if management.apply_registry:
+    timeframe = getattr(args, "timeframe", Timeframe.H1)
+    if management.apply_registry and timeframe is Timeframe.H1:
         return run_supervised(base, settings, management, args, log)
+    if management.apply_registry:
+        log.warning("Symbol registry not applied to the %s run (single symbol)", timeframe.value)
     symbol = settings.symbol
-    manifests = {tf: load_manifest(manifest_path(base, symbol, tf)) for tf in Timeframe}
-    if manifests.get(Timeframe.H1) is None or manifests.get(Timeframe.H4) is None:
-        log.error("Manifests missing: run --provision-h1 / --provision-h4 first (DOW-20)")
+    needed = run_timeframes(timeframe)
+    if any(load_manifest(manifest_path(base, symbol, tf)) is None for tf in needed):
+        flags = " / ".join(f"--provision-{tf.value.lower()}" for tf in needed)
+        log.error("Manifests missing: run %s first (DOW-20)", flags)
         return 1
-    signals_dir = get_path(base, "signals_dir")
+    signals_dir = per_timeframe_dir(base, "signals_dir", timeframe)
     notifier_factory, _ = notifier_factory_for(args, log)
     with RunnerLock(signals_dir):
         runner = build_runner(
-            service, base, settings, signals_dir=signals_dir, notifier_factory=notifier_factory
+            service,
+            base,
+            settings,
+            signals_dir=signals_dir,
+            notifier_factory=notifier_factory,
+            timeframe=timeframe,
         )
         heartbeat = BotStatusWriter(
-            get_path(base, "runtime_dir"),
+            per_timeframe_dir(base, "runtime_dir", timeframe),
             mode="single",
             interval_seconds=None if args.once else args.interval,
             sending_enabled=runner.sending_enabled,
         )
         runtime = SymbolRuntime(symbol, state="RUNNING")
-        log.info("Paper run %s; Telegram %s", symbol, "ON" if runner.sending_enabled else "OFF")
+        log.info(
+            "Paper run %s %s; Telegram %s",
+            symbol,
+            timeframe.value,
+            "ON" if runner.sending_enabled else "OFF",
+        )
         runner.recover()
         heartbeat.write({symbol: runtime.to_dict()})
         stop_reason = "stopped by operator"
@@ -413,7 +469,7 @@ def main() -> int:
         )
         management = load_management_settings()
         if args.check_only:
-            return check_only(base, settings, management, log)
+            return check_only(base, settings, management, log, args.timeframe)
         source = build_market_data_source(settings)
     except (ValueError, MarketDataError, TelegramConfigError) as exc:
         log.error("Configuration error: %s", exc)
@@ -421,7 +477,7 @@ def main() -> int:
     service = MarketDataService(source, settings)
     try:
         service.connect()
-        if args.provision_h1 or args.provision_h4:
+        if args.provision_h1 or args.provision_h4 or args.provision_m15:
             return provision(service, base, settings, args, log)
         return run(service, base, settings, management, args, log)
     except (

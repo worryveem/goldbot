@@ -36,11 +36,13 @@ from gold_forecast.data.quality import REQUIRED_COLUMNS, TIMEFRAME_MINUTES, bar_
 class Timeframe(StrEnum):
     """Timeframes served by the Market Data Engine (GEN-02: extensible).
 
-    H4 gives the Dow direction filter, H1 the execution analysis (ENTRY-006, TG-08).
+    H4 gives the Dow direction filter, H1 the execution analysis (ENTRY-006, TG-08). M15 is a
+    second, independent execution timeframe with no higher-timeframe filter (DEC-M15-001).
     """
 
     H1 = "H1"
     H4 = "H4"
+    M15 = "M15"
 
     @classmethod
     def parse(cls, value: str | Timeframe) -> Timeframe:
@@ -60,6 +62,24 @@ class Timeframe(StrEnum):
     def minutes(self) -> int:
         """Nominal bar length in minutes."""
         return TIMEFRAME_MINUTES[self.value]
+
+
+# DEC-M15-001: execution timeframe -> timeframe of its Dow direction filter. H1 keeps the H4
+# filter of ENTRY-006; M15 runs alone: its "direction" Dow is its own Dow, which adds no
+# condition beyond TREND-005 (the execution Dow already has to be in the side's trend).
+EXECUTION_TIMEFRAMES: dict[Timeframe, Timeframe] = {
+    Timeframe.H1: Timeframe.H4,
+    Timeframe.M15: Timeframe.M15,
+}
+
+
+def direction_timeframe_for(timeframe: Timeframe | str) -> Timeframe:
+    """Direction-filter timeframe of an execution timeframe (``ValueError`` if not one)."""
+    tf = Timeframe.parse(timeframe)
+    if tf not in EXECUTION_TIMEFRAMES:
+        supported = ", ".join(t.value for t in EXECUTION_TIMEFRAMES)
+        raise ValueError(f"{tf.value} is not an execution timeframe; supported: {supported}")
+    return EXECUTION_TIMEFRAMES[tf]
 
 
 class PriceSource(StrEnum):

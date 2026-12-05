@@ -22,6 +22,12 @@ pending READY decisions are retried by the notifier (TG-11, Q-110). One process 
 directory (``RunnerLock``). Failures fail closed: no data / blocked inputs / unusable quote /
 store error -> no decision. Prices are the data source's prices, unconverted (Q-105): Binance
 USDⓈ-M last-trade candles and best Bid / Ask since Prompt #23 (Q-108).
+
+M15 (DEC-M15-001): the same pipeline runs on M15 as a second, independent execution
+timeframe - its own manifest, series, Swing / Dow / Trendline / Entry / Risk / Signal state and
+store directory; the "H1 / H4" pair of a runner is then (M15, M15): the direction Dow is the
+M15 Dow itself, so no higher-timeframe state approves or rejects an M15 signal. Names that say
+``h1`` below mean "the execution timeframe" (``h4`` = its direction timeframe).
 """
 
 from __future__ import annotations
@@ -40,6 +46,7 @@ import pandas as pd
 from gold_forecast.market_data.binance import BinanceError
 from gold_forecast.market_data.manifest import AnalysisManifest
 from gold_forecast.market_data.models import (
+    EXECUTION_TIMEFRAMES,
     CandleSeries,
     MarketQuote,
     SymbolSpecification,
@@ -68,7 +75,6 @@ from gold_forecast.strategy.swing.settings import SwingSettings
 from gold_forecast.strategy.trendline.engine import analyze_trendlines
 from gold_forecast.strategy.trendline.settings import TrendlineSettings
 
-_H1 = Timeframe.H1.duration
 _DATA_ERRORS = (MarketDataError, BinanceError, ConnectionError, TimeoutError)
 _STORE_ERRORS = (OSError, SignalStoreError, DeliveryStoreError)
 
@@ -124,32 +130,51 @@ class LivePipelineConfig:
 def analyze_live(h1: CandleSeries, h4: CandleSeries, config: LivePipelineConfig) -> AnalysisLayers:
     """Swing (LIVE) -> Dow -> Trendline -> Entry on closed bars; the same engines as the
     backtest (ENG-33). H4 is the source's own series (ENG-25), never built from H1."""
-    if h1.timeframe is not Timeframe.H1 or h4.timeframe is not Timeframe.H4:
-        raise ValueError("analyze_live needs an H1 and an H4 series")
     c = config
+    exe = c.entry_settings.timeframe
+    if h1.timeframe is not exe or h4.timeframe is not EXECUTION_TIMEFRAMES[exe]:
+        raise ValueError(
+            "analyze_live needs an H1 and an H4 series (or the M15 series twice, DEC-M15-001)"
+        )
     common = {"settings": c.swing_settings, "spec": c.spec, "gap_policy": c.gap_policy}
     w1 = detect_swings(h1, manifest=c.h1_manifest, mode=InputMode.LIVE, **common)
-    w4 = detect_swings(h4, manifest=c.h4_manifest, mode=InputMode.LIVE, **common)
     d1 = analyze_dow(h1, w1, settings=c.dow_settings, swing_settings=c.swing_settings)
-    d4 = analyze_dow(h4, w4, settings=c.dow_settings, swing_settings=c.swing_settings)
+    if h4.timeframe is exe:
+        if h4 is not h1:
+            raise ValueError("an M15 run uses one series for both slots (DEC-M15-001)")
+        d4 = d1  # no higher-timeframe filter: the direction Dow is the M15 Dow itself
+    else:
+        w4 = detect_swings(h4, manifest=c.h4_manifest, mode=InputMode.LIVE, **common)
+        d4 = analyze_dow(h4, w4, settings=c.dow_settings, swing_settings=c.swing_settings)
     tl = analyze_trendlines(h1, w1, d1, settings=c.trendline_settings)
     entries = analyze_entries(h1, w1, d1, tl, d4, c.spec, settings=c.entry_settings)
     return AnalysisLayers(h1, h4, d1, entries, c.spec)
 
 
 def market_data_fetchers(
-    service: MarketDataService, *, h1_start: datetime, h4_start: datetime
+    service: MarketDataService,
+    *,
+    h1_start: datetime,
+    h4_start: datetime,
+    timeframe: Timeframe = Timeframe.H1,
 ) -> tuple[SeriesFetcher, QuoteFetcher]:
     """Read-only fetchers on a connected ``MarketDataService`` (ENG-12, ENG-53).
 
     The series start at the manifest anchors (DOW-20); the latest closed bar of each
-    timeframe is first read with the live freshness check (SWING-023)."""
+    timeframe is first read with the live freshness check (SWING-023). ``timeframe`` M15
+    (DEC-M15-001): only the M15 series is read (once) and returned in both slots."""
+    exe = Timeframe.parse(timeframe)
+    direction = EXECUTION_TIMEFRAMES[exe]
 
     def fetch_series(now: pd.Timestamp) -> tuple[CandleSeries, CandleSeries]:
-        for tf in (Timeframe.H1, Timeframe.H4):
+        if direction is exe:
+            service.get_latest_closed_candles(exe, 1, now=now)  # raises when stale
+            series = service.get_historical_candles(exe, h1_start, now=now)
+            return series, series
+        for tf in (exe, direction):
             service.get_latest_closed_candles(tf, 1, now=now)  # raises when stale
-        h1 = service.get_historical_candles(Timeframe.H1, h1_start, now=now)
-        h4 = service.get_historical_candles(Timeframe.H4, h4_start, now=now)
+        h1 = service.get_historical_candles(exe, h1_start, now=now)
+        h4 = service.get_historical_candles(direction, h4_start, now=now)
         return h1, h4
 
     def fetch_quote(now: pd.Timestamp) -> MarketQuote:
@@ -158,16 +183,20 @@ def market_data_fetchers(
     return fetch_series, fetch_quote
 
 
-def missing_hours_checker(settings: MarketDataSettings) -> MissingHours:
-    """Open-market hours of H1 bars that should have closed between the state bar and the
-    quote but are not in the analysis (source clock and sessions, ENG-20; 24/7 UTC for Binance)."""
+def missing_hours_checker(
+    settings: MarketDataSettings, timeframe: Timeframe = Timeframe.H1
+) -> MissingHours:
+    """Open-market hours of execution bars (H1, or M15 - DEC-M15-001) that should have closed
+    between the state bar and the quote but are not in the analysis (source clock and
+    sessions, ENG-20; 24/7 UTC for Binance). Counted in hour slots: one missing M15 bar is
+    already one open-market hour (> 0, so the cycle is skipped)."""
     clock = settings.broker_clock()
     rules = settings.gap_rules
+    tf = Timeframe.parse(timeframe)
+    bar = tf.duration
 
     def missing(state_as_of: pd.Timestamp, observed_at: pd.Timestamp) -> int:
-        return int(
-            unexpected_open_hours(state_as_of - _H1, Timeframe.H1, observed_at, clock, rules)
-        )
+        return int(unexpected_open_hours(state_as_of - bar, tf, observed_at, clock, rules))
 
     return missing
 
@@ -355,7 +384,7 @@ class PaperRunner:
             # a series claiming to be closed later than it was read (ENG-22)
             return self._finish(CycleStatus.DATA_UNAVAILABLE, ("series_as_of_in_future",), **base)
         latest = h1.latest()
-        base["last_h1_close"] = None if latest is None else latest.open_time + _H1
+        base["last_h1_close"] = None if latest is None else latest.open_time + h1.timeframe.duration
         engines, fresh = self._engines_for(h1, h4)
         base["reanalysed"] = fresh
         if engines.blocked_reasons:
@@ -379,7 +408,8 @@ class PaperRunner:
         base["state_as_of"] = state.as_of
         if self._missing_hours(state.as_of, obs.observed_at) > 0:
             # a newer open-market H1 bar may have closed: never consume a zone on this state
-            return self._finish(CycleStatus.STATE_NOT_CURRENT, ("h1_bar_not_received",), **base)
+            reason = f"{h1.timeframe.value.lower()}_bar_not_received"
+            return self._finish(CycleStatus.STATE_NOT_CURRENT, (reason,), **base)
         if obs.observed_at > self._now():
             # venue clock ahead of the edge clock: SIGNAL-004 would store the touch BLOCKED
             # observation_after_processing and consume the zone; skip, retry next cycle

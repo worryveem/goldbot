@@ -11,6 +11,7 @@ engine never invents an age limit (ENG-15).
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import math
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from gold_forecast.config import load_market_data_config, load_strategy_config
-from gold_forecast.market_data.models import Timeframe
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
 
 ALGORITHM_ID = "signal/v1.1"  # SIGNAL-001...006, TG-08, TG-09
 RULE_VERSION = "V1.1"
@@ -71,13 +72,18 @@ class SignalSettings:
             if not (math.isfinite(age) and age > 0):
                 raise SignalConfigError(f"quote.max_age_seconds must be > 0, got {age!r}")
             object.__setattr__(self, "quote_max_age_seconds", float(age))
-        _locked(Timeframe.parse(self.timeframe), LOCKED_TIMEFRAME, "timeframe", "TG-08")
+        # DEC-M15-001: H1 (H4 direction filter, TG-08) or M15 (independent, no filter)
+        timeframe = Timeframe.parse(self.timeframe)
+        if timeframe not in EXECUTION_TIMEFRAMES:
+            _locked(timeframe, LOCKED_TIMEFRAME, "timeframe", "TG-08, DEC-M15-001")
         _locked(
             Timeframe.parse(self.direction_timeframe),
-            LOCKED_DIRECTION_TIMEFRAME,
+            EXECUTION_TIMEFRAMES[timeframe],
             "direction_timeframe",
-            "TG-08",
+            "TG-08, DEC-M15-001",
         )
+        object.__setattr__(self, "timeframe", timeframe)
+        object.__setattr__(self, "direction_timeframe", EXECUTION_TIMEFRAMES[timeframe])
         _locked(self.setup_identity, LOCKED_SETUP_IDENTITY, "setup_identity", "SIGNAL-001")
         _locked(self.first_touch, LOCKED_FIRST_TOUCH, "first_touch", "SIGNAL-002")
         _locked(self.lifecycle, LOCKED_LIFECYCLE, "lifecycle", "SIGNAL-003")
@@ -87,6 +93,15 @@ class SignalSettings:
         _locked(self.leverage_entry, LOCKED_LEVERAGE_ENTRY, "leverage_entry", "SIGNAL-006")
         _locked(self.algorithm_id, ALGORITHM_ID, "algorithm", "SIGNAL-001...006")
         _locked(self.rule_version, RULE_VERSION, "rule_version", "DEC-PACK")
+
+    def for_timeframe(self, timeframe: Timeframe | str) -> SignalSettings:
+        """The same LOCKED rules for another execution timeframe (DEC-M15-001: H1 or M15).
+
+        The timeframe is part of ``identity()``, so each timeframe has its own ledger."""
+        tf = Timeframe.parse(timeframe)
+        return dataclasses.replace(
+            self, timeframe=tf, direction_timeframe=EXECUTION_TIMEFRAMES.get(tf, tf)
+        )
 
     @property
     def freshness_resolved(self) -> bool:

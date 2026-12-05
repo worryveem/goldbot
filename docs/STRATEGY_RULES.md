@@ -24,7 +24,7 @@
 | ID | Trạng thái | Quy tắc |
 |---|---|---|
 | GEN-01 | LOCKED | Hệ thống phân tích giá theo **Dow Theory** và **Trendline**, tạo tín hiệu giao dịch, rồi **thông báo qua Telegram**. |
-| GEN-02 | LOCKED | Phạm vi ban đầu: **XAUUSD**, dữ liệu **H1/H4**. Thiết kế phải cho phép mở rộng sang mã khác (không hardcode symbol trong logic). |
+| GEN-02 | LOCKED (bổ sung M15: DEC-M15-001) | Phạm vi ban đầu: **XAUUSD**, dữ liệu **H1/H4**. Thiết kế phải cho phép mở rộng sang mã khác (không hardcode symbol trong logic). |
 | GEN-03 | LOCKED | Mô hình Machine Learning **không** là điều kiện bắt buộc để tạo tín hiệu. Hướng dự báo return bằng XGBoost/GRU không được mở rộng trong MVP (bằng chứng: [D-002](DECISIONS.md)). |
 | GEN-04 | LOCKED | Hệ thống **không bao giờ** gửi lệnh giao dịch thực tế tới broker trong phiên bản này. |
 | GEN-05 | LOCKED | Không kết luận chiến lược có lợi nhuận trước khi có backtest và đánh giá ngoài mẫu. |
@@ -213,7 +213,7 @@ Nguồn: [DEC-PACK](decisions/DEC-PACK-DOW-TREND-RISK-2026-11-17.md) (`DEC-PACK-
 | ENTRY-003 | LOCKED | At setup creation, freeze zone half-width `h=max(0.10*ATR14, 2*current_spread, 2*tick_size)`. For correction subzones clip to the 1/3–2/3 corridor; trendline zone follows line projected to *current bar* until the alert is triggered, then snapshot and freeze the reported entry range. Convert levels to executable BUY Ask / SELL Bid entry quotes using contemporaneous spread; no fixed-dollar band. | Q-042 |
 | ENTRY-004 | LOCKED | On overlapping valid zones for same symbol, H1 timeframe, direction and structural leg, use intersection for a confluence zone (never their union, which could spuriously widen risk). Maintain deterministic ordering of source IDs, one signal for same interaction. Non-overlapping zones remain separate candidates. | Q-043 |
 | ENTRY-005 | LOCKED | Cancel candidate if H1/H4 Dow alignment fails, protected structure breaks, active mandatory trendline filter becomes invalid, structural leg is replaced, theoretical SL/TP is reached before entry (as inferable without future knowledge), or after **12 closed H1 bars** from setup creation. No Telegram cancellation/status message in V1.1. | Q-045 |
-| ENTRY-006 | LOCKED | **H4 = primary direction filter, H1 = execution-analysis timeframe.** BUY only H4 UP and H1 UP; SELL only H4 DOWN and H1 DOWN. No alerts in any UNDETERMINED/TRANSITION or countertrend conditions. | Q-046, Q-002 |
+| ENTRY-006 | LOCKED (áp dụng cho khung H1; M15 độc lập, không lọc khung lớn: M15-001) | **H4 = primary direction filter, H1 = execution-analysis timeframe.** BUY only H4 UP and H1 UP; SELL only H4 DOWN and H1 DOWN. No alerts in any UNDETERMINED/TRANSITION or countertrend conditions. | Q-046, Q-002 |
 | ENTRY-007 | LOCKED | Alert at **first live quote touch** of eligible entry zone; do not alert when candidate is far away, and no mandatory entry-confirmation candle. The setup and directional filter must be computed using information available at the latest completed H1/H4 bar. For historical bar-only backtests model the touch conservatively and document intrabar ambiguity. | Q-047, Q-044 |
 | ENTRY-008 | LOCKED | **Entry zones:** `TRENDLINE_INTERACTION`, `CORRECTION_ZONE`, `HL_LH_RETEST`; always `entry_low <= entry_high`. For BUY, the advertised band is an executable Ask band; for SELL, a Bid band. Higher-timeframe Dow uses only completed H4 bars. Historical ticks if available are preferable for touch tests; bar OHLC cannot establish exact intrabar order. Snapshot structural anchor IDs, ATR/spread, line version, candidate origin, creation and expiry times. | – |
 | ENTRY-009 | LOCKED (chủ dự án) | *(Làm rõ ENTRY-003, [DEC-ENTRY-001](decisions/DEC-ENTRY-001.md))* `current_spread` trong `h` = spread (point × `point`) của **nến H1 đã đóng gần nhất lúc tạo setup**; cùng nguồn cho live và replay. Spread live lúc chạm do Risk kiểm tra (RISK-007/008/013). | – |
@@ -296,12 +296,12 @@ Ghi chú đối chiếu (không thêm điều kiện): với mặc định margi
 |---|---|---|
 | TG-01 | LOCKED | Mục tiêu là **thông báo** cơ hội giao dịch, **không** tự động đặt lệnh. |
 | TG-02 | LOCKED | Thông báo phải có: mã giao dịch, chiều (BUY/SELL), xu hướng, Entry dạng khoảng giá, Stop Loss, Take Profit. |
-| TG-03 | LOCKED | Thông báo **không** chứa: lý do tạo tín hiệu, trạng thái chờ giá vào vùng Entry, timeframe. |
+| TG-03 | LOCKED (sửa bởi M15-003, DEC-M15-001: tin **có** timeframe ở dòng đầu) | Thông báo **không** chứa: lý do tạo tín hiệu, trạng thái chờ giá vào vùng Entry, timeframe. |
 | TG-04 | LOCKED | Dữ liệu bổ sung (lý do, timeframe, trạng thái...) được phép tồn tại trong storage, logs hoặc giao diện quản trị nội bộ. |
 | TG-05 | LOCKED | Bot phải có cơ chế **chống gửi trùng** và **quản lý vòng đời tín hiệu**. Chi tiết: UNRESOLVED → Q-070, Q-071 |
 | TG-06 | LOCKED | Không bao giờ gửi lệnh giao dịch thực tế tới broker (trùng GEN-04, nhắc lại vì đây là ràng buộc của bot). |
 | TG-07 | SUPERSEDED by SIGNAL-003, TG-14, TG-15 ([DEC-TG-001](decisions/DEC-TG-001.md), 2026-11-21) | *(Văn bản cũ, UNRESOLVED thu hẹp 2026-11-17)* Cập nhật sau khi đã phát tín hiệu; định dạng số / làm tròn giá; nhãn xu hướng cho SELL. → Q-070, Q-072. *Đã chốt theo DEC-PACK: không gửi tin hủy/trạng thái trong V1.1 (ENTRY-005, TG-09); nhãn `UPTREND/DOWNTREND`; SL/TP/giới hạn giá làm tròn thận trọng theo `trade_tick_size` (RISK-010). Còn mở: định dạng hiển thị số trong tin.* |
-| TG-08 | LOCKED | H1 alone emits a candidate alert; H4 is a direction filter. This avoids H1/H4 duplicate Telegram alerts. *(DEC-PACK §4)* |
+| TG-08 | LOCKED (bổ sung M15-001: M15 cũng phát cảnh báo, độc lập) | H1 alone emits a candidate alert; H4 is a direction filter. This avoids H1/H4 duplicate Telegram alerts. *(DEC-PACK §4)* |
 | TG-09 | LOCKED | One alert per stable setup identity; internal state/storage may include status, source, and timeframe even though message does not. *(DEC-PACK §4)* |
 | TG-10 | LOCKED | Thông báo hiển thị thêm **leverage** (LEV-001…004) và **R:R** cùng Entry, SL, TP. TG-02 (các trường bắt buộc) và TG-03 (cấm lý do, trạng thái chờ, timeframe) giữ nguyên. Định dạng số / làm tròn: Q-072, Q-100. *([DEC-LEV-001](decisions/DEC-LEV-001.md))* |
 
@@ -354,10 +354,10 @@ Nguồn: [DEC-TG-001](decisions/DEC-TG-001.md), chủ dự án quyết định n
 | TG-16 | LOCKED (chủ dự án) | Giá trong tin là giá của nguồn dữ liệu tín hiệu, **không quy đổi**; dòng leverage ghi hợp đồng tham chiếu ("Leverage (<sàn> <hợp đồng>, tham khảo)"); câu cảnh báo thêm "Giá theo nguồn dữ liệu <nguồn>, có thể lệch giá sàn giao dịch."; tên nguồn/sàn lấy từ config (GEN-02). | Q-105 |
 | TG-17 | LOCKED (chủ dự án) | Retry: tối đa **3** lần thử mỗi đích (kể cả lần có kết quả không rõ); sau lần thứ n chờ `5 s × 2^(n−1)`, hoặc `retry_after` của Telegram nếu lớn hơn; luôn trong hạn gửi TG-11; lỗi cấu hình/quyền/nội dung (400/401/403/404 và 4xx khác) không retry. | – |
 
-Mẫu thông báo hiện hành (TG-02, TG-03, TG-10, TG-13…TG-16; văn bản thuần, không Markdown/HTML – D-020; giá trị lấy từ fixture offline, **không** phải giá live):
+Mẫu thông báo hiện hành (TG-02, TG-03, TG-10, TG-13…TG-16; văn bản thuần, không Markdown/HTML – D-020; giá trị lấy từ fixture offline, **không** phải giá live; dòng đầu theo M15-003):
 
 ```text
-XAUUSD — BUY
+XAUUSD | H1 | BUY
 Xu hướng: UPTREND
 Entry: 97.57 - 98.40
 SL: 96.52
@@ -368,6 +368,18 @@ ID: sig_964577aec85f070fb3187b64
 Time: 2026-01-14 07:05 UTC
 Tín hiệu tham khảo — không tự đặt lệnh. Giá theo nguồn dữ liệu MT5, có thể lệch giá sàn giao dịch.
 ```
+
+### 8.4. Khung M15 độc lập (M15) — LOCKED (chủ dự án)
+
+Nguồn: [DEC-M15-001](decisions/DEC-M15-001.md), chủ dự án quyết định ngày 2026-12-05 (đóng Q-113). Luồng H1/H4 không đổi. M15 dùng nguyên các rule V1.1 (Swing, Dow, Trendline, Entry, Risk, Signal, Telegram) trên nến M15 đã đóng.
+
+| ID | Trạng thái | Quy tắc | Câu hỏi |
+|---|---|---|---|
+| M15-001 | LOCKED (chủ dự án) | M15 là khung thực thi thứ hai, **độc lập**, không có bộ lọc khung lớn. Trạng thái H1/H4 không duyệt và không loại tín hiệu M15. Swing/Dow/Protected HL-LH/Trendline/Entry/SL-TP/vòng đời/chống trùng của M15 là riêng. Bộ lọc hướng của M15 là chính Dow M15, nên ENTRY-006 với M15 chỉ còn TREND-005. | Q-113 (a) |
+| M15-002 | LOCKED (chủ dự án) | Tham số đếm nến giữ nguyên **số nến** trên M15: hết hạn Entry 12 nến, Risk 300 nến, warm-up 250 nến, ATR14. `max_unexpected_gap_hours` giữ đơn vị giờ, không quy đổi. | Q-113 (b) |
+| M15-003 | LOCKED (chủ dự án) | Sửa TG-03: dòng đầu tin là `SYMBOL \| TF \| SIDE` (vd. `BTCUSDT \| M15 \| BUY`) cho mọi khung. Tin vẫn không có lý do, phương pháp, trạng thái chờ. | Q-113 (c) |
+| M15-004 | LOCKED (chủ dự án) | Chống trùng theo symbol + timeframe + định danh setup: setup M15 và setup H1 cùng chạm là hai tín hiệu. | Q-113 (d) |
+| M15-005 | LOCKED (chủ dự án) | Chưa yêu cầu backtest M15 trước khi bật báo; GEN-05 vẫn áp dụng (không kết luận lợi nhuận). | Q-113 (e) |
 
 ### 8.3. Backtest V1.1 (BT) — LOCKED (chủ dự án)
 
@@ -402,6 +414,7 @@ Nguồn: [DEC-BT-001](decisions/DEC-BT-001.md), chủ dự án quyết định n
 | 2026-11-17 | V1 + Swing V1.0 | Thêm mục 2.1 (SWING-001…SWING-014 LOCKED); SWG-05 → SUPERSEDED. Không đổi rule Dow/Trendline/Entry/SL/TP/Telegram. | DEC-SWING-001 |
 | 2026-11-17 | V1 + Swing V1.0 + ARCH | Thêm mục 1.1 (ARCH-001…ARCH-008 LOCKED, signal-only). Không đổi rule khác. | DEC-ARCH-002 |
 | 2026-11-17 | **V1.1** | Thêm 3.1 (DOW-11…22), 4.1 (TREND-001…006), 5.1 (ENTRY-001…008), 7.1 (RISK-001…010), TG-08, TG-09 – LOCKED (approved by delegation). SUPERSEDED: GEN-06, DOW-07…10, TL-07, ENT-07, ENT-09, SL-01…03, SL-05, TP-05; TG-07 thu hẹp. Rule LOCKED cũ giữ nguyên văn. | DEC-PACK-DOW-TREND-RISK-2026-11-17 |
+| 2026-12-05 | V1.1 + M15 | Thêm §8.4 M15-001…005 – LOCKED, quyết định trực tiếp của chủ dự án (Q-113): M15 độc lập không lọc khung lớn, giữ số nến, TG-03 sửa để hiện timeframe, chống trùng theo symbol + timeframe. ENTRY-006/TG-08/GEN-02 giữ văn bản, ghi chú phạm vi. | DEC-M15-001 |
 | 2026-11-17 | V1.1 + Swing bổ sung | Thêm mục 2.2 (SWING-015…SWING-020 LOCKED), giải quyết SWING-OPEN-01…05. Không đổi rule khác. | DEC-SWING-002 |
 | 2026-11-17 | V1.1 + delegation | Thêm SWING-021…023 (2.3), TREND-007, RISK-011…013 – LOCKED by delegation; ghi chú giá trị mặc định V1.1. | DEC-AGENT-001 |
 | 2026-11-17 | V1.1 + LEV | Thêm 7.2 (LEV-001…004) và TG-10 – LOCKED (yêu cầu chủ dự án): đòn bẩy lý thuyết Binance Futures XAUUSDT, hiển thị cùng R:R trong tin. Không đổi rule LOCKED khác; TG-02/TG-03 giữ nguyên văn. | DEC-LEV-001 |

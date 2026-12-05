@@ -98,6 +98,12 @@ class Case:
 
     def times(self) -> pd.DatetimeIndex:
         n = len(self.rows) + len(self.skip)
+        if self.tf is Timeframe.M15:  # four quarters of each trading hour (DEC-M15-001)
+            hours = h1_weeks(n // 440 + 1)
+            quarters = pd.DatetimeIndex(
+                [t + pd.Timedelta(minutes=15 * q) for t in hours for q in range(4)]
+            )
+            return quarters[:n].delete(list(self.skip))
         per_week = 110 if self.tf is Timeframe.H1 else 30
         weeks = n // per_week + 1
         times = h1_weeks(weeks) if self.tf is Timeframe.H1 else h4_weeks(weeks)
