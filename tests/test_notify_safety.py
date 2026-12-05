@@ -155,7 +155,8 @@ def test_eng_13_lower_layers_never_import_notify():
 
 def test_eng_14_repository_config_sends_nothing():
     s = load_telegram_settings()
-    assert s.enabled is False and s.max_delay_seconds is None and not s.deadline_resolved
+    assert s.enabled is False  # owner switch, default off: nothing is ever sent
+    assert s.max_delay_seconds == 120.0 and s.deadline_resolved  # TG-11 (owner, 2026-12-03)
     assert (s.max_attempts, s.backoff_base_seconds, s.backoff_factor) == (3, 5.0, 2.0)
     assert [s.backoff_seconds(n) for n in (1, 2, 3)] == [5.0, 10.0, 20.0]  # TG-17
     assert s.api_base_url == "https://api.telegram.org" and s.parse_mode == "plain_text"

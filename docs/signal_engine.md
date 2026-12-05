@@ -2,7 +2,7 @@
 
 Hướng dẫn kỹ thuật cho `src/gold_forecast/signals/`. Luật nằm ở [STRATEGY_RULES.md](STRATEGY_RULES.md) §8, §8.1 (TG-05, TG-08, TG-09, SIGNAL-001…006), cùng TREND-006 và LEV-001…004. File này chỉ mô tả cách hiện thực.
 
-- Quyết định của chủ dự án trước khi code: [DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md) (SIGNAL-001…006; Q-074 giữ `null`).
+- Quyết định của chủ dự án trước khi code: [DEC-SIGNAL-001](decisions/DEC-SIGNAL-001.md) (SIGNAL-001…006; Q-074 giữ `null`). Ngày 2026-12-03: Q-074 = 15 s, D-019 LOCKED, Q-109 (k) = `touch_state_stale` không tiêu thụ vùng ([DEC-OPS-001](DECISIONS.md)).
 - Thiết kế kỹ thuật: [D-019](DECISIONS.md) – **PROPOSED** (Q-109).
 - Trạng thái: Prompt #15 triển khai; Prompt #16 review (6 lỗi sửa R1…R6, `tests/test_signal_review.py`) – **OFFLINE VERIFIED, LIVE BLOCKED**. **Không** gửi Telegram (Context 09); không lệnh.
 
@@ -60,6 +60,7 @@ engine.process_many(touches)  # replay: processed_at = observed_at của từng 
 | 2 | `touch_event_id` đã biết hoặc có ứng viên đã bị tiêu thụ | `SUPPRESSED_DUPLICATE` (không lưu) | SIGNAL-002 |
 | 3 | `RiskEngine` bị khóa (đầu vào không xác minh được) | `BLOCKED inputs_unverified` tạm thời – **không lưu, không tiêu thụ** | D-019 |
 | 4 | Plan không phải của đúng lần quan sát này (`plan_matches_touch`: id, vùng, symbol, chiều, ứng viên, `computed_at = observed_at`, trạng thái, dải Entry, loại quan sát, cơ sở giá) | `BLOCKED plan_touch_mismatch` | D-019 (R2) |
+| 4a | `RiskPlan` có `touch_state_stale` (trạng thái cũ hơn nến H1 đóng gần nhất) | `BLOCKED touch_state_stale` tạm thời – **không lưu, không tiêu thụ** | Q-109 (k), SIGNAL-002 |
 | 5 | `RiskPlan` REJECTED | `REJECTED`, `risk_reasons` = mã Risk nguyên văn | RISK-004…008 |
 | 6 | H1/H4 tại `state_as_of` không cùng chiều lệnh | `BLOCKED trend_state_inconsistent` | ENTRY-006, TG-08 |
 | 7 | Dựng `TradeSignal` (giá từ RiskPlan, `rr = rr_net`, leverage trên `worst_entry`) | – | SIGNAL-006, LEV-002 |
@@ -70,12 +71,12 @@ Cổng an toàn (`live_gate_reasons`):
 | Mã | Điều kiện |
 |---|---|
 | `observation_not_live_quote` | Lần chạm không phải từ quote live (mô hình nến khi replay/backtest) |
-| `quote_freshness_unresolved` | `quote.max_age_seconds` = `null` (Q-074) – **trạng thái hiện tại** |
+| `quote_freshness_unresolved` | `quote.max_age_seconds` = `null` (repo: 15 s từ 2026-12-03, Q-074) |
 | `processed_late` | `processed_at − observed_at` > giới hạn (bằng giới hạn vẫn tươi) |
 | `observation_after_processing` | Quan sát sau lúc xử lý (lỗi đồng hồ/đầu vào) |
 | `atr_parity_unverified` | Parity ATR của Entry run khác `PASSED` (SWING-017) – **trạng thái hiện tại** |
 
-Mọi bước đều ghi lần chạm đầu là đã tiêu thụ (trừ bước 2 và 3).
+Mọi bước đều ghi lần chạm đầu là đã tiêu thụ (trừ bước 0, 2, 3 và 4a).
 
 ## 4. Chống trùng, restart, replay
 
@@ -100,7 +101,7 @@ Kịch bản E (`tests/risk_fixtures.py`). Ba công tắc **mô phỏng** để 
 
 ## 6. Giới hạn đã biết
 
-- Không tín hiệu nào `READY` với cấu hình repository: phí `null` (RISK-014), tuổi quote `null` (Q-074), parity ATR UNVERIFIED (SWING-017).
+- Cấu hình repository (2026-12-03): phí 0,05 %/chiều (Q-108), tuổi quote 15 s (Q-074); `READY` còn cần parity ATR `PASSED` trong manifest (SWING-017).
 - Nhịp chạy, việc cập nhật run tới nến đóng mới nhất trước mỗi quote và nguồn đồng hồ ở rìa là trách nhiệm runtime (Q-074, Q-097 – Context 11).
 - Gửi Telegram, trạng thái `NOTIFYING/NOTIFIED/NOTIFY_FAILED`, retry/rate limit: Context 09. Gửi muộn một READY đã lưu sau crash: Q-110. Không có bảo đảm exactly-once.
 - Giá trong tín hiệu là giá MT5 (Q-105); chuyển sang Binance BTCUSDT: Q-108 (Prompt #23).

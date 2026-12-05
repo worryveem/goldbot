@@ -33,7 +33,7 @@ from notify_fixtures import (
     rate_limited,
 )
 from risk_fixtures import CONFIG, buy_confluence, sell_confluence
-from signal_fixtures import REPO_SIGNAL, signal_engine, soon
+from signal_fixtures import UNRESOLVED_SIGNAL, signal_engine, soon
 from test_notify_formatter import BUY_TEXT, SELL_TEXT
 
 pytestmark = pytest.mark.usefixtures("no_network")
@@ -76,7 +76,7 @@ def test_e1_e2_ready_signal_is_formatted_sent_and_recorded(kind, text, tmp_path)
 
 
 def test_e3_blocked_signal_never_calls_the_transport(tmp_path):
-    run, _, _, _, p = run_signal("buy", tmp_path, signal=REPO_SIGNAL, parity=False)
+    run, _, _, _, p = run_signal("buy", tmp_path, signal=UNRESOLVED_SIGNAL, parity=False)
     assert p.decision.outcome is SignalOutcome.BLOCKED
     fake = FakeTelegramTransport()
     svc, _ = notifier(run, tmp_path, p.decision, transport=fake)

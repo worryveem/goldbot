@@ -6,14 +6,15 @@ Telegram. Data = Binance USDⓈ-M public market data (Q-108): read-only, no API 
 account endpoint exists (ARCH-001...008). MetaTrader 5 is not used.
 
 Telegram is **never** used unless both ``--send`` is given and ``telegram.enabled`` is true in
-configs/notify.yaml (default false); otherwise decisions are only recorded. The cadence is not
-chosen here (Q-074): ``--interval`` must be given explicitly to loop; default is one cycle.
+configs/notify.yaml (default false); otherwise decisions are only recorded. Cadence (owner
+decision Q-074): one cycle every ``quote.poll_interval_seconds`` (30 s) of
+configs/market_data.yaml until stopped; ``--interval`` overrides it, ``--once`` runs one cycle.
 
 Usage:
     python scripts/12_paper_run.py --check-only            # offline: configs, manifests, store
     python scripts/12_paper_run.py --provision-h1 2026-10-01T00:00Z --provision-h4 2026-06-01T00:00Z
-    python scripts/12_paper_run.py                         # one cycle (record only)
-    python scripts/12_paper_run.py --interval 30 --max-cycles 120
+    python scripts/12_paper_run.py --once                  # one cycle (record only)
+    python scripts/12_paper_run.py --max-cycles 120        # every 30 s, 120 cycles
 """
 
 from __future__ import annotations
@@ -72,7 +73,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--check-only", action="store_true", help="Offline checks, no network")
     parser.add_argument("--provision-h1", default=None, help="H1 manifest anchor (UTC ISO)")
     parser.add_argument("--provision-h4", default=None, help="H4 manifest anchor (UTC ISO)")
-    parser.add_argument("--interval", type=float, default=None, help="Seconds between cycles")
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=None,
+        help="Seconds between cycles (default: quote.poll_interval_seconds, Q-074)",
+    )
+    parser.add_argument("--once", action="store_true", help="Run a single cycle")
     parser.add_argument("--max-cycles", type=int, default=None, help="Stop after N cycles")
     parser.add_argument("--send", action="store_true", help="Allow Telegram if enabled")
     return parser.parse_args()
@@ -208,7 +215,7 @@ def run(service: MarketDataService, base: dict, settings: MarketDataSettings, ar
             report = runner.run_cycle()
             log.info("Cycle %s", json.dumps(report.to_dict(), sort_keys=True))
             cycles += 1
-            if args.interval is None or (args.max_cycles and cycles >= args.max_cycles):
+            if args.once or (args.max_cycles and cycles >= args.max_cycles):
                 return 0
             time.sleep(args.interval)
 
@@ -220,8 +227,14 @@ def main() -> int:
     level = base.get("logging", {}).get("level", "INFO")
     get_logger("gold_forecast", level)
     log = get_logger("paper_run", level)
-    if args.interval is not None and args.interval <= 0:
-        log.error("--interval must be > 0")
+    if args.interval is None:
+        args.interval = load_market_data_config().get("quote", {}).get("poll_interval_seconds")
+    if not args.once and (
+        isinstance(args.interval, bool)
+        or not isinstance(args.interval, int | float)
+        or not args.interval > 0
+    ):
+        log.error("--interval / quote.poll_interval_seconds must be > 0 (Q-074)")
         return 1
     try:
         settings = MarketDataSettings.from_config(

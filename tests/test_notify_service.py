@@ -35,6 +35,7 @@ from notify_fixtures import (
     CHAT_B,
     FAKE_TOKEN,
     LIVE_SIM,
+    NO_DEADLINE_TG,
     REPO_TG,
     FakeTelegramTransport,
     blocked,
@@ -132,10 +133,10 @@ def test_signal_004_non_ready_decisions_never_reach_the_transport(make):
 
 def test_tg_11_repository_settings_send_nothing():
     d = ready()
-    svc = service(d, settings=REPO_TG)  # enabled false, deadline null
+    svc = service(d, settings=REPO_TG)  # enabled false (deadline 120 s)
     out = svc.handle(d)
     assert out.results == () and svc.state.records == ()
-    enabled = dataclasses.replace(REPO_TG, enabled=True)  # deadline still null
+    enabled = dataclasses.replace(NO_DEADLINE_TG, enabled=True)  # deadline null
     fake = FakeTelegramTransport()
     out = service(d, transport=fake, settings=enabled).handle(d)
     assert out.eligibility.reasons == (IneligibleReason.DEADLINE_UNRESOLVED,)

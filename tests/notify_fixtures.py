@@ -32,9 +32,10 @@ from gold_forecast.notify import (
 )
 from gold_forecast.signals import SignalDecision, TradeSignal, signal_id
 from risk_fixtures import CONFIG, buy_confluence, sell_confluence
-from signal_fixtures import REPO_SIGNAL, signal_engine, soon
+from signal_fixtures import UNRESOLVED_SIGNAL, signal_engine, soon
 
-REPO_TG = load_telegram_settings()  # enabled false, max_delay null -> nothing is ever sent
+REPO_TG = load_telegram_settings()  # enabled false -> nothing is ever sent (deadline 120 s)
+NO_DEADLINE_TG = dataclasses.replace(REPO_TG, max_delay_seconds=None)  # TG-11 null (TEST ONLY)
 LIVE_SIM = dataclasses.replace(REPO_TG, enabled=True, max_delay_seconds=60.0)  # TEST ONLY
 FAKE_TOKEN = "123456789:AAFakeTokenForTestsOnly_abcdefghijk"  # not a real bot token
 CHAT_A = "-1001234567890"  # fake destinations (never contacted)
@@ -142,7 +143,7 @@ def spec(kind: str = "buy"):  # noqa: ANN201
 def blocked() -> SignalDecision:
     """BUY with the repository Signal gates: BLOCKED (quote age null, ATR parity UNVERIFIED)."""
     run, touch = buy_confluence()
-    d = signal_engine(run, signal=REPO_SIGNAL, parity=False).process(
+    d = signal_engine(run, signal=UNRESOLVED_SIGNAL, parity=False).process(
         touch, processed_at=soon(touch)
     )
     assert d.decision.outcome.value == "BLOCKED" and d.decision.signal is not None

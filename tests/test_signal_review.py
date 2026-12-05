@@ -53,7 +53,14 @@ from risk_fixtures import (
     quote_touches,
     sell_confluence,
 )
-from signal_fixtures import LEVERAGE, REPO_SIGNAL, SIM_SIGNAL, parity_passed, signal_engine, soon
+from signal_fixtures import (
+    LEVERAGE,
+    SIM_SIGNAL,
+    UNRESOLVED_SIGNAL,
+    parity_passed,
+    signal_engine,
+    soon,
+)
 
 G = GateReason
 
@@ -512,7 +519,7 @@ def _decisions(buy, sell):  # noqa: ANN001, ANN202
     return [
         signal_engine(run_b).process(tb, processed_at=soon(tb)).decision,  # READY
         signal_engine(run_s).process(ts, processed_at=soon(ts)).decision,  # READY
-        signal_engine(run_b, signal=REPO_SIGNAL).process(tb, processed_at=soon(tb)).decision,
+        signal_engine(run_b, signal=UNRESOLVED_SIGNAL).process(tb, processed_at=soon(tb)).decision,
         signal_engine(run_b, risk=CONFIG).process(tb, processed_at=soon(tb)).decision,
     ]
 

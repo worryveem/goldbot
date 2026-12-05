@@ -19,9 +19,9 @@ telegram:
     chat_ids_env: TELEGRAM_CHAT_IDS        # TG-12: comma-separated allowlist of destinations
   delivery:
     semantics: at_least_once_with_deadline # TG-11 (Q-077, Q-110)
-    # TG-11: deadline counted from SignalDecision.processed_at. null = not decided yet ->
-    # nothing is sent (fail closed); decide together with quote.max_age_seconds (Q-074).
-    max_delay_seconds: null
+    # TG-11: deadline counted from SignalDecision.processed_at. Owner decision (2026-12-03):
+    # 120 s (>= 2 paper-run cycles of 30 s + 3 request timeouts). null = nothing is sent.
+    max_delay_seconds: 120
     max_attempts: 3                        # TG-17 (per destination, unknown outcomes included)
     backoff_base_seconds: 5.0              # TG-17: wait 5 s x 2^(n-1) after attempt n
     backoff_factor: 2.0                    # TG-17

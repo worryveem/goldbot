@@ -178,7 +178,11 @@ mô phỏng**).
 
 **LIVE BLOCKED.** Không tin nào được gửi với cấu hình repo:
 
-1. `telegram.enabled: false`, `delivery.max_delay_seconds: null` (TG-11).
-2. Phía trên không có `READY`: `fees: null` (RISK-014), `quote.max_age_seconds: null` (Q-074), parity ATR **UNVERIFIED** (SWING-017).
-3. Chưa có token/chat thật; **chưa chạy smoke test Telegram live** (cần chủ dự án cho phép, bước riêng – Prompt #18).
-4. Runtime (vòng poll, máy chạy – Q-074, Q-097) thuộc Context 11.
+1. `telegram.enabled: false` (mặc định). Hạn gửi TG-11 `delivery.max_delay_seconds: 120` (chủ dự án 2026-12-03, DEC-OPS-001).
+2. `READY` cần: phí 0,05 %/chiều (Q-108), `quote.max_age_seconds: 15` (Q-074), parity ATR `PASSED` trong manifest (SWING-017).
+3. Chưa có token/chat thật; **chưa chạy smoke test Telegram live** (cần chủ dự án cho phép).
+4. Runtime: paper run poll mỗi 30 s (`quote.poll_interval_seconds`, Q-074).
+
+## 9. Smoke test Telegram (bước riêng của chủ dự án)
+
+`python scripts/13_telegram_smoke_test.py --confirm` (logic: `notify/smoke.py`) gửi **đúng một** tin cố định ("... smoke test. This is NOT a trading signal ...") tới mỗi chat trong `TELEGRAM_CHAT_IDS`, bằng `TELEGRAM_BOT_TOKEN` và cùng `BotApiTransport` của runtime. Một lần thử mỗi đích, **không retry**; không tạo tín hiệu, không ghi sổ Signal / store giao nhận / trạng thái chiến lược. Từ chối (exit 2, không request) khi config sai, thiếu/sai token hoặc chat id, `telegram.enabled: false` hoặc thiếu `--confirm`. Exit 0 = mọi đích `DELIVERED`, 1 = có đích không xác nhận. Token và chat id không bao giờ được in (đích hiện dạng `dst_…`, lỗi đã che). Test: `tests/test_notify_smoke.py` (không mạng).

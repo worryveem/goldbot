@@ -56,6 +56,9 @@ class GateReason(StrEnum):
     LEVERAGE_UNAVAILABLE = "leverage_unavailable"  # LEV-002 refused the prices
     INPUTS_UNVERIFIED = "inputs_unverified"  # technical: Risk inputs blocked (not stored)
     SYMBOL_MISMATCH = "symbol_mismatch"  # technical: touch of another symbol (not stored)
+    # owner decision Q-109 (k), 2026-12-03: a touch read on a state older than the latest
+    # closed H1 bar (Risk touch_state_stale) is technical: not stored, zone not consumed
+    TOUCH_STATE_STALE = "touch_state_stale"
 
 
 _GATE_CODES = frozenset(g.value for g in GateReason)

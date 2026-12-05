@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-03 | DEC-OPS-001 | Q-074 = 15 s / poll 30 s, TG-11 = 120 s, D-012 / D-019 / D-020 LOCKED, Q-109 (k) `touch_state_stale` không tiêu thụ vùng; smoke test Telegram `scripts/13_telegram_smoke_test.py` (chưa chạy live). Q-081 mở. |
 | 2026-12-03 | #24 | Context 12* → OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE: kiểm định cuối Binance BTCUSDT, không lỗi, không đổi code/rule. Live vẫn chặn (Q-074, TG-11). |
 | 2026-11-25 | #19 | Context 10 → IMPLEMENTED – READY FOR REVIEW: DEC-BT-001 (BT-001…BT-008 LOCKED, Q-080 đóng), `backtest/` + mục `backtest` config, test `tests/test_backtest_*.py`. Strategy/engine trước không đổi. Live vẫn tắt. |
 | 2026-11-25 | #18 | Context 09 → OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (LIVE UNVERIFIED): review Telegram Engine, sửa R1–R5, +37 test; Context 10 → NEXT. Rule/strategy không đổi. Live vẫn tắt. |

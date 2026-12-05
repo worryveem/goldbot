@@ -97,9 +97,9 @@ def test_eng_13_strategy_layers_never_import_signals():
             assert not any(m.startswith("gold_forecast.signals") for m in imported(tree)), name
 
 
-def test_eng_14_repository_config_loads_and_quote_limit_is_unresolved():
+def test_eng_14_repository_config_loads_with_the_owner_quote_limit():
     settings = load_signal_settings()
-    assert settings.quote_max_age_seconds is None and not settings.freshness_resolved  # Q-074
+    assert settings.quote_max_age_seconds == 15.0 and settings.freshness_resolved  # Q-074
     assert (settings.timeframe.value, settings.direction_timeframe.value) == ("H1", "H4")
 
 

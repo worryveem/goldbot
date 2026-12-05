@@ -5,6 +5,22 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-03 – DEC-OPS-001 – Tham số vận hành + smoke test Telegram
+
+Môi trường: Windows 11, `.venv`. Không gửi Telegram thật (fixture `no_network`, opener / transport giả).
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ | `pytest` | 0 | **PASS – 2452 passed / 6 skipped** (`mt5_live`) |
+| Smoke test (mới) | `pytest tests/test_notify_smoke.py` | 0 | **PASS** – một tin mỗi đích, không retry, từ chối khi config/bí mật sai / tắt / thiếu `--confirm`, không lộ token, không ghi trạng thái |
+| Q-109 (k) | `tests/test_signal_engine.py::test_signal_q109k_stale_touch_state_is_transient_and_consumes_no_zone` | 0 | **PASS** |
+| Lint / format / khoảng trắng | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | **PASS** |
+| Script | `12_paper_run.py --check-only`, `13_telegram_smoke_test.py` | 0 / 2 | paper run: chỉ còn thiếu manifest + Telegram tắt; smoke test: REFUSED (chưa có token) |
+
+**Chưa kiểm chứng:** smoke test Telegram live (cần token/chat + `telegram.enabled: true` + `--confirm`), tín hiệu READY thật.
+
+---
+
 ## 2026-12-03 – Prompt #24 – Kiểm định cuối runtime Binance BTCUSDT
 
 Môi trường: Windows 11, `.venv`. Chỉ dữ liệu public Binance USDⓈ-M; không gửi Telegram, không lệnh Binance.

@@ -26,7 +26,14 @@ from gold_forecast.signals import (
 from gold_forecast.strategy.entry import replay_bar_touches
 from gold_forecast.strategy.trendline import Side
 from risk_fixtures import CONFIG, buy_confluence, engine, quote_touches, sell_confluence
-from signal_fixtures import LEVERAGE, REPO_SIGNAL, SIM_SIGNAL, parity_passed, signal_engine, soon
+from signal_fixtures import (
+    LEVERAGE,
+    SIM_SIGNAL,
+    UNRESOLVED_SIGNAL,
+    parity_passed,
+    signal_engine,
+    soon,
+)
 
 G = GateReason
 
@@ -66,7 +73,7 @@ def test_signal_ready_buy_and_sell_with_every_gate_simulated(factory, side, labe
 def test_signal_repository_configuration_is_never_deliverable():
     run, touch = buy_confluence()
     d = (
-        signal_engine(run, risk=CONFIG, signal=REPO_SIGNAL, parity=False)
+        signal_engine(run, risk=CONFIG, signal=UNRESOLVED_SIGNAL, parity=False)
         .process(touch, processed_at=soon(touch))
         .decision
     )
@@ -78,7 +85,7 @@ def test_signal_repository_configuration_is_never_deliverable():
 def test_signal_risk_valid_but_gates_unresolved_is_blocked_not_ready():
     run, touch = buy_confluence()
     d = (
-        signal_engine(run, signal=REPO_SIGNAL, parity=False)
+        signal_engine(run, signal=UNRESOLVED_SIGNAL, parity=False)
         .process(touch, processed_at=soon(touch))
         .decision
     )
@@ -204,11 +211,23 @@ def test_signal_004_late_processing_of_a_valid_setup_is_blocked():
     assert d.outcome is SignalOutcome.BLOCKED and d.gate_reasons == (G.PROCESSED_LATE.value,)
 
 
-def test_signal_stale_touch_state_is_rejected_by_risk():
-    run, _ = buy_confluence()
+def test_signal_q109k_stale_touch_state_is_transient_and_consumes_no_zone():
+    """Q-109 (k), owner 2026-12-03: Risk touch_state_stale -> BLOCKED, never stored, the
+    zone stays available for a touch read on the current state."""
+    run, touch = buy_confluence()
     (late,) = quote_touches(run, 51, 97.8, minutes=60 * 50)  # newer H1 bars had closed
-    d = signal_engine(run).process(late, processed_at=soon(late)).decision
-    assert d.outcome is SignalOutcome.REJECTED and "touch_state_stale" in d.risk_reasons
+    eng = signal_engine(run)
+    p = eng.process(late, processed_at=soon(late))
+    d = p.decision
+    assert d.outcome is SignalOutcome.BLOCKED and not d.deliverable and not p.is_new
+    assert d.gate_reasons == (G.TOUCH_STATE_STALE.value,) and d.signal is None
+    assert p.ledger.decisions == () and eng.ledger.decisions == ()
+    assert not (set(late.candidate_ids) & eng.ledger.consumed)
+    again = eng.process(late, processed_at=soon(late))  # not remembered as a duplicate
+    assert again.decision.gate_reasons == (G.TOUCH_STATE_STALE.value,)
+    assert late.zone_id == touch.zone_id  # same zone, touched again on the current state
+    fresh = eng.process(touch, processed_at=soon(touch))
+    assert fresh.is_new and fresh.decision.outcome is SignalOutcome.READY
 
 
 def test_signal_engine_with_unverified_inputs_stores_nothing():
@@ -328,10 +347,10 @@ def test_signal_002_resolving_the_quote_age_limit_keeps_the_ledger():
     """Q-074 null -> 30 s: the ledger built while null stays valid, its consumed zones stay
     consumed (no second decision for a zone already decided)."""
     run, touch = buy_confluence()
-    before = signal_engine(run, signal=REPO_SIGNAL).process(touch, processed_at=soon(touch))
+    before = signal_engine(run, signal=UNRESOLVED_SIGNAL).process(touch, processed_at=soon(touch))
     assert before.decision.outcome is SignalOutcome.BLOCKED
-    assert REPO_SIGNAL.ledger_hash == SIM_SIGNAL.ledger_hash
-    assert REPO_SIGNAL.params_hash != SIM_SIGNAL.params_hash
+    assert UNRESOLVED_SIGNAL.ledger_hash == SIM_SIGNAL.ledger_hash
+    assert UNRESOLVED_SIGNAL.params_hash != SIM_SIGNAL.params_hash
     after = signal_engine(run, signal=SIM_SIGNAL, ledger=before.ledger)
     p = after.process(touch, processed_at=soon(touch))
     assert not p.is_new and p.decision == before.decision

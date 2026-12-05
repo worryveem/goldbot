@@ -32,7 +32,7 @@ def test_project_configs_load() -> None:
     assert settings.binance_base_url == "https://fapi.binance.com"
     assert settings.timeframes == (Timeframe.H1, Timeframe.H4)
     assert settings.atr_period == 14 and settings.atr_method == "sma_true_range"
-    assert settings.quote_max_age_seconds is None  # UNRESOLVED Q-074: no implicit default
+    assert settings.quote_max_age_seconds == 15.0  # owner decision Q-074 (2026-12-03)
     clock = settings.broker_clock()
     assert clock.timezone == "UTC" and clock.offset_hours == 0  # Q-108: UTC, no broker clock
     assert settings.gap_rules.continuous  # 24/7

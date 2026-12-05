@@ -52,7 +52,7 @@ from gold_forecast.strategy.entry.models import EntryState
 from gold_forecast.strategy.entry.touch import ObservationKind, TouchEvent
 from gold_forecast.strategy.risk.engine import RiskEngine
 from gold_forecast.strategy.risk.leverage import compute_futures_leverage
-from gold_forecast.strategy.risk.models import RiskPlan
+from gold_forecast.strategy.risk.models import RejectReason, RiskPlan
 from gold_forecast.strategy.risk.settings import LeverageSettings
 
 
@@ -328,6 +328,14 @@ class SignalEngine:
                     self.ledger,
                 )
             plan = self._risk.assess(touch, alerted=self.ledger.setup_identities)
+            if RejectReason.STALE_TOUCH_STATE.value in plan.reject_reasons:
+                # Q-109 (k), owner 2026-12-03: an engine behind the latest closed H1 bar is a
+                # technical state, not a Risk outcome -> not stored, zone not consumed
+                return SignalProcessing(
+                    self._transient(touch, processed, GateReason.TOUCH_STATE_STALE),
+                    False,
+                    self.ledger,
+                )
             try:
                 state = self._entry.state_at(touch.state_as_of, history=False)
             except ValueError:

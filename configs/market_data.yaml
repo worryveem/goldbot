@@ -43,10 +43,13 @@ sessions:
   max_unexpected_gap_hours: 0.5
 
 quote:
-  # Maximum age of a best Bid/Ask quote before it is STALE (RISK-008). UNRESOLVED (Q-074):
-  # no implicit default (ENG-15). While null every quote is FRESHNESS_UNKNOWN = not valid
-  # (fail closed).
-  max_age_seconds: null
+  # Maximum age of a best Bid/Ask quote before it is STALE (RISK-008). Owner decision Q-074
+  # (2026-12-03): 15 s (covers the 5 s clock-skew limit + a re-analysis on a new bar). null
+  # would make every quote FRESHNESS_UNKNOWN = not valid (fail closed).
+  max_age_seconds: 15
+  # Paper-run polling cadence (owner decision Q-074, 2026-12-03): one cycle every 30 s
+  # (scripts/12_paper_run.py default; --interval overrides, --once runs a single cycle).
+  poll_interval_seconds: 30
 
 atr:
   # SWING-016 (LOCKED): period 14, SMA of the last 14 True Ranges, computed from the Binance

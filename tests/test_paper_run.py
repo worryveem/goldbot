@@ -197,8 +197,8 @@ def test_restart_delivers_a_stored_ready_decision_that_was_not_sent(tmp_path):
 
 
 def test_repository_configuration_records_decisions_and_never_delivers(tmp_path):
-    """Fail closed: quote age null, parity UNVERIFIED, telegram disabled (fees set by Q-108)."""
-    assert REPO_TG.enabled is False and REPO_TG.max_delay_seconds is None
+    """Fail closed: parity UNVERIFIED, telegram disabled (fees Q-108, quote age / deadline set)."""
+    assert REPO_TG.enabled is False and REPO_TG.max_delay_seconds == 120.0
     assert load_risk_settings().cost_model_complete
     clock = Clock(QUOTE_AT + pd.Timedelta(seconds=2))
     disabled = build_notification_service(
@@ -454,3 +454,4 @@ def test_e2e_live_engines_closed_bars_restart_and_no_duplicates(tmp_path):
         assert d.structure_as_of == d.observed_at.floor("h")  # bar closed at the quote's hour
         assert d.observed_at <= d.processed_at <= d.observed_at + pd.Timedelta(seconds=30)
     assert [d.to_dict() for d in restarted.decisions] == [d.to_dict() for d in ledger.decisions]
+

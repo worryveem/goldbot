@@ -15,6 +15,7 @@ import pytest
 from gold_forecast.notify import IneligibleReason, assess_eligibility
 from notify_fixtures import (
     LIVE_SIM,
+    NO_DEADLINE_TG,
     REPO_TG,
     blocked,
     ready,
@@ -69,8 +70,10 @@ def test_a_trade_signal_alone_is_not_an_event():
 
 def test_tg_11_repository_config_sends_nothing():
     e = check(ready(), settings=REPO_TG)
+    assert e.reasons == (R.NOTIFICATIONS_DISABLED,)  # TG-11 deadline 120 s, still disabled
+    e = check(ready(), settings=NO_DEADLINE_TG)
     assert R.NOTIFICATIONS_DISABLED in e.reasons and R.DEADLINE_UNRESOLVED in e.reasons
-    enabled_no_deadline = dataclasses.replace(REPO_TG, enabled=True)
+    enabled_no_deadline = dataclasses.replace(NO_DEADLINE_TG, enabled=True)
     assert check(ready(), settings=enabled_no_deadline).reasons == (R.DEADLINE_UNRESOLVED,)
 
 

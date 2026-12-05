@@ -25,7 +25,9 @@ from gold_forecast.strategy.risk import RiskSettings, load_leverage_settings
 from risk_fixtures import ZERO_FEES, engine
 
 LEVERAGE = load_leverage_settings()
-REPO_SIGNAL = load_signal_settings()  # quote.max_age_seconds null -> fail closed
+REPO_SIGNAL = load_signal_settings()  # quote.max_age_seconds 15 s (owner decision Q-074)
+# quote age limit not set -> fail closed (the state before Q-074 was decided; TEST ONLY)
+UNRESOLVED_SIGNAL = dataclasses.replace(REPO_SIGNAL, quote_max_age_seconds=None)
 SIM_SIGNAL = SignalSettings(quote_max_age_seconds=30)  # simulated age limit (TEST ONLY)
 
 

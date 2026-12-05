@@ -146,7 +146,7 @@ Mẫu một mục mới:
 - Ảnh hưởng: chỉ tài liệu; không sửa source code.
 
 ## D-012 – Thiết kế kỹ thuật Market Data Engine (Context 02, Prompt #03)
-- Ngày: 2026-11-17 · Loại: T · Trạng thái: **PROPOSED** (chờ chủ dự án duyệt ở Prompt #04 / nghiệm thu Context 02)
+- Ngày: 2026-11-17 · Loại: T · Trạng thái: **LOCKED** (chủ dự án chấp nhận 2026-12-03, Q-095 – DEC-OPS-001); điểm 7 nay: `quote.max_age_seconds = 15`
 - Rule ID ảnh hưởng: ENG-02, ENG-10…ENG-15, ENG-20…ENG-25, ENG-50, ENG-53, ENG-54, SWING-016, SWING-017, SWING-020, SWING-023, DOW-20, RISK-008. Không rule chiến lược nào bị sửa.
 - Nội dung (chi tiết: [market_data.md](market_data.md)):
   1. Package `src/gold_forecast/market_data/` (ENG-10) bọc `data/*` hiện có; interface `MarketDataSource` với hai nguồn: `MT5MarketDataSource` (read-only) và `ReplayMarketDataSource` (chỉ trả nến đã đóng tại `now` mô phỏng). Cấu hình mới `configs/market_data.yaml`.
@@ -312,7 +312,7 @@ Mẫu một mục mới:
 - Ảnh hưởng: `signals/`, mục `signal` của `configs/strategy.yaml`, `paths.signals_dir`, test `tests/test_signal_*.py`; Q-004, Q-070, Q-071, Q-075, Q-099 đóng.
 
 ## D-019 – Thiết kế kỹ thuật Signal Engine (Context 08, Prompt #15)
-- Ngày: 2026-11-20 · Loại: T · Trạng thái: **PROPOSED** – chờ chủ dự án xác nhận (Q-109)
+- Ngày: 2026-11-20 · Loại: T · Trạng thái: **LOCKED** (chủ dự án 2026-12-03, Q-109 – DEC-OPS-001: chấp nhận (a)–(j); (k) đổi: `touch_state_stale` **không** tiêu thụ vùng)
 - Rule ID ảnh hưởng: SIGNAL-001…006, TG-05, TG-08, TG-09, TREND-006, LEV-001…004, RISK-004…008, SWING-017, ENG-10…16, ENG-30…33. Không rule chiến lược nào bị sửa.
 - Nội dung (chi tiết: [signal_engine.md](signal_engine.md)):
   1. Package `src/gold_forecast/signals/` (ENG-10): `settings.py`, `models.py` (`TradeSignal`, `SignalDecision`, `SignalLedger`), `engine.py` (`decide` thuần, `live_gate_reasons`, `SignalEngine`), `store.py` (I/O ở rìa). Đầu vào: `TouchEvent`, `RiskEngine`, `EntryRunResult` H1, `LeverageSettings`; không tính lại swing/Dow/vùng/SL/TP.
@@ -340,7 +340,7 @@ Mẫu một mục mới:
 - Ảnh hưởng: `notify/`, `configs/notify.yaml`, `.env.example`, test `tests/test_notify_*.py`; Q-072, Q-073, Q-077, Q-100, Q-105, Q-110, Q-111 đóng.
 
 ## D-020 – Thiết kế kỹ thuật Telegram Notification Engine (Context 09, Prompt #17)
-- Ngày: 2026-11-21 · Loại: T · Trạng thái: **PROPOSED** – chờ chủ dự án xác nhận (Q-112)
+- Ngày: 2026-11-21 · Loại: T · Trạng thái: **LOCKED** (chủ dự án chấp nhận 2026-12-03, Q-112 – DEC-OPS-001)
 - Rule ID ảnh hưởng: TG-01…06, TG-08…17, SIGNAL-003/004, LEV-001…004, ARCH-001…008, ENG-10…16, ENG-40/41, ENG-56, ENG-63. Không rule chiến lược nào bị sửa.
 - Nội dung (chi tiết: [telegram_engine.md](telegram_engine.md)):
   1. Package `src/gold_forecast/notify/` (ENG-10): `settings.py` (`TelegramSettings`, `TelegramCredentials`), `models.py` (`SendResult`, `DeliveryRecord`, `DeliveryState`), `eligibility.py` (thuần), `formatter.py` (thuần), `transport.py` (`TelegramTransport` injectable, `BotApiTransport`), `store.py` (I/O ở rìa), `service.py` (`NotificationService`, `build_notification_service`). Chỉ đọc `SignalDecision` / `TradeSignal` + `SymbolSpecification` (tick size); không import engine chiến lược, hàm leverage, Signal engine/store.
@@ -367,3 +367,10 @@ Mẫu một mục mới:
 - (1) Nguồn runtime: Binance USDⓈ-M public market data, read-only, không API key, không endpoint lệnh/tài khoản; symbol BTCUSDT perpetual; MT5 chỉ còn cho giai đoạn nghiên cứu/test. (2) Nến lịch sử = OHLC giá khớp cuối (`PriceSource.LAST`), không Bid, không Mark; không có spread lịch sử và không bịa → điều chỉnh spread của vùng Entry = 0 (ENTRY-003/009, DOW-18 cho cơ sở LAST); chạm live kiểm trên best Bid/Ask. (3) ATR tính độc lập từ OHLC Binance (SWING-016 giữ nguyên); cổng parity MT5 (SWING-017) thay bằng kiểm định ATR gốc Binance khi tạo manifest. (4) LEV: hợp đồng BTCUSDT USDⓈ-M perpetual, công thức không đổi, chỉ hiển thị. (5) Giao dịch 24/7: không phiên; mọi nến H1/H4 thiếu là data gap, hủy setup bị ảnh hưởng (SWING-023), không fill. (6) Phí cấu hình được, mặc định taker 0.05 %/chiều cho backtest/paper; `tickSize`/`stepSize` từ `exchangeInfo`, không suy từ `pricePrecision`. (7) Thời gian UTC trực tiếp, không BrokerClock; H4 mở lúc 00/04/08/12/16/20 UTC.
 - Rule ảnh hưởng: GEN-02, ARCH-001, DOW-18, ENTRY-003/008/009, RISK-010/013/014, SWING-002/016/017/023, LEV-001/002. Không thay đổi logic Dow/Trendline/Entry/SL/TP/Leverage ngoài các điểm trên.
 - Ảnh hưởng code: `market_data/binance.py`, `market_data/settings.py` (`source: binance_usdm`), `GapRules.always_open`, `SymbolSpecification.bar_spreads` / `quantity_step`, `executable_band` (LAST), `validate_native_atr`, `configs/market_data.yaml`, `configs/strategy.yaml` (fees, contract), `configs/notify.yaml` (nhãn nguồn), `scripts/10_market_data.py`, `scripts/12_paper_run.py`; test `tests/test_market_data_binance.py`.
+
+## DEC-OPS-001 – Tham số vận hành live, nghiệm thu D-012 / D-019 / D-020, smoke test Telegram
+
+- Ngày 2026-12-03, chủ dự án quyết định. Trạng thái **LOCKED**.
+- (1) Q-074: `quote.max_age_seconds = 15` (`configs/market_data.yaml`); nhịp paper run 30 s (`quote.poll_interval_seconds: 30`, mặc định của `scripts/12_paper_run.py`, `--once` = một chu kỳ). (2) TG-11: `telegram.delivery.max_delay_seconds = 120` (`configs/notify.yaml`). (3) Q-095 / D-012: chấp nhận. (4) Q-109 / D-019: chấp nhận (a)–(j); (k) **đổi**: lần chạm bị Risk loại `touch_state_stale` không tiêu thụ vùng → Signal trả `BLOCKED touch_state_stale` tạm thời, không lưu (làm rõ SIGNAL-002). (5) Q-112 / D-020: chấp nhận. (6) Q-081 vẫn mở, không chặn smoke test.
+- Smoke test Telegram: `scripts/13_telegram_smoke_test.py --confirm` (`notify/smoke.py`) – một tin cố định không phải tín hiệu mỗi đích, một lần thử, không ghi trạng thái; từ chối khi config/bí mật sai, `telegram.enabled: false` (mặc định giữ nguyên) hoặc thiếu `--confirm`.
+- Ảnh hưởng code: `signals/engine.py`, `signals/models.py` (`GateReason.TOUCH_STATE_STALE`), `notify/smoke.py`, `scripts/12_paper_run.py`, `scripts/13_telegram_smoke_test.py`; test `tests/test_notify_smoke.py`, `tests/test_signal_engine.py` và fixture (`UNRESOLVED_SIGNAL`, `NO_DEADLINE_TG`). Không đổi rule chiến lược khác, không tối ưu tham số.
