@@ -157,6 +157,15 @@ def test_pullback_ratio_is_locked():
         TlStrategySettings(pullback_min_ratio=0.5)
 
 
+def test_target_rules_are_locked():
+    s = load_tl_settings()
+    assert (s.target_min_net_rr, s.target_offset_atr_mult) == (3.0, 0.10)
+    assert s.target_zone == "nearest_confirmed_extreme_beyond_leg_top"
+    for bad in ({"target_min_net_rr": 2.0}, {"target_offset_atr_mult": 0.0}, {"target_zone": "x"}):
+        with pytest.raises(TlConfigError):
+            TlStrategySettings(**bad)
+
+
 def test_1_close_through_line_without_breaking_protection_weakens_only():
     r = run(BASE + [Bar(99.0, 98.5)])  # body below the line (102.4), close 98.5 > 97.80
     line = only_line(r)

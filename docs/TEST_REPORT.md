@@ -5,6 +5,21 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – DEC-STRAT-004: luật lệnh M15 (TL2-025…027)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gọi API Binance, không gửi Telegram, không backtest.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test tích hợp | `pytest tests/test_tl_live.py` | 0 | 10 passed. Kịch bản mới có đỉnh cũ 1400: SL dưới râu C, TP = 1400,1 − 0,1 ATR (1388,8), R:R 3,41, đỉnh sóng/B không là cản; đỉnh cũ 1300 → R:R 2,96 → `net_rr_below_min`; không có đỉnh cũ → `no_target_zone`; SELL đối xứng (mirror); đảo chiều trong NEUTRAL không tạo DOWN; paper run READY một lần + khởi động lại; backtest mô hình nến thoát TP (> 2,9R) |
+| Test chiến lược | `pytest tests/test_tl_strategy.py` | 0 | 30 passed (thêm kiểm tra `targets` LOCKED) |
+| Toàn bộ test | `pytest` | 0 | **PASS – 2671 passed / 6 skipped** (MT5) |
+| Lint | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | PASS |
+
+Chưa kiểm chứng: hiệu quả trên dữ liệu thật (chưa backtest); số lệnh `no_target_zone` do cửa sổ 300 nến M15 (Q-117).
+
+---
+
 ## 2026-12-06 – DEC-STRAT-003: cấu trúc Dow đã xác nhận cho M15 (TL2-021…024)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gọi API Binance, không gửi Telegram, không backtest.

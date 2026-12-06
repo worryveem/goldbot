@@ -339,9 +339,8 @@ class TlMachine:
                 turn = above(z.swing.body_price * (1.0 - pct), close, self.tick)
             else:
                 turn = above(close, z.swing.body_price * (1.0 + pct), self.tick)
-            if turn:
+            if turn:  # a turn never starts a trend: only a confirmed pair does (TL2-024)
                 self._reanchor(self._confirm(e, i), i)
-                self._evaluate_trend(i)
                 continue
             if self.extreme_broken or not self._further(e.kind, close, e.body_price):
                 return
@@ -369,7 +368,8 @@ class TlMachine:
             self.pending_lines.append((z, confirmed_e, confirmed_r))
 
     def _evaluate_trend(self, i: int) -> None:
-        """Dow state from the confirmed pivots only (TL2-005 / TL2-008 / TL2-024)."""
+        """Dow state after a confirmed pair, from the confirmed pivots only (TL2-005 / TL2-008 /
+        TL2-024): a bull pair gives HH + HL -> UP, a bear pair LL + LH -> DOWN."""
         high = next((x for x in reversed(self.sequence) if x.kind is PivotKind.HIGH), None)
         low = next((x for x in reversed(self.sequence) if x.kind is PivotKind.LOW), None)
         if high is None or low is None:

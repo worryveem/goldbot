@@ -56,12 +56,17 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
     - Báo cáo: [TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md](TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md).
   - Kết luận chung: trên M15 chưa tìm được điểm vào nào có lợi thế trước phí. Phí taker (khoảng 0,1–0,25R/lệnh) quyết định kết quả.
   - Script thử nhanh (`fastsim.py`, `exp2.py` có cờ bỏ qua kiểm tra H4) nằm trong scratchpad của phiên trước và có thể đã mất. Chỉ `16_dow_pullback_backtest.py` nằm trong repo.
+- **2026-12-06 – DEC-STRAT-004, luật lệnh M15 (TL2-025…027, LOCKED chủ dự án):**
+  - Entry và SL giữ nguyên. R:R net tại TP ≥ 3, không giới hạn trên. TP = thân của đỉnh (đáy) cũ đã xác nhận gần nhất **vượt đỉnh sóng hiện tại** (không TP ở HH cũ), trong 300 nến lúc arming, trừ (cộng) 0,10 ATR14. Không có vùng → `no_target_zone`. Không còn rule cản trước 2R cho M15.
+  - Code: hook `_Assessment._targets` / `_min_net_rr` trong `risk/engine.py` (H1/H4 không đổi hành vi); override trong `strategy/tl/risk.py`; `TargetRule.TP_RESISTANCE_ZONE`, `RejectReason.NO_TARGET_ZONE`; settings `trendline_strategy.targets` (LOCKED), `RULE_VERSION` TL2-1.2.
+  - Sửa lỗi DEC-STRAT-003: lần đảo chiều không còn tạo trend (trước đây có thể ra DOWN đúng lúc giá đảo lên); chỉ cặp đỉnh/đáy xác nhận mới tạo trend.
+  - Diễn giải agent: Q-117. `pytest` 2671 passed / 6 skipped; ruff PASS. **Chưa backtest, chưa chạy bot.**
 - **2026-12-06 – DEC-STRAT-003, cấu trúc Dow đã xác nhận cho M15 (TL2-021…024, LOCKED chủ dự án):**
   - Pullback chỉ tính khi ≥ 0,382 sóng đẩy; nông hơn thì "HL cũ vẫn ở A". HL chỉ được xác nhận khi có nến đóng cửa vượt **thân** đỉnh B (nến D), và đường A-C sinh đúng lúc đó. A là đáy đã xác nhận; đáy đầu trend được xác nhận khi phá LH cuối. Dow và Protected chỉ dùng pivot đã xác nhận.
   - Code: `strategy/tl/machine.py` (`_track`, `_structure`, `_reanchor`, `_evaluate_trend`, `_protect`, `_new_lines`); `SequenceSwing.confirmed_index/confirmed_at`; `TlRunResult.swings`; settings `pullback_min_ratio` 0.382 LOCKED, `sequence: confirmed_by_close_beyond_extreme`, `RULE_VERSION` TL2-1.1. Risk đọc pivot đã xác nhận (`labeled_at` = lần xác nhận cấu trúc).
   - Diễn giải agent: Q-116 (PROPOSED). Mốc bản cũ (WR 32 %): commit `885399b`.
   - Test: `pytest` 2667 passed / 6 skipped; ruff PASS. **Chưa backtest, chưa chạy bot.**
-  - Tiếp theo: chủ dự án gửi prompt chỉnh lại phương pháp TP.
+  - Tiếp theo: (đã làm) luật TP → DEC-STRAT-004.
 - **Next (2026-12-06, trước DEC-STRAT-003):**
   - Chủ dự án quyết định hướng tiếp theo. Agent đề xuất **không bật tín hiệu M15**.
   - Các lựa chọn đã nêu:
@@ -194,6 +199,12 @@ python scripts/11_telegram.py --preview
 **Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-12-06 – DEC-STRAT-004: luật lệnh M15 (R:R ≥ 3, TP tại vùng cũ)
+
+- Chủ dự án mô tả luật lệnh (hình A-B-C + vùng E). Agent hỏi 4 câu (entry/SL, ngưỡng R:R, chọn vùng, vị trí TP), chủ dự án trả lời. Rule TL2-025…027 ([DEC-STRAT-004](decisions/DEC-STRAT-004.md)), Q-117.
+- Kèm sửa lỗi turn → DOWN trong NEUTRAL của DEC-STRAT-003 (test hồi quy `test_turn_never_starts_a_trend_only_a_confirmed_pair_does`).
+- Không chạy bot, không backtest, không gửi Telegram. Commit, không push.
 
 ### 2026-12-06 – DEC-STRAT-003: cấu trúc Dow đã xác nhận (M15)
 

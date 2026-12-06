@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-06 | DEC-STRAT-004 | Luật lệnh M15 (TL2-025…027): R:R net ≥ 3 không giới hạn trên, TP tại đỉnh/đáy cũ đã xác nhận gần nhất vượt đỉnh sóng (thân − 0,10 ATR), bỏ rule cản trước 2R cho M15; sửa lỗi turn → DOWN. 2671 passed. Chưa backtest. |
 | 2026-12-06 | DEC-STRAT-003 | Cấu trúc Dow M15 đã xác nhận (TL2-021…024): pullback ≥ 0,382, HL chỉ có khi đóng cửa vượt thân đỉnh, Dow/Protected theo pivot đã xác nhận. 2667 passed. Chưa backtest. Tiếp theo: chủ dự án chỉnh phương pháp TP. |
 | 2026-12-06 | Nghiên cứu (không đổi rule) | M15: 24 kiểu điểm vào và Dow Pullback (1/3, 1/2, 2/3, LIMIT, khớp trên M1) đều âm sau phí, trước phí khoảng 0. H4 2 năm: TL2 PF 0,91, holdout không đạt. Chờ chủ dự án chọn hướng; không bật tín hiệu M15. Chi tiết: TEST_REPORT dòng 8–11, `TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md`. |
 | 2026-12-05 | DEC-STRAT-002 (Prompt 21 + 22) | Trendline Strategy V2 cho M15: swing thân 3 nến, Dow UP/DOWN/NEUTRAL + Protected ± 0,1 %, trendline A-B-C-D với vòng đời ACTIVE/WEAKENED/INVALIDATED/SUPERSEDED, chạm realtime, Risk giữ nguyên; H1/H4 không đổi. 2659 passed. Backtest 3 tháng (mô hình nến): 25 lệnh, win rate 32 %, PF 0.94. Chờ chủ dự án duyệt Q-115 trước khi bật lại bot M15. |
