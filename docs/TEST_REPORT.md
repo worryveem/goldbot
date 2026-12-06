@@ -5,6 +5,19 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – DEC-STRAT-007: lưu Trendline V1 (đổi tên, không đổi production)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram. Dữ liệu là archive data.binance.vision đã tải, không gọi API.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Tái lập Trendline V1 | `python scripts/18_m15_lab.py` | 0 | 5 coin × 2 năm, khoảng 15 s/mã. Số liệu trùng báo cáo trước khi đổi tên (ví dụ BTC 2025: 155 lệnh, WR 25,8 %, +45R; BTC 2026: 157 lệnh, WR 31,8 %, +93R). Báo cáo: `artifacts/reports/backtest/m15_lab_trendline_v1_20250105_20261205.json` |
+| Lint | `ruff check scripts/18_m15_lab.py`, `ruff format --check` | 0 | PASS |
+
+Chưa kiểm chứng: entry realtime, phí maker, giới hạn số lệnh mở cùng lúc, dữ liệu trước 2025 (DEC-STRAT-007 §4).
+
+---
+
 ## 2026-12-06 – Nghiên cứu ủy quyền: mục tiêu WR ≥ 34 % ở R:R 1:4 (khung lab, không đổi production)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance. Dữ liệu chỉ từ data.binance.vision: BTCUSDT có sẵn; ETH, SOL, XRP, BNB tải thêm archive 15m từ 12/2024. Chi tiết: [TEST_REPORT_M15_LAB.md](TEST_REPORT_M15_LAB.md).
@@ -12,7 +25,7 @@ Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, k
 | Kiểm tra | Lệnh | Exit | Kết quả |
 |---|---|---|---|
 | Lab khớp production | `python scripts/18_m15_lab.py --check` | 0 | 634 / 677 đường, 1 071 lần chạm, tỷ lệ Dow 23,9 / 36,6 / 39,6 %: trùng khớp `15_backtest.py` |
-| Bảng ứng viên | `python scripts/18_m15_lab.py` | 0 | 5 coin × 2 năm, khoảng 10 s/mã. Báo cáo: `artifacts/reports/backtest/m15_lab_candidate_20250105_20261205.json` |
+| Bảng ứng viên | `python scripts/18_m15_lab.py` | 0 | 5 coin × 2 năm, khoảng 10 s/mã. Báo cáo: `artifacts/reports/backtest/m15_lab_candidate_20250105_20261205.json` (từ DEC-STRAT-007: `m15_lab_trendline_v1_20250105_20261205.json`) |
 | Lint | `ruff check scripts/18_m15_lab.py`, `ruff format` | 0 | PASS |
 
 **6 vòng, khoảng 4 000 cấu hình.** Chọn trên năm 2025-12 → 2026-12, kiểm tra holdout trên năm 2025, rồi kiểm tra chéo trên 4 coin khác.

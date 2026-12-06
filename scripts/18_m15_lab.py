@@ -17,6 +17,10 @@ opening beyond the stop exits at its open, every first touch is an independent t
 still open at the end are excluded. Simulation only: no order, no Telegram, no Binance API
 request (data.binance.vision archives only). Production code is not changed.
 
+The best variant found is frozen as ``TRENDLINE_V1`` ("Trendline V1", owner decision
+DEC-STRAT-007; research name TL2-30m-H1-Vol). It is a research variant: the bot still runs TL2
+(DEC-STRAT-006).
+
 usage: python scripts/18_m15_lab.py [--check] [--symbols BTCUSDT,ETHUSDT]
 """
 
@@ -619,10 +623,12 @@ def fmt(name: str, m: dict) -> str:
     )
 
 
-CANDIDATE = {
+# "Trendline V1" (owner name, DEC-STRAT-007; research name TL2-30m-H1-Vol). Frozen: changing
+# any value below makes a different variant, never a new Trendline V1.
+TRENDLINE_V1 = {
     "timeframe": "30min",
     "params": Params(width=1),
-    "rules": Rules(stop="atr", stop_atr=2.5, htf=("H1",), vol_ratio_min=1.0, tag="candidate"),
+    "rules": Rules(stop="atr", stop_atr=2.5, htf=("H1",), vol_ratio_min=1.0, tag="trendline_v1"),
 }
 BASELINE = {"timeframe": "15min", "params": Params(width=1), "rules": Rules(tag="tl2_m15_rr4")}
 PERIODS = {
@@ -682,18 +688,19 @@ def main() -> int:
         return 0
     report: dict = {
         "periods": {k: [str(a), str(b)] for k, (a, b) in PERIODS.items()},
-        "candidate": {
-            "timeframe": CANDIDATE["timeframe"],
-            "params": CANDIDATE["params"].__dict__,
-            "rules": CANDIDATE["rules"].__dict__,
+        "trendline_v1": {
+            "decision": "DEC-STRAT-007",
+            "timeframe": TRENDLINE_V1["timeframe"],
+            "params": TRENDLINE_V1["params"].__dict__,
+            "rules": TRENDLINE_V1["rules"].__dict__,
         },
         "symbols": {},
     }
     for sym in symbols:
         t0 = time.perf_counter()
-        out = {"candidate_rr4": run_setup(CANDIDATE, sym)}
+        out = {"trendline_v1_rr4": run_setup(TRENDLINE_V1, sym)}
         for rr in (2.0, 3.0):
-            out[f"candidate_rr{rr:g}"] = run_setup(CANDIDATE, sym, rr)
+            out[f"trendline_v1_rr{rr:g}"] = run_setup(TRENDLINE_V1, sym, rr)
         out["tl2_m15_rr4"] = run_setup(BASELINE, sym)
         report["symbols"][sym] = out
         for name, per in out.items():
@@ -702,7 +709,7 @@ def main() -> int:
         print(f"{sym}: {time.perf_counter() - t0:.1f} s")
     out_dir = get_path(load_config(), "reports_dir") / "backtest"
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / "m15_lab_candidate_20250105_20261205.json"
+    path = out_dir / "m15_lab_trendline_v1_20250105_20261205.json"
     path.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     print(f"report: {path}")
     return 0

@@ -211,6 +211,15 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – DEC-STRAT-007: lưu "Trendline V1"
+
+- Chủ dự án: "hãy lưu lại bản trendline này commit lại và từ giờ gọi đó là bản trendline v1". "Bản này" là ứng viên TL2-30m-H1-Vol của đợt nghiên cứu ủy quyền.
+- Trong `scripts/18_m15_lab.py`, hằng số `CANDIDATE` đổi thành `TRENDLINE_V1` (tag `trendline_v1`). Báo cáo đổi thành `m15_lab_trendline_v1_20250105_20261205.json`. Chạy lại 5 coin × 2 năm cho số liệu trùng báo cáo cũ.
+- Đã ghi [DEC-STRAT-007](decisions/DEC-STRAT-007.md) và tạo tag cục bộ `trendline-v1`.
+- Chưa triển khai vào bot: M15 vẫn chạy TL2 R:R 1:2 (DEC-STRAT-006), Q-118 vẫn mở.
+- Bot không chạy, Telegram tắt. Commit, không push.
+- Lưu ý tên gọi: "Trendline V1" khác Trendline Engine V1.1 của H1/H4 (Context 05) và khác TL2 (Trendline Strategy V2).
+
 ### 2026-12-06 – Nghiên cứu ủy quyền: WR ≥ 34 % ở R:R 1:4
 
 - Chủ dự án giao toàn quyền tìm biến thể đạt WR ≥ 34 % ở R:R 1:4 với 10–20 lệnh/tháng/mã. Agent dựng `scripts/18_m15_lab.py`: tái hiện TL2, khớp production về số đường, số lần chạm và tỷ lệ Dow, chạy 0,7 s thay vì 170 s. Đã chạy 6 vòng.

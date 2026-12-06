@@ -406,6 +406,12 @@ Mẫu một mục mới:
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
 
+## DEC-STRAT-007 – Lưu biến thể TL2-30m-H1-Vol với tên "Trendline V1"
+
+- Ngày 2026-12-06. Chủ dự án: "hãy lưu lại bản trendline này commit lại và từ giờ gọi đó là bản trendline v1". Trạng thái: **LOCKED (chủ dự án)** cho tên gọi và đặc tả đóng băng.
+- Trendline V1 gồm TL2 trên nến 30m, lọc Dow H1 cùng chiều, ATR14 ≥ trung vị 30 ngày, SL 2,5 ATR, TP net 4R. Nguồn sự thật là `TRENDLINE_V1` trong `scripts/18_m15_lab.py`; tag cục bộ `trendline-v1`.
+- Chỉ là biến thể nghiên cứu. Bot không đổi (DEC-STRAT-006); việc triển khai vẫn là Q-118. Chi tiết: [decisions/DEC-STRAT-007.md](decisions/DEC-STRAT-007.md).
+
 ## DEC-STRAT-006 – M15 quay lại nguyên bản TL2 đầu tiên (R:R 1:2)
 
 - Ngày 2026-12-06. Chủ dự án: "quay lại bản trendline RR 1:2 ... bản mà 32% winrate ấy": **LOCKED (chủ dự án)**.

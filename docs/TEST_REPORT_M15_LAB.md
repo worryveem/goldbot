@@ -67,7 +67,9 @@ Cột "Năm" cho biết kết quả được đo trên năm nào:
 | 5 | Vào lệnh khi phá cấu trúc (đóng cửa vượt B) thay vì chờ giá hồi | 480 cấu hình, 3 coin | Cả 2 năm | WR 20–25 %, PF 1,0–1,3 | Kém hơn vào lệnh khi giá hồi chạm trendline, loại |
 | 6 | Bộ lọc có cơ sở lý thuyết | Phiên EU/US/Á, bỏ cuối tuần, độ dốc đường, H1+D1, lần chạm đầu, số đỉnh của xu hướng; 5 coin | Cả 2 năm | Bộ lọc nào nâng WR cũng cắt số lệnh xuống 3–7/tháng và không giữ được ở cả hai năm | Lọc thêm chỉ là khớp dữ liệu |
 
-## 4. Kết quả tốt nhất: ứng viên "TL2-30m-H1-Vol"
+## 4. Kết quả tốt nhất: ứng viên "TL2-30m-H1-Vol" (từ DEC-STRAT-007: **Trendline V1**)
+
+Chủ dự án đã lưu ứng viên này với tên **Trendline V1**: đặc tả đóng băng, hằng số `TRENDLINE_V1`, xem [DEC-STRAT-007](decisions/DEC-STRAT-007.md). Bản này chưa được triển khai vào bot.
 
 **Luật** (tái lập: `python scripts/18_m15_lab.py`):
 
@@ -140,4 +142,4 @@ Không đổi code, config hay rule production: M15 vẫn là TL2 R:R 1:2 (DEC-S
 
 Lý do không triển khai ứng viên: nó không đạt mục tiêu chủ dự án đặt ra. Việc triển khai cũng đổi khung thực thi (M15 → 30m), thêm lọc H1, SL theo ATR và lọc biến động, tức gần như một chiến lược mới.
 
-Muốn dùng ứng viên này, chủ dự án quyết định qua Q-118.
+Muốn dùng ứng viên này (Trendline V1, DEC-STRAT-007), chủ dự án quyết định qua Q-118.
