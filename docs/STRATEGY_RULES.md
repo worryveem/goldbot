@@ -387,19 +387,19 @@ Nguồn: [DEC-STRAT-002](decisions/DEC-STRAT-002.md) (Prompt 21, Prompt 22, tr�
 
 Với M15, các rule sau được thay bằng TL2: SWING-001…023, DOW-11…22, TREND-001…011, ENTRY-001…013. Với H1/H4, những rule đó vẫn LOCKED và văn bản không đổi.
 
-RISK, LEV, SIGNAL, TG, M15-001…004 giữ nguyên (cách ánh xạ: TL2-020). Các diễn giải của agent nằm trong DEC-STRAT-002 §9, trạng thái PROPOSED (Q-115). Từ 2026-12-06 cấu trúc Dow M15 theo [DEC-STRAT-003](decisions/DEC-STRAT-003.md) (TL2-021…024; diễn giải PROPOSED: Q-116) và luật TP M15 theo [DEC-STRAT-004](decisions/DEC-STRAT-004.md) (TL2-025…028; Q-117). Hướng dẫn: [trendline_strategy.md](trendline_strategy.md).
+RISK, LEV, SIGNAL, TG, M15-001…004 giữ nguyên (cách ánh xạ: TL2-020). Các diễn giải của agent nằm trong DEC-STRAT-002 §9, trạng thái PROPOSED (Q-115). Luật TP M15 theo [DEC-STRAT-004](decisions/DEC-STRAT-004.md) (TL2-025…028; Q-117). Cấu trúc đã xác nhận của [DEC-STRAT-003](decisions/DEC-STRAT-003.md) (TL2-021…024) đã bị rút lại bởi [DEC-STRAT-005](decisions/DEC-STRAT-005.md): M15 dùng lại dãy swing xen kẽ TL2-004…006. Hướng dẫn: [trendline_strategy.md](trendline_strategy.md).
 
 | ID | Quy tắc |
 |---|---|
 | TL2-001 | Body High = max(O, C), Body Low = min(O, C). Không dùng ATR, không dùng râu để tìm swing. |
 | TL2-002 | Swing 3 nến: thân nến giữa cao (thấp) hơn **hẳn** hai nến bên cạnh, so strict ở độ chính xác tick. Thân bằng nhau → không có swing. |
 | TL2-003 | Swing được xác nhận khi nến bên phải đóng. Nến cuối không bao giờ là swing. Swing lưu cả giá thân và giá râu. |
-| TL2-004 | Dãy swing xen kẽ đỉnh/đáy. Hai swing cùng loại liên tiếp: giữ swing cực trị hơn, bằng nhau thì giữ swing sau. **→ SUPERSEDED bởi TL2-021…023 (DEC-STRAT-003, 2026-12-06).** |
-| TL2-005 | Nhãn HH/HL/LH/LL so với swing cùng loại liền trước. UP = HH + HL, DOWN = LH + LL, còn lại NEUTRAL. Không có TRANSITION. **→ Sửa bởi TL2-024: chỉ so các pivot đã xác nhận.** |
-| TL2-006 | Protected HL = đáy dẫn tới HH mới nhất. Protected LH = đỉnh dẫn tới LL mới nhất. **→ Sửa bởi TL2-024: Protected = HL (LH) xác nhận gần nhất.** |
+| TL2-004 | Dãy swing xen kẽ đỉnh/đáy. Hai swing cùng loại liên tiếp: giữ swing cực trị hơn, bằng nhau thì giữ swing sau. **→ SUPERSEDED bởi TL2-021…023 (DEC-STRAT-003, 2026-12-06), hiệu lực lại từ DEC-STRAT-005 (2026-12-06).** |
+| TL2-005 | Nhãn HH/HL/LH/LL so với swing cùng loại liền trước. UP = HH + HL, DOWN = LH + LL, còn lại NEUTRAL. Không có TRANSITION. **→ Sửa bởi TL2-024 (DEC-STRAT-003), văn bản gốc hiệu lực lại từ DEC-STRAT-005.** |
+| TL2-006 | Protected HL = đáy dẫn tới HH mới nhất. Protected LH = đỉnh dẫn tới LL mới nhất. **→ Sửa bởi TL2-024 (DEC-STRAT-003), văn bản gốc hiệu lực lại từ DEC-STRAT-005.** |
 | TL2-007 | Dow bị phá chỉ theo giá đóng cửa: UP khi Close < Protected_HL × (1 − p), DOWN khi Close > Protected_LH × (1 + p). p = `trendline_strategy.dow_break_pct` = 0,001, cấu hình được. |
 | TL2-008 | Dow bị phá → NEUTRAL, không bao giờ nhảy thẳng sang chiều ngược. Trend mới cần cấu trúc xác nhận sau nến phá. |
-| TL2-009 | A-B-C-D: bull A (đáy) < C (đáy), B là đỉnh ở giữa. D = nến đầu tiên đóng cửa trên thân B → đường A-C. Bear đối xứng. **→ A, B, C nay là pivot đã xác nhận theo TL2-023 (A = HL hoặc đáy đầu trend, pullback ≥ 0,382).** |
+| TL2-009 | A-B-C-D: bull A (đáy) < C (đáy), B là đỉnh ở giữa. D = nến đầu tiên đóng cửa trên thân B → đường A-C. Bear đối xứng. **→ Sửa bởi TL2-023 (DEC-STRAT-003), văn bản gốc hiệu lực lại từ DEC-STRAT-005.** |
 | TL2-010 | Đường đi qua thân A và thân C, trên trục chỉ số nến thực, kéo dài về phía trước. Realtime dùng x lẻ trong nến đang hình thành. |
 | TL2-011 | Đường mới cùng chiều thay đường cũ (SUPERSEDED). Mỗi cặp (A, C) chỉ tạo đường một lần. |
 | TL2-012 | Trạng thái đường: ACTIVE / WEAKENED / INVALIDATED / SUPERSEDED. INVALIDATED và SUPERSEDED là trạng thái cuối. Mỗi đường lưu id, chiều, A/B/C/D, phương trình, thời điểm tạo, trạng thái, lịch sử, thời điểm và lý do vô hiệu. |
@@ -411,10 +411,10 @@ RISK, LEV, SIGNAL, TG, M15-001…004 giữ nguyên (cách ánh xạ: TL2-020). C
 | TL2-018 | Không repaint, không nhìn trước. Trạng thái lưu ở `trendlines.json`. Lịch sử bị đổi → phân tích bị chặn. |
 | TL2-019 | Dải h = max(0,10 × ATR14, 2 × spread, 2 × tick), cố định lúc arming. BUY chạm khi Ask realtime ≤ L + h (xuyên qua vẫn tính); SELL chạm khi Bid ≥ L − h. Một tín hiệu mỗi lần arming. Reset = nến đã đóng, mở cửa từ lúc chạm trở đi, có toàn bộ thân ngoài dải về phía giao dịch. |
 | TL2-020 | Risk giữ nguyên code. Pivot Structural = swing của dãy, dùng giá râu. Protected dự phòng = TL2-006. Setup creation = lúc arming. |
-| TL2-021 | *(DEC-STRAT-003)* Cấu trúc chỉ gồm pivot **đã xác nhận**. Từ pivot xác nhận gần nhất Z: E = swing thân ngược loại cực trị nhất sau Z; R = swing thân cùng loại Z cực trị nhất sau E. Swing 3 nến chỉ là ứng viên. |
-| TL2-022 | *(DEC-STRAT-003)* Pullback chỉ tính khi \|E − R\| ≥ **0,382** × \|E − Z\| (giá thân, `trendline_strategy.pullback_min_ratio`, LOCKED). Nông hơn → không tính là hồi, E gộp vào sóng đẩy, Z giữ nguyên ("HL cũ vẫn ở A"). |
-| TL2-023 | *(DEC-STRAT-003)* Nến **đóng cửa vượt thân** E (strict theo tick) xác nhận E (HH) + R (HL) khi R ở trên Z, pullback đạt TL2-022 và E vượt đỉnh đã xác nhận trước. Nến đó là D: đường A-C với A = Z, B = E, C = R (bear đối xứng). |
-| TL2-024 | *(DEC-STRAT-003)* Nhãn, trạng thái Dow và Protected chỉ dùng pivot đã xác nhận: UP = đỉnh xác nhận cuối HH + đáy xác nhận cuối HL; Protected HL = HL xác nhận gần nhất. Đáy đầu tiên của trend được xác nhận khi Close vượt đỉnh xác nhận ngay trước nó. |
+| TL2-021 | **WITHDRAWN (DEC-STRAT-005, 2026-12-06).** *(DEC-STRAT-003)* Cấu trúc chỉ gồm pivot **đã xác nhận**. Từ pivot xác nhận gần nhất Z: E = swing thân ngược loại cực trị nhất sau Z; R = swing thân cùng loại Z cực trị nhất sau E. Swing 3 nến chỉ là ứng viên. |
+| TL2-022 | **WITHDRAWN (DEC-STRAT-005, 2026-12-06).** *(DEC-STRAT-003)* Pullback chỉ tính khi \|E − R\| ≥ **0,382** × \|E − Z\| (giá thân, `trendline_strategy.pullback_min_ratio`, LOCKED). Nông hơn → không tính là hồi, E gộp vào sóng đẩy, Z giữ nguyên ("HL cũ vẫn ở A"). |
+| TL2-023 | **WITHDRAWN (DEC-STRAT-005, 2026-12-06).** *(DEC-STRAT-003)* Nến **đóng cửa vượt thân** E (strict theo tick) xác nhận E (HH) + R (HL) khi R ở trên Z, pullback đạt TL2-022 và E vượt đỉnh đã xác nhận trước. Nến đó là D: đường A-C với A = Z, B = E, C = R (bear đối xứng). |
+| TL2-024 | **WITHDRAWN (DEC-STRAT-005, 2026-12-06).** *(DEC-STRAT-003)* Nhãn, trạng thái Dow và Protected chỉ dùng pivot đã xác nhận: UP = đỉnh xác nhận cuối HH + đáy xác nhận cuối HL; Protected HL = HL xác nhận gần nhất. Đáy đầu tiên của trend được xác nhận khi Close vượt đỉnh xác nhận ngay trước nó. |
 | TL2-025 | *(DEC-STRAT-004)* M15: plan VALID chỉ khi R:R net tại TP ≥ **3,0** (thay ngưỡng 2,0 của RISK-004 cho M15). |
 | TL2-026 | *(DEC-STRAT-004)* M15: vùng TP (BUY) = đỉnh đã xác nhận gần nhất có **thân cao hơn hẳn** thân cao nhất từ pivot SL tới lúc chạm (không TP ở HH cũ), trong tập RISK-009 lúc arming; không có → TL2-028. SELL đối xứng. RISK-005/011 không áp dụng cho M15. |
 | TL2-027 | *(DEC-STRAT-004)* M15: TP = thân vùng − 0,10 × ATR14 (BUY) / + 0,10 × ATR14 (SELL), làm tròn về phía entry (thay RISK-006/012 cho M15). |
@@ -456,6 +456,7 @@ Nguồn: [DEC-BT-001](decisions/DEC-BT-001.md), chủ dự án quyết định n
 | 2026-12-05 | V1.1 + M15 | Thêm §8.4 M15-001…005 – LOCKED, quyết định trực tiếp của chủ dự án (Q-113): M15 độc lập không lọc khung lớn, giữ số nến, TG-03 sửa để hiện timeframe, chống trùng theo symbol + timeframe. ENTRY-006/TG-08/GEN-02 giữ văn bản, ghi chú phạm vi. | DEC-M15-001 |
 | 2026-12-05 | V1.1 + M15 TL2 | Thêm §8.5 TL2-001…020 cho M15 – LOCKED (chủ dự án, Prompt 21/22, Q-114); diễn giải agent PROPOSED (Q-115). Với M15, SWING/DOW-11…22/TREND/ENTRY V1.1 được thay; với H1/H4 giữ nguyên văn. RISK/LEV/SIGNAL/TG không đổi. | DEC-STRAT-002 |
 | 2026-12-06 | V1.1 + M15 TL2.1 | Thêm TL2-021…024 – LOCKED (chủ dự án): cấu trúc đã xác nhận, pullback ≥ 0,382, HL chỉ có khi đóng cửa vượt thân đỉnh, Dow/Protected theo pivot đã xác nhận. TL2-004 SUPERSEDED; TL2-005/006/009 được sửa phạm vi (văn bản cũ giữ nguyên). Diễn giải agent PROPOSED (Q-116). | DEC-STRAT-003 |
+| 2026-12-06 | V1.1 + M15 TL2.3 | TL2-021…024 WITHDRAWN (chủ dự án: "quay lại bản winrate 32 % và theo luật RR mới"). TL2-004 và văn bản gốc của TL2-005/006/009 hiệu lực lại; TL2-025…028 giữ nguyên. Q-116 đóng. | DEC-STRAT-005 |
 | 2026-12-06 | V1.1 + M15 TL2.2 | Thêm TL2-025…028 – LOCKED (chủ dự án): M15 R:R net ≥ 3, TP tại đỉnh/đáy cũ đã xác nhận gần nhất vượt đỉnh sóng (thân − 0,10 ATR), tối đa 4R, không có vùng → 4R; RISK-004 (2,0), RISK-005/006/011/012 không áp dụng cho M15. Diễn giải agent PROPOSED (Q-117). | DEC-STRAT-004 |
 | 2026-11-17 | V1.1 + Swing bổ sung | Thêm mục 2.2 (SWING-015…SWING-020 LOCKED), giải quyết SWING-OPEN-01…05. Không đổi rule khác. | DEC-SWING-002 |
 | 2026-11-17 | V1.1 + delegation | Thêm SWING-021…023 (2.3), TREND-007, RISK-011…013 – LOCKED by delegation; ghi chú giá trị mặc định V1.1. | DEC-AGENT-001 |

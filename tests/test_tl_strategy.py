@@ -13,6 +13,7 @@ import pytest
 
 from gold_forecast.strategy.dow.models import StructureLabel
 from gold_forecast.strategy.entry.touch import TouchObservation
+from gold_forecast.strategy.swing.models import PivotKind
 from gold_forecast.strategy.tl import (
     DowTrend,
     LineDirection,
@@ -21,7 +22,7 @@ from gold_forecast.strategy.tl import (
     TlStrategySettings,
     load_tl_settings,
 )
-from tl_fixtures import BASE, WARMUP, Bar, close_time, mirror, quote, run
+from tl_fixtures import BASE, Bar, close_time, mirror, quote, run
 
 LINE_A, LINE_C, SLOPE = 94.9, 97.9, 0.5  # base bullish line through A (x=20) and C (x=26)
 PROTECTED_C = 97.9  # body low of C, Protected HL from the HH 110 (bar 30)
@@ -38,140 +39,56 @@ def only_line(r, direction=LineDirection.BULLISH):  # noqa: ANN001, ANN201
     return lines[0]
 
 
-# -- swings (TL2-001...003) ---------------------------------------------------------------
+# -- swings (TL2-001...004) ---------------------------------------------------------------
 
 
 def test_body_swings_need_both_neighbours_and_ignore_wicks():
     r = run(BASE)
-    assert [(s.kind.value, s.bar_index) for s in r.swings] == [
+    seq = r.states[-1].sequence
+    assert [(x.kind.value, x.swing.bar_index) for x in seq] == [
         ("HIGH", 17), ("LOW", 20), ("HIGH", 23), ("LOW", 26), ("HIGH", 30),
     ]  # fmt: skip
-    a = r.swings[1]
+    a = seq[1].swing
     assert a.body_price == pytest.approx(94.9) and a.wick_price == pytest.approx(94.4)
     assert a.confirmed_index == 21 and a.confirmed_at == close_time(21)
     # a long wick does not make a swing: bar 24 wick far above, body below its neighbours
     items = list(BASE)
     items[24] = Bar(102.9, 103.1, high=130.0)
-    assert [s.bar_index for s in run(items).swings] == [17, 20, 23, 26, 30]
+    assert [x.swing.bar_index for x in run(items).states[-1].sequence] == [17, 20, 23, 26, 30]
 
 
-def test_equal_bodies_are_no_swing():
-    assert run([100.0] * 20).swings == ()
-    # bars 18 / 19 have equal bodies: no swing low between the highs 17 and 20
+def test_equal_bodies_are_no_swing_and_sequence_keeps_the_later_extreme():
+    flat = run([100.0] * 20)
+    assert flat.states[-1].sequence == ()
+    # two highs without a low between: the higher (or the later on a tie) stays
+    # (bars 18 / 19 have equal bodies: no swing low between the highs 17 and 20)
     items = [100.0] * 16 + [102, 104, 103, 103, 104, 103.5, 101]
-    assert [(s.kind.value, s.bar_index) for s in run(items).swings] == [
-        ("HIGH", 17), ("HIGH", 20),
-    ]  # fmt: skip
+    seq = run(items).states[-1].sequence
+    highs = [x for x in seq if x.kind is PivotKind.HIGH]
+    assert [h.swing.bar_index for h in highs] == [20]  # tie with bar 17 -> later kept
+    items[20] = 103.8  # lower second high: the first one stays
+    seq = run(items).states[-1].sequence
+    assert [x.swing.bar_index for x in seq if x.kind is PivotKind.HIGH] == [17]
 
 
 def test_swing_at_the_last_bar_is_not_confirmed_without_its_right_neighbour():
-    assert all(s.bar_index != 30 for s in run(BASE[:31]).swings)  # bar 30 is the last bar
-    assert run(BASE[:32]).swings[-1].bar_index == 30
+    r = run(BASE[:31])  # bar 30 (110) is the last bar: no right neighbour yet
+    assert all(x.swing.bar_index != 30 for x in r.states[-1].sequence)
+    assert run(BASE[:32]).states[-1].sequence[-1].swing.bar_index == 30
 
 
-# -- confirmed structure and Dow (TL2-005...008, TL2-021...024) ------------------------------
+# -- Dow (TL2-005...008) --------------------------------------------------------------------
 
 
-def test_hl_is_confirmed_only_by_the_close_beyond_b_and_then_the_dow_turns_up():
+def test_dow_up_needs_hh_and_hl_and_protects_the_low_before_the_latest_hh():
     r = run(BASE)
-    # C (bar 26) is a swing from the close of bar 27, but not an HL before the close beyond B
-    for k in (26, 27, 28):
-        assert r.states[k].trend is DowTrend.NEUTRAL
-        assert [x.swing.bar_index for x in r.states[k].sequence] == [17, 20]
-    s29 = r.states[29]  # close 107.1 > body of B 106.1
-    assert s29.trend is DowTrend.UP and s29.trend_since == close_time(29)
-    assert [(x.swing.bar_index, x.label) for x in s29.sequence] == [
-        (17, StructureLabel.FIRST), (20, StructureLabel.FIRST),
-        (23, StructureLabel.HH), (26, StructureLabel.HL),
+    assert r.states[26].trend is DowTrend.NEUTRAL
+    s27 = r.states[27]
+    assert s27.trend is DowTrend.UP and s27.protected.swing.bar_index == 20
+    assert [x.label for x in s27.sequence] == [
+        StructureLabel.FIRST, StructureLabel.FIRST, StructureLabel.HH, StructureLabel.HL,
     ]  # fmt: skip
-    assert [x.confirmed_index for x in s29.sequence] == [18, 23, 29, 29]
-    assert s29.protected.swing.bar_index == 26 and s29.protected.led_to_swing_id == "H-" + (
-        close_time(22).strftime("%Y%m%dT%H%M")
-    )
-    # the top 110 (bar 30) is a swing but not a confirmed HH yet: the protection stays C
-    assert r.states[34].protected.swing.bar_index == 26
-    assert all(x.swing.bar_index != 30 for x in r.states[34].sequence)
-
-
-def test_first_low_of_the_trend_is_the_bottom_confirmed_by_the_close_beyond_the_high_before():
-    r = run(BASE)
-    # bar 23 closes 106.1 > H17 104.1 * 1.001: the bottom A (bar 20) is confirmed, so the
-    # first line already joins A and the first HL C (owner: A = the confirmed bottom)
-    assert r.states[22].sequence[-1].swing.bar_index == 17
-    assert r.states[23].sequence[-1].swing.bar_index == 20
-    line = only_line(r)
-    assert (line.a.bar_index, line.c.bar_index) == (20, 26)
-
-
-SHALLOW = WARMUP + [102, 104, 102, 99, 95, 98, 102, 106, 104, 108, 111, 114, 110, 106, 109]
-SHALLOW += [113, 116]  # bars 31, 32
-
-
-def test_shallow_pullback_is_no_pullback_and_the_hl_stays_at_a():
-    r = run(SHALLOW)
-    # dip 104 (bar 24): 106.1 - 103.9 = 2.2 < 0.382 * (106.1 - 94.9) -> B is absorbed
-    assert r.states[25].trend is DowTrend.NEUTRAL
-    assert [ln for ln in r.trendlines if ln.d_bar_index <= 31] == []
-    assert all(x.swing.bar_index != 24 for x in r.states[-1].sequence)
-    # pullback 106 (bar 29): 114.1 - 105.9 = 8.2 >= 0.382 * (114.1 - 94.9) = 7.33
-    line = only_line(r)
-    assert (line.a.bar_index, line.b.bar_index, line.c.bar_index) == (20, 27, 29)
-    assert line.d_bar_index == 32 and r.states[32].trend is DowTrend.UP
-
-
-EXACT = WARMUP + [102, 104, 102, 99, 95, 98, 102, 106, 120, 135, 144.8, 140, 130, 125.9]
-EXACT += [130, 140, 146]  # bars 30...32
-
-
-def test_pullback_of_exactly_0_382_counts_and_one_tick_less_does_not():
-    # leg 94.9 -> 144.9 = 50.0, pullback 144.9 -> 125.8 = 19.1 = 0.382 * 50.0
-    line = only_line(run(EXACT))
-    assert (line.a.bar_index, line.c.bar_index, line.d_bar_index) == (20, 29, 32)
-    less = list(EXACT)
-    less[29] = 126.0  # pullback 19.0 < 19.1
-    assert run(less).trendlines == ()
-
-
-def test_wick_or_equal_close_above_b_does_not_confirm_the_hl():
-    wick = BASE[:29] + [Bar(104.0, 106.1, high=109.0)]  # close = body of B, wick above
-    r = run(wick)
-    assert r.trendlines == () and r.states[-1].trend is DowTrend.NEUTRAL
-    line = only_line(run(wick + [Bar(106.0, 106.2)]))  # first close beyond the body of B
-    assert line.d_bar_index == 30
-
-
-def test_pullback_to_or_below_a_without_a_break_is_not_an_hl():
-    items = list(BASE)
-    items[26] = Bar(96.0, 94.85)  # body low 94.85 < A 94.9, close above 94.9 * 0.999
-    r = run(items)
-    assert r.trendlines == () and r.states[34].trend is DowTrend.NEUTRAL
-    # a later valid pullback joins the same A (owner: "HL cũ vẫn ở A")
-    line = only_line(run(items + [100, 103, 112]))
-    assert (line.a.bar_index, line.b.bar_index, line.c.bar_index) == (20, 30, 35)
-    assert line.d_bar_index == 37
-
-
-def test_pullback_ratio_is_locked():
-    assert load_tl_settings().pullback_min_ratio == 0.382
-    with pytest.raises(TlConfigError):
-        TlStrategySettings(pullback_min_ratio=0.5)
-
-
-def test_target_rules_are_locked():
-    s = load_tl_settings()
-    assert (s.target_min_net_rr, s.target_max_net_rr, s.target_offset_atr_mult) == (3.0, 4.0, 0.1)
-    assert s.target_zone == "nearest_confirmed_extreme_beyond_leg_top"
-    assert s.target_no_zone == "max_net_rr"
-    bad_values = (
-        {"target_min_net_rr": 2.0},
-        {"target_max_net_rr": 6.0},
-        {"target_offset_atr_mult": 0.0},
-        {"target_zone": "x"},
-        {"target_no_zone": "reject"},
-    )
-    for bad in bad_values:
-        with pytest.raises(TlConfigError):
-            TlStrategySettings(**bad)
+    assert r.states[31].protected.swing.bar_index == 26  # new HH 110 -> protected = C
 
 
 def test_1_close_through_line_without_breaking_protection_weakens_only():
@@ -216,11 +133,8 @@ AFTER_UP_BREAK = BASE + [Bar(99.5, 97.7), 96, 94, 97, 100, 97, 95, 93, 92]
 def test_5_after_an_up_break_a_bearish_abcd_gives_the_sell_line():
     r = run(AFTER_UP_BREAK)
     assert r.states[35].trend is DowTrend.NEUTRAL
-    # the break confirms the top 110 (bar 30); LL 94 + LH 100 only at the close below 93.9
-    assert r.states[35].sequence[-1].swing.bar_index == 30
-    assert r.states[41].trend is DowTrend.NEUTRAL
-    assert r.states[42].trend is DowTrend.DOWN
-    assert r.states[42].protected.swing.bar_index == 39  # the confirmed LH
+    assert r.states[40].trend is DowTrend.DOWN  # LH 100 + LL 94 confirmed after the break
+    assert r.states[40].protected.swing.bar_index == 30  # LH before the latest LL
     bear = only_line(r, LineDirection.BEARISH)
     assert (bear.a.bar_index, bear.b.bar_index, bear.c.bar_index) == (30, 37, 39)
     assert bear.d_bar_index == 42 and bear.status is LineStatus.ACTIVE
@@ -231,7 +145,7 @@ def test_6_after_a_down_break_a_bullish_abcd_gives_the_buy_line():
     r = run(mirror([Bar(m - 0.1, m + 0.1) if not isinstance(m, Bar) else m
                     for m in AFTER_UP_BREAK]))  # fmt: skip
     assert r.states[35].trend is DowTrend.NEUTRAL
-    assert r.states[41].trend is DowTrend.NEUTRAL and r.states[42].trend is DowTrend.UP
+    assert r.states[40].trend is DowTrend.UP
     bull = only_line(r, LineDirection.BULLISH)
     assert (bull.a.bar_index, bull.c.bar_index, bull.d_bar_index) == (30, 39, 42)
     assert only_line(r, LineDirection.BEARISH).status is LineStatus.INVALIDATED
@@ -321,9 +235,7 @@ def test_one_signal_per_approach_and_a_reset_bar_opened_after_the_touch():
 # -- no look-ahead, no repaint (TL2-017, TL2-018) -------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "items", [AFTER_UP_BREAK, BASE + [Bar(99.0, 98.5), 100, 103, 108, 111], SHALLOW, EXACT]
-)
+@pytest.mark.parametrize("items", [AFTER_UP_BREAK, BASE + [Bar(99.0, 98.5), 100, 103, 108, 111]])
 def test_10_cut_history_equals_the_full_run_viewed_at_the_cut(items):
     full = run(items)
     for k in range(18, len(items)):
@@ -345,3 +257,20 @@ def test_repository_config_loads_and_locked_values_are_checked():
         TlStrategySettings(touch_atr_mult=0.2)
     with pytest.raises(TlConfigError):
         TlStrategySettings(dow_break_pct=0.5)
+
+
+def test_target_rules_are_locked():
+    s = load_tl_settings()
+    assert (s.target_min_net_rr, s.target_max_net_rr, s.target_offset_atr_mult) == (3.0, 4.0, 0.1)
+    assert s.target_zone == "nearest_confirmed_extreme_beyond_leg_top"
+    assert s.target_no_zone == "max_net_rr"
+    bad_values = (
+        {"target_min_net_rr": 2.0},
+        {"target_max_net_rr": 6.0},
+        {"target_offset_atr_mult": 0.0},
+        {"target_zone": "x"},
+        {"target_no_zone": "reject"},
+    )
+    for bad in bad_values:
+        with pytest.raises(TlConfigError):
+            TlStrategySettings(**bad)

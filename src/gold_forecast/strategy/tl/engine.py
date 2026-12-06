@@ -175,9 +175,9 @@ class TlRunResult:
         return self.state_at(self.observed_until)
 
     def structure_at(self, t: pd.Timestamp) -> RiskStructureView:
-        """Risk view at ``t``: the confirmed structural pivots (TL2-021...024) labeled by the
-        Dow, available from their structural confirmation, **wick** prices (owner), and the
-        Protected HL / LH while the Dow defends it."""
+        """Risk view at ``t``: sequence swings labeled by the Dow (TL2-004/005), available from
+        their 3-bar confirmation, **wick** prices (owner), and the Protected HL / LH while the
+        Dow defends it."""
         i = self.last_index_at(t)
         bar = self.states[i] if 0 <= i < len(self.states) else None
         as_of = self.close_time(i) if bar is not None else t

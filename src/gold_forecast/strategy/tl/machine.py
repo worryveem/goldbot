@@ -6,21 +6,13 @@ One ``step`` = the close of one bar ``i``, in this fixed order (TL2-017):
    ``Close_i > Protected_LH * (1 + pct)``) -> NEUTRAL, the same-direction lines INVALIDATED
    (processed first: a bar that both pierces the line and breaks the protection gives
    INVALIDATED, never WEAKENED - TL2-014);
-2. body swings confirmed by this close (pivot ``i - 1``, TL2-001...003) -> confirmed
-   structure (TL2-021...024, DEC-STRAT-003): from the latest confirmed pivot ``Z`` the leg
-   extreme ``E`` (most extreme opposite swing after ``Z``) and the pullback ``R`` (most extreme
-   ``Z``-kind swing after ``E``) are tracked; a close strictly beyond the **body** of ``E``
-   confirms ``E`` and ``R`` when ``R`` is beyond ``Z``, the pullback ``E -> R`` is at least
-   0.382 of the leg ``Z -> E`` and ``E`` is beyond the previous confirmed extreme; otherwise
-   the pullback does not count and ``Z`` stays (owner: "HL cũ vẫn ở A"); a close beyond ``Z``
-   by ``dow_break_pct`` confirms ``E`` alone (the turn) -> labels, Dow state and Protected
-   level from the confirmed pivots only (TL2-005/006 as amended by TL2-024);
+2. body swings confirmed by this close (pivot ``i - 1``, TL2-001...003) -> alternating
+   sequence and labels (TL2-004, TL2-005) -> Dow state and Protected level (TL2-005/006);
 3. existing lines: Dow turned to the opposite direction -> INVALIDATED; ACTIVE line with the
    whole body of bar ``i`` beyond it -> WEAKENED (TL2-013);
-4. new line: born from a confirmed pair, ``A`` = the previous confirmed pivot ``Z``, ``B`` =
-   ``E``, ``C`` = ``R``, ``D`` = this bar (owner: "chỉ cần xác định được 2 HL là nối",
-   "chỉ kẻ trend AC khi xác nhận D") -> the previous live line of that direction SUPERSEDED
-   (TL2-009...011);
+4. new line: last two same-kind swings ``A``, ``C`` of the sequence with ``C`` beyond ``A``
+   and the first close beyond the swing ``B`` between them (owner: "phá được đỉnh là nối luôn
+   2 HL") -> line A-C, the previous live line of that direction SUPERSEDED (TL2-009...011);
 5. approaches: an ACTIVE line without a live approach is armed by a bar whose body lies
    wholly outside the band on the trading side, opened after the last touch (TL2-019).
 
@@ -132,14 +124,8 @@ class TlMachine:
         self.trend_since: pd.Timestamp | None = None
         self.protected: ProtectedLevel | None = None
         self.last_invalidation: int | None = None
-        self.sequence: tuple[SequenceSwing, ...] = ()  # confirmed structure (TL2-021...024)
-        self.swings: list[BodySwing] = []  # every 3-bar body swing (TL2-001...003)
-        self.anchor: SequenceSwing | None = None  # Z: latest confirmed pivot
-        self.prior: SequenceSwing | None = None  # Y: confirmed pivot before Z
-        self.extreme: BodySwing | None = None  # E: leg extreme after Z
-        self.pullback: BodySwing | None = None  # R: pullback after E
-        self.extreme_broken = False  # E closed beyond without a valid pullback
-        self.pending_lines: list[tuple[SequenceSwing, SequenceSwing, SequenceSwing]] = []
+        self.sequence: tuple[SequenceSwing, ...] = ()
+        self.swings: list[BodySwing] = []
         self.lines: dict[str, _Line] = {}
         self.used_pairs: set[tuple[str, str]] = set()
         self.states: list[BarState] = []
@@ -172,7 +158,6 @@ class TlMachine:
             raise IndexError("no bar left")
         self._invalidation(i)
         self._swings(i)
-        self._structure(i)
         self._existing_lines(i)
         self._new_lines(i)
         self._arm(i)
@@ -236,10 +221,11 @@ class TlMachine:
         if above(bl[j - 1], bl[j], t) and above(bl[i], bl[j], t):
             found.append(self._swing(PivotKind.LOW, j, i))
         if len(found) == 2 and self.sequence and self.sequence[-1].kind is PivotKind.HIGH:
-            found.reverse()  # outside bar: LOW after a HIGH (same pivot bar, order neutral)
+            found.reverse()  # outside bar: continue the alternation (LOW after a HIGH)
         for s in found:
             self.swings.append(s)
-            self._track(s, i)
+            self._add_to_sequence(s)
+            self._evaluate_trend(i)
 
     def _swing(self, kind: PivotKind, j: int, i: int) -> BodySwing:
         high = kind is PivotKind.HIGH
@@ -255,155 +241,82 @@ class TlMachine:
             confirmed_at=self.close_times[i],
         )
 
-    def _further(self, kind: PivotKind, a: float, b: float) -> bool:
-        """``a`` strictly beyond ``b`` in the direction of ``kind`` (HIGH: higher, LOW: lower)."""
-        return above(a, b, self.tick) if kind is PivotKind.HIGH else above(b, a, self.tick)
-
-    def _label(self, price: float, kind: PivotKind) -> tuple[StructureLabel, str | None]:
-        """HH / HL / LH / LL / EH / EL vs the previous **confirmed** pivot of the same kind."""
-        previous = next((x.swing for x in reversed(self.sequence) if x.kind is kind), None)
+    def _label(self, s: BodySwing, previous: BodySwing | None) -> tuple[StructureLabel, str | None]:
         if previous is None:
             return StructureLabel.FIRST, None
-        diff = normalized_difference(price, previous.body_price, self.tick)
+        diff = normalized_difference(s.body_price, previous.body_price, self.tick)
         if diff > 0:
-            return _HIGHER[kind], previous.swing_id
+            return _HIGHER[s.kind], previous.swing_id
         if diff < 0:
-            return _LOWER[kind], previous.swing_id
-        return _EQUAL[kind], previous.swing_id
+            return _LOWER[s.kind], previous.swing_id
+        return _EQUAL[s.kind], previous.swing_id
 
-    def _confirm(self, s: BodySwing, i: int) -> SequenceSwing:
-        label, ref = self._label(s.body_price, s.kind)
-        x = SequenceSwing(
-            swing=s,
-            label=label,
-            compared_to=ref,
-            sequence=len(self.sequence),
-            confirmed_index=i,
-            confirmed_at=self.close_times[i],
-        )
-        self.sequence = (*self.sequence, x)
-        return x
+    def _add_to_sequence(self, s: BodySwing) -> None:
+        seq = list(self.sequence)
+        if seq and seq[-1].kind is s.kind:
+            last = seq[-1].swing
+            diff = normalized_difference(s.body_price, last.body_price, self.tick)
+            more_extreme = diff >= 0 if s.kind is PivotKind.HIGH else diff <= 0
+            if not more_extreme:
+                return  # a less extreme same-kind swing does not enter the sequence
+            seq.pop()  # TL2-004: keep the more extreme, the later one on a tie
+        previous = next((x.swing for x in reversed(seq) if x.kind is s.kind), None)
+        label, ref = self._label(s, previous)
+        number = seq[-1].sequence + 1 if seq else 0
+        seq.append(SequenceSwing(s, label, ref, number, s.confirmed_index, s.confirmed_at))
+        self.sequence = tuple(seq)
 
-    def _track(self, s: BodySwing, i: int) -> None:
-        """Fold one body swing into the leg of the anchor ``Z`` (TL2-021...023).
+    def _latest(self, kind: PivotKind) -> tuple[int, SequenceSwing] | None:
+        for k in range(len(self.sequence) - 1, -1, -1):
+            if self.sequence[k].kind is kind:
+                return k, self.sequence[k]
+        return None
 
-        ``E`` = the most extreme opposite-kind swing after ``Z`` (a strictly further one
-        replaces it and restarts the pullback); ``R`` = the most extreme ``Z``-kind swing after
-        ``E`` (the later one on a tie). The very first swing seeds ``Z`` (label FIRST).
-        """
-        z = self.anchor
-        if z is None:
-            self.anchor = self._confirm(s, i)
-            return
-        if s.bar_index <= z.swing.bar_index:
-            return
-        if s.kind is not z.kind:
-            e = self.extreme
-            if e is None or self._further(s.kind, s.body_price, e.body_price):
-                self.extreme, self.pullback, self.extreme_broken = s, None, False
-            return
-        e, r = self.extreme, self.pullback
-        if e is None or self.extreme_broken or s.bar_index <= e.bar_index:
-            return
-        if r is None or not self._further(e.kind, s.body_price, r.body_price):
-            self.pullback = s
-
-    def _reanchor(self, z: SequenceSwing, i: int) -> None:
-        """New anchor ``Z``: rebuild ``E`` / ``R`` from the swings already confirmed after it."""
-        self.prior, self.anchor = self.anchor, z
-        self.extreme = self.pullback = None
-        self.extreme_broken = False
-        k = len(self.swings)
-        while k > 0 and self.swings[k - 1].bar_index > z.swing.bar_index:
-            k -= 1
-        for s in self.swings[k:]:
-            self._track(s, i)
-
-    def _structure(self, i: int) -> None:
-        """Confirmation events of the close of bar ``i`` (TL2-021...024).
-
-        Turn: a close beyond ``Z`` by ``dow_break_pct`` (the TL2-007 formula, so in a trend it
-        is the Dow break itself) confirms ``E``. Continuation (owner: "1 điểm chỉ xác nhận là
-        HL khi từ điểm đó là chân sóng phá HH cũ", close beyond the **body**): a close strictly
-        beyond ``E`` confirms ``E`` + ``R`` when ``E`` is beyond the previous confirmed extreme
-        ``Y``, ``R`` beyond ``Z`` and ``|E - R| >= pullback_min_ratio * |E - Z|``; else ``E`` is
-        absorbed (owner: "nếu không hồi đủ thì không tính là hồi và HL cũ vẫn ở A").
-        """
-        close, pct = float(self.closes[i]), self.settings.dow_break_pct
-        ratio = self.settings.pullback_min_ratio
-        for _ in range(4):  # each event re-anchors; a few events per close at most
-            z, e = self.anchor, self.extreme
-            if z is None or e is None:
-                return
-            if z.kind is PivotKind.LOW:
-                turn = above(z.swing.body_price * (1.0 - pct), close, self.tick)
-            else:
-                turn = above(close, z.swing.body_price * (1.0 + pct), self.tick)
-            if turn:  # a turn never starts a trend: only a confirmed pair does (TL2-024)
-                self._reanchor(self._confirm(e, i), i)
-                continue
-            if self.extreme_broken or not self._further(e.kind, close, e.body_price):
-                return
-            y = self.prior
-            if y is not None and not self._further(e.kind, e.body_price, y.swing.body_price):
-                return  # the leg has not passed the previous extreme yet
-            r = self.pullback
-            valid = (
-                r is not None
-                and self._further(e.kind, r.body_price, z.swing.body_price)
-                and not above(
-                    ratio * abs(e.body_price - z.swing.body_price),
-                    abs(e.body_price - r.body_price),
-                    self.tick,
-                )
-            )
-            if not valid:
-                self.extreme_broken, self.pullback = True, None
-                return
-            confirmed_e = self._confirm(e, i)
-            confirmed_r = self._confirm(r, i)
-            self.prior, self.anchor = z, confirmed_e
-            self._reanchor(confirmed_r, i)
-            self._evaluate_trend(i)
-            self.pending_lines.append((z, confirmed_e, confirmed_r))
-
-    def _evaluate_trend(self, i: int) -> None:
-        """Dow state after a confirmed pair, from the confirmed pivots only (TL2-005 / TL2-008 /
-        TL2-024): a bull pair gives HH + HL -> UP, a bear pair LL + LH -> DOWN."""
-        high = next((x for x in reversed(self.sequence) if x.kind is PivotKind.HIGH), None)
-        low = next((x for x in reversed(self.sequence) if x.kind is PivotKind.LOW), None)
-        if high is None or low is None:
-            return
-        if self.trend is DowTrend.NEUTRAL:
-            if self.last_invalidation is not None and i <= self.last_invalidation:
-                return  # TL2-008: a new trend needs structure confirmed after the break
-            if high.label is StructureLabel.HH and low.label is StructureLabel.HL:
-                self._set_trend(DowTrend.UP, i)
-            elif high.label is StructureLabel.LH and low.label is StructureLabel.LL:
-                self._set_trend(DowTrend.DOWN, i)
-            else:
-                return
-            self.events.append({"bar_index": i, "event": f"DOW_{self.trend.value}"})
-        self._protect(i)
-
-    def _protect(self, i: int) -> None:
-        """Protected HL (UP) / LH (DOWN) = the anchor ``Z``, the confirmed pivot whose wave
-        closed beyond the previous extreme ``Y`` (TL2-006 as amended by TL2-024)."""
-        if self.trend is DowTrend.NEUTRAL:
-            return
-        z, y = self.anchor, self.prior
-        want = PivotKind.LOW if self.trend is DowTrend.UP else PivotKind.HIGH
-        if z is None or y is None or z.kind is not want:
-            return
-        if self.protected is not None and self.protected.swing.swing_id == z.swing.swing_id:
-            return
-        self.protected = ProtectedLevel(
-            swing=z.swing,
-            role="PROTECTED_HL" if self.trend is DowTrend.UP else "PROTECTED_LH",
-            led_to_swing_id=y.swing.swing_id,
+    def _protection_for(self, trend: DowTrend, i: int) -> ProtectedLevel | None:
+        """UP: swing low directly preceding the latest HH; DOWN: high before the latest LL."""
+        kind = PivotKind.HIGH if trend is DowTrend.UP else PivotKind.LOW
+        found = self._latest(kind)
+        if found is None or found[0] == 0:
+            return None
+        k, extreme = found
+        before = self.sequence[k - 1].swing
+        return ProtectedLevel(
+            swing=before,
+            role="PROTECTED_HL" if trend is DowTrend.UP else "PROTECTED_LH",
+            led_to_swing_id=extreme.swing.swing_id,
             designated_at=self.close_times[i],
             designated_index=i,
         )
+
+    def _evaluate_trend(self, i: int) -> None:
+        high, low = self._latest(PivotKind.HIGH), self._latest(PivotKind.LOW)
+        if high is None or low is None:
+            return
+        h, lo = high[1], low[1]
+        if self.trend is DowTrend.NEUTRAL:
+            completing = max(h.swing.confirmed_index, lo.swing.confirmed_index)
+            fresh = self.last_invalidation is None or completing > self.last_invalidation
+            if not fresh:
+                return  # TL2-008: a new trend needs structure confirmed after the break
+            if h.label is StructureLabel.HH and lo.label is StructureLabel.HL:
+                self._set_trend(DowTrend.UP, i)
+            elif h.label is StructureLabel.LH and lo.label is StructureLabel.LL:
+                self._set_trend(DowTrend.DOWN, i)
+            else:
+                return
+            self.protected = self._protection_for(self.trend, i)
+            self.events.append({"bar_index": i, "event": f"DOW_{self.trend.value}"})
+            return
+        extreme = h if self.trend is DowTrend.UP else lo
+        wanted = StructureLabel.HH if self.trend is DowTrend.UP else StructureLabel.LL
+        if extreme.label is wanted:
+            new = self._protection_for(self.trend, i)
+            if new is not None and (
+                self.protected is None
+                or new.swing.swing_id != self.protected.swing.swing_id
+                or new.led_to_swing_id != self.protected.led_to_swing_id
+            ):
+                self.protected = new
 
     def _set_trend(self, trend: DowTrend, i: int) -> None:
         self.trend = trend
@@ -431,18 +344,29 @@ class TlMachine:
 
     # -- 4. new lines ---------------------------------------------------------------------------
     def _new_lines(self, i: int) -> None:
-        """Lines of the pairs confirmed at this close: A = previous ``Z``, B = ``E``, C = ``R``,
-        D = bar ``i`` (TL2-009...011; never against the Dow - TL2-016)."""
-        pending, self.pending_lines = self.pending_lines, []
-        for a, b, c in pending:
-            self._create_line(a.swing, b.swing, c.swing, i)
+        self._try_line(LineDirection.BULLISH, i)
+        self._try_line(LineDirection.BEARISH, i)
 
-    def _create_line(self, a: BodySwing, b: BodySwing, c: BodySwing, i: int) -> None:
-        bull = c.kind is PivotKind.LOW
-        direction = LineDirection.BULLISH if bull else LineDirection.BEARISH
+    def _try_line(self, direction: LineDirection, i: int) -> None:
+        bull = direction is LineDirection.BULLISH
         if self.trend is (DowTrend.DOWN if bull else DowTrend.UP):
             return  # a line against the Dow is never born (TL2-016)
-        if a.kind is not c.kind or (a.swing_id, c.swing_id) in self.used_pairs:
+        kind = PivotKind.LOW if bull else PivotKind.HIGH
+        idx = [k for k, x in enumerate(self.sequence) if x.kind is kind]
+        if len(idx) < 2:
+            return
+        ka, kc = idx[-2], idx[-1]
+        if kc - ka != 2:
+            return
+        a, b, c = (self.sequence[k].swing for k in (ka, ka + 1, kc))
+        if (a.swing_id, c.swing_id) in self.used_pairs or c.confirmed_index > i:
+            return
+        t, close = self.tick, float(self.closes[i])
+        if bull and not (above(c.body_price, a.body_price, t) and above(close, b.body_price, t)):
+            return
+        if not bull and not (
+            above(a.body_price, c.body_price, t) and above(b.body_price, close, t)
+        ):
             return
         self.used_pairs.add((a.swing_id, c.swing_id))
         created = self.close_times[i]

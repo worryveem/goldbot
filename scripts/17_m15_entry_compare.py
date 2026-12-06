@@ -3,15 +3,15 @@
 Owner request 2026-12-06: compare the Trendline Strategy V2 entry (TL2-019, touch of the A-C
 line) with an entry without trendline that uses only the Dow structure, entering at the
 0.382 retracement of the current leg. **Only the entry differs**; everything else is the
-production code unchanged: confirmed Dow structure (DEC-STRAT-003, TL2-021...024), touch band
+production code unchanged: Dow structure (TL2-004...008, DEC-STRAT-005), touch band
 ``h = max(0.10 ATR14, 2 spread, 2 tick)`` frozen at the setup, Risk Engine (``TlRiskEngine``:
 worst-case entry, SL below the wick of the latest confirmed HL / LH + buffer, 4 ATR limit,
 zone take profit capped at net 4R, net R:R >= 3, fees - DEC-STRAT-004, TL2-025...028), Signal
 Engine (one signal per setup) and the BT-001...BT-008 exit simulation (``run_touches``).
 
 Dow pullback setup (agent interpretation, research only, not a rule):
-* Dow UP, Z = latest confirmed pivot (the Protected HL), E = the leg extreme the structure
-  tracks after Z (highest 3-bar body swing, not yet absorbed by a shallow pullback).
+* Dow UP, Z = the Protected HL (TL2-006), E = the latest high of the alternating sequence
+  after Z (the HH of the current leg, TL2-004).
 * Level = E_body - 0.382 x (E_body - Z_body) (body prices, like TL2-022). DOWN symmetric.
 * The setup is armed at the close of a bar whose body lies wholly beyond the band
   ``[level - h, level + h]`` on the trading side (the TL2 arming rule); a bar touches when
@@ -76,22 +76,23 @@ def _load_backtest_script():  # noqa: ANN202
 
 
 def _setup(m: TlMachine) -> tuple[tuple[str, str], Side, float] | None:
-    """Current Dow pullback setup of the machine: ``((Z id, E id), side, level)`` or None."""
-    z, e = m.anchor, m.extreme
-    if m.trend is DowTrend.NEUTRAL or z is None or e is None or m.extreme_broken:
+    """Current Dow pullback setup of the machine: ``((Z id, E id), side, level)`` or None.
+
+    Z = the Protected HL (UP) / LH (DOWN), E = the latest high (UP) / low (DOWN) of the
+    alternating sequence after Z (the HH / LL of the current leg, TL2-004...006)."""
+    p = m.protected
+    if m.trend is DowTrend.NEUTRAL or p is None:
         return None
-    if m.trend is DowTrend.UP:
-        if z.kind is not PivotKind.LOW or e.kind is not PivotKind.HIGH:
-            return None
-        side = Side.BUY
-    else:
-        if z.kind is not PivotKind.HIGH or e.kind is not PivotKind.LOW:
-            return None
-        side = Side.SELL
-    ze, eb = z.swing.body_price, e.body_price
+    side = Side.BUY if m.trend is DowTrend.UP else Side.SELL
+    kind = PivotKind.HIGH if side is Side.BUY else PivotKind.LOW
+    z = p.swing
+    e = next((x.swing for x in reversed(m.sequence) if x.kind is kind), None)
+    if e is None or e.bar_index <= z.bar_index:
+        return None
+    ze, eb = z.body_price, e.body_price
     if (side is Side.BUY and eb <= ze) or (side is Side.SELL and eb >= ze):
         return None
-    return (z.swing.swing_id, e.swing_id), side, eb - RATIO * (eb - ze)
+    return (z.swing_id, e.swing_id), side, eb - RATIO * (eb - ze)
 
 
 def _touch(
@@ -159,6 +160,7 @@ def replay_dow_pullback(
     basis, tick = spec.price_source.value, machine.tick
     events: list[TouchEvent] = []
     final: dict[str, Approach] = {}
+    final_keys: set[tuple[str, str]] = set()
     live_at: list[Approach | None] = []
     key = level = None
     live: Approach | None = None
@@ -176,8 +178,8 @@ def replay_dow_pullback(
         machine.step()
         setup = _setup(machine)
         new_key = setup[0] if setup else None
-        if new_key != key:
-            key, live, armed = new_key, None, False
+        if new_key != key:  # a (Z, E) pair already armed once is never armed again
+            key, live, armed = new_key, None, new_key in final_keys
             level = setup[2] if setup else None
         if setup is not None and not armed:
             side = setup[1]
@@ -203,6 +205,7 @@ def replay_dow_pullback(
                         tick_size=tick,
                     )
                     final[live.approach_id] = live
+                    final_keys.add(key)
                     armed = True
         live_at.append(live)
     run = _result(series, spec, settings, analysis_start_utc, "UNVERIFIED", machine, problems)

@@ -5,6 +5,46 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – DEC-STRAT-005: cấu trúc TL2 bản đầu + luật RR mới, backtest 1 năm M15 BTCUSDT
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Toàn bộ test | `pytest` | 0 | **PASS – 2664 passed / 6 skipped** (MT5). Test cấu trúc khôi phục từ `885399b`; bỏ các test riêng của DEC-STRAT-003 (pullback 0,382, turn); giữ test luật TP (TL2-025…028) |
+| Lint | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | PASS |
+| Backtest 1 năm | `python scripts/17_m15_entry_compare.py --end 2026-12-05 --days 365` | 0 | Xem bảng dưới. 712 s (Risk dựng lại toàn bộ dãy swing ở mỗi lần đánh giá, O(n²)) |
+
+Dữ liệu: BTCUSDT M15, 2025-12-05 → 2026-12-05 (35 040 nến), chỉ archive data.binance.vision, phí 0,05 %/chiều, mô hình nến OHLC. Hai phương pháp chỉ khác entry:
+- **Trendline:** chạm đường A-C.
+- **Dow 0,382:** mức = thân HH − 0,382 × (thân HH − thân Protected HL); DOWN đối xứng. Diễn giải của agent, chỉ để nghiên cứu: mỗi cặp (Protected, HH) arm một lần, khi thân nến nằm hẳn ngoài dải.
+
+| | Trendline | Dow 0,382 |
+|---|---|---|
+| Đường / setup | 1 311 đường | 2 092 setup |
+| Chạm | 1 072 | 1 257 |
+| Risk loại | 694 (R:R < 3: 661, SL/TP chạm trước entry: 175, SL > 4 ATR: 30) | 848 (R:R < 3: 787, SL/TP trước entry: 93, SL > 4 ATR: 80) |
+| **Lệnh** | **378** (188 BUY / 190 SELL, 7,3/tuần) | **409** (205 / 204, 7,8/tuần) |
+| **WR** | **16,4 %** (62 / 316) | **15,6 %** (64 / 345) |
+| **PF** | **0,78** | **0,74** |
+| Kỳ vọng | −0,19R/lệnh | −0,22R/lệnh |
+| Net | −70,2R (−351 USDT) | −90,9R (−455 USDT) |
+| Max DD | 99,9R | 103,9R |
+| IS (70 %) | 264 lệnh, WR 13,6 %, PF 0,62, −85,9R | 291 lệnh, WR 15,1 %, PF 0,70, −72,9R |
+| OOS (30 %) | 114 lệnh, WR 22,8 %, PF 1,18, +15,7R | 118 lệnh, WR 16,9 %, PF 0,82, −18,0R |
+| TP | 4R không vùng 304, 4R giới hạn 45, vùng 29 | 347 / 32 / 30 |
+| Thoát | 316 SL / 62 TP | 345 SL / 64 TP |
+
+Đọc kết quả:
+- R:R net trung bình khoảng 3,96, nên WR hòa vốn khoảng 20 %. Cả hai đều dưới mức đó.
+- Phần lớn lệnh (80–85 %) có TP 4R vì không có đỉnh/đáy cũ vượt đỉnh sóng trong 300 nến.
+- Trendline nhỉnh hơn Dow 0,382 một chút, nhưng chênh lệch nhỏ so với độ dao động. Riêng 30 % cuối, trendline dương (PF 1,18) trong khi 70 % đầu âm nặng, nên chưa thể coi là ổn định.
+- So với bản TL2 đầu với luật 2R (3 tháng: WR 32 %, PF 0,94): R:R cao hơn thì WR giảm tương ứng, kết quả tổng vẫn âm.
+
+Chưa kiểm chứng: realtime entry, coin khác, khớp lệnh trên M1. Không có kết luận về lợi nhuận (BT-008).
+
+---
+
 ## 2026-12-06 – Backtest 1 năm M15 BTCUSDT: entry trendline vs entry Dow 0,382 (luật DEC-STRAT-003/004)
 
 Môi trường: Windows 11, `.venv`. Dữ liệu: chỉ archive data.binance.vision (không gọi API Binance), BTCUSDT M15, 2025-12-05 → 2026-12-05 (35 040 nến, warm-up ATR 7 ngày). Phí 0,05 %/chiều (`risk.fees`). Không chạy bot, không gửi Telegram, không ghi ledger.

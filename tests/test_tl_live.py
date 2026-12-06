@@ -23,7 +23,7 @@ from gold_forecast.strategy.risk import load_leverage_settings, load_risk_settin
 from gold_forecast.strategy.risk.models import OpposingLevel, RiskStatus, StopSource, TargetRule
 from gold_forecast.strategy.risk.pricing import CostModel
 from gold_forecast.strategy.swing.models import PivotKind
-from gold_forecast.strategy.tl import DowTrend, LineStatus, TlRiskEngine
+from gold_forecast.strategy.tl import LineStatus, TlRiskEngine
 from gold_forecast.strategy.tl.risk import plan_zone_target
 from gold_forecast.strategy.trendline.filters import Side
 from tl_fixtures import (
@@ -52,13 +52,13 @@ def zone_scenario(top: float = 1400.0) -> list:
     return WARMUP + [
         500, 900, top,  # 16..18: old top (resistance zone)
         1100, 700, 450,  # 19..21: L1 450
-        600, lh1,  # 22..23: LH1 (pullback >= 0.382 of top -> L1)
-        600, 440,  # 24..25: close below L1 -> L1 / LH1 confirmed
+        600, lh1,  # 22..23: LH1
+        600, 440,  # 24..25: lower low
         420, 400,  # 26..27: bottom A 400
-        550, 700, lh1 + 10,  # 28..30: close beyond LH1 * 1.001 -> A confirmed (turn)
+        550, 700, lh1 + 10,  # 28..30: close beyond LH1 (higher high after the bottom A)
         b,  # 31: B
         700, 600, 520,  # 32..34: C 520
-        600, 700, d,  # 35..37: close beyond B -> HH B + HL C, line A-C (D = 37)
+        600, 700, d,  # 35..37: close beyond B -> line A-C (D = 37)
         890, 830, 765, 705, 668,  # 38..42: leg top 890, pullback toward the line
     ]  # fmt: skip
 
@@ -108,7 +108,7 @@ def test_risk_stop_is_below_the_wick_of_the_latest_hl_and_tp_at_the_old_resistan
     assert plan.stop.price == pytest.approx(519.4)  # wick of C (body low 519.9)
     buffer = max(RISK.buffer_atr_mult * plan.atr14, ev.spread_used, 2 * 0.1)
     assert plan.sl_buffer == pytest.approx(buffer)
-    # TL2-026/027: nearest old confirmed high above the leg top 890.1 = the top 1400 (bar 18),
+    # TL2-026/027: nearest old sequence high above the leg top 890.1 = the top 1400 (bar 18),
     # TP = its body 1400.1 - 0.10 * ATR14, rounded toward the entry
     assert plan.extension_level.pivot_bar_index == 18
     assert plan.extension_level.price == pytest.approx(1400.1)
@@ -172,18 +172,6 @@ def test_zone_target_is_capped_at_net_4r_and_4r_without_zone(side):
     assert none.rule is TargetRule.TP_4R_NO_ZONE and none.tp == none.tp_max and none.zone is None
     reward = costs.reward(entry, none.tp) / costs.risk(entry, stop)
     assert 3.95 < reward <= 4.0  # rounded toward the entry: never beyond net 4R
-
-
-def test_turn_never_starts_a_trend_only_a_confirmed_pair_does():
-    r = run(READY)
-    # bar 30 closes above LH 820 * 1.001: the bottom 400 is confirmed (LL after LH) but the
-    # Dow must not turn DOWN at a bullish turn; UP comes with the pair HH B + HL C at D (37)
-    s30 = r.states[30]
-    assert [(x.label.value, x.swing.bar_index) for x in s30.sequence[-2:]] == [
-        ("LH", 23), ("LL", 27),
-    ]  # fmt: skip
-    assert all(st.trend is DowTrend.NEUTRAL for st in r.states[:37])
-    assert r.states[37].trend is DowTrend.UP
 
 
 def test_sell_target_is_the_nearest_old_low_below_the_leg_bottom_symmetric():

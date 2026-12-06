@@ -9,13 +9,13 @@ RISK-004, pre-entry RISK-017) and its ``finish`` (the same ``RiskPlan``). Only t
 identification of the setup differs (an approach instead of an Entry candidate) and the Dow
 alignment reads the strategy's own Dow (TL2-016).
 
-Mapping (owner decisions, DEC-STRAT-002 / 003): structural pivots = the confirmed pivots
-(TL2-021...024) with their **wick** price ("SL đặt ngay dưới râu" of the latest HL / LH,
-RISK-015); Protected HL / LH = TL2-024; setup creation = arming of the approach (ATR14,
+Mapping (owner decisions, DEC-STRAT-002 / 005): structural pivots = the swings of the
+alternating sequence (TL2-004) with their **wick** price ("SL đặt ngay dưới râu" of the latest
+HL / LH, RISK-015); Protected HL / LH = TL2-006; setup creation = arming of the approach (ATR14,
 300-bar window and RISK-017 window start there, RISK-013 / RISK-018).
 
 Take profit (owner, DEC-STRAT-004, TL2-025...028) replaces RISK-004 (2.0) / RISK-005 /
-RISK-006 / RISK-011 / RISK-012 for M15: the target is the nearest old confirmed high (BUY) /
+RISK-006 / RISK-011 / RISK-012 for M15: the target is the nearest old sequence high (BUY) /
 low (SELL) beyond the leg top - the most extreme body since the stop pivot ("không đặt tp ở
 HH cũ") - in the RISK-009 window, at its body edge minus (BUY) / plus (SELL) 0.10 ATR14,
 capped at net 4R; without such a zone the target is net 4R (TL2-028, owner: "vẫn ưu tiên RR
@@ -237,7 +237,7 @@ class _TlAssessment(_Assessment):
 
         Leg top = the highest body high (BUY; SELL: lowest body low) of the closed bars from the
         stop pivot bar to the state bar ``idx`` (the old HH the trade expects to be broken).
-        Zone = the confirmed HIGH (BUY) / LOW (SELL) pivot of the structure known at the setup
+        Zone = the HIGH (BUY) / LOW (SELL) swing of the sequence known at the setup
         creation (arming) whose pivot bar lies in the RISK-009 window ending at the creation bar
         and whose **body** is strictly beyond the leg top; the nearest one in price wins. The
         target itself is chosen by ``plan_zone_target`` (zone, capped at net 4R; no zone ->

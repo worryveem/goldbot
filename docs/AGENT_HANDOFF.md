@@ -56,6 +56,10 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
     - Báo cáo: [TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md](TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md).
   - Kết luận chung: trên M15 chưa tìm được điểm vào nào có lợi thế trước phí. Phí taker (khoảng 0,1–0,25R/lệnh) quyết định kết quả.
   - Script thử nhanh (`fastsim.py`, `exp2.py` có cờ bỏ qua kiểm tra H4) nằm trong scratchpad của phiên trước và có thể đã mất. Chỉ `16_dow_pullback_backtest.py` nằm trong repo.
+- **2026-12-06 – DEC-STRAT-005 (chủ dự án): M15 quay lại cấu trúc TL2 bản đầu (`885399b`, dãy swing xen kẽ TL2-004…006), giữ luật RR mới TL2-025…028.** TL2-021…024 WITHDRAWN, Q-116 đóng. `machine.py` khôi phục; `sequence: alternating_keep_extreme_later_on_tie`, bỏ `pullback_min_ratio`; `RULE_VERSION` TL2-1.4. 2664 passed.
+  - Backtest 1 năm BTCUSDT M15 (`scripts/17_m15_entry_compare.py`): trendline 378 lệnh, WR 16,4 %, PF 0,78, −70R; Dow 0,382 có 409 lệnh, WR 15,6 %, PF 0,74, −91R. WR hòa vốn khoảng 20 % (R:R net ≈ 3,96). 80–85 % lệnh có TP 4R vì không có vùng cũ trong 300 nến.
+  - Hướng tiếp theo do chủ dự án quyết định. M15 vẫn chưa nên bật tín hiệu.
+  - Lưu ý hiệu năng: `TlRunResult.structure_at` dựng lại toàn bộ dãy swing ở mỗi lần đánh giá Risk, nên backtest 1 năm mất khoảng 12 phút.
 - **2026-12-06 – Backtest 1 năm M15 BTCUSDT theo luật mới (TEST_REPORT cùng ngày):** `scripts/17_m15_entry_compare.py`. Entry trendline vs entry Dow 0,382; ngoài entry, mọi phần dùng chung code production. Kết quả: trendline 3 lệnh (0 thắng, −3R), Dow 0,382 có 0 lệnh (5 lần chạm đều bị loại `sl_exceeds_max_atr`).
   - Nguyên nhân: cấu trúc TL2-021…024 chỉ xác nhận 18 pivot/năm, Dow NEUTRAL 66 % thời gian. Sóng quá lớn nên SL dưới Z cách 6–73 ATR, vượt giới hạn 4 ATR.
   - Chờ chủ dự án quyết định hướng tiếp theo. Mặc định backtest từ nay: data.binance.vision, 1 năm, BTCUSDT.
@@ -203,6 +207,10 @@ python scripts/11_telegram.py --preview
 **Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-12-06 – DEC-STRAT-005: quay lại cấu trúc WR 32 % + luật RR mới
+
+- Chủ dự án: "quay lại bản winrate 32% và theo luật RR mới". Agent khôi phục cấu trúc `885399b`, giữ TP vùng / 4R / R:R ≥ 3, sửa script 17 cho cấu trúc cũ (Z = Protected, E = HH/LL mới nhất của dãy; mỗi cặp chỉ arm một lần). Chạy backtest 1 năm. Kết quả ở TEST_REPORT. Commit, không push.
 
 ### 2026-12-06 – Backtest 1 năm: trendline vs Dow 0,382 (M15 BTCUSDT)
 

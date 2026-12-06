@@ -2,7 +2,7 @@
 
 - **Ngày:** 2026-12-06
 - **Người quyết định:** chủ dự án, trong phiên làm việc (hình A-B-C-D xu hướng tăng; xu hướng giảm đối xứng).
-- **Trạng thái:** các điểm chủ dự án trả lời: **LOCKED (chủ dự án)**. Diễn giải của agent (§4): **PROPOSED** (Q-116).
+- **Trạng thái:** **WITHDRAWN** từ 2026-12-06 bởi [DEC-STRAT-005](DEC-STRAT-005.md) (chủ dự án quay lại cấu trúc TL2 bản đầu). Trước đó: LOCKED (chủ dự án), diễn giải PROPOSED (Q-116, nay đóng).
 - **Phạm vi:** chỉ khung **M15** (TL2). H1/H4 giữ nguyên V1.1.
 - **Mốc trước khi sửa:** commit `885399b` (TL2 bản cũ; backtest 3 tháng BTCUSDT M15: 25 lệnh, win rate 32 %, PF 0,94).
 

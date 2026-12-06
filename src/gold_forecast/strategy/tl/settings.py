@@ -1,9 +1,7 @@
 """Settings of the Trendline Strategy V2 (DEC-STRAT-002, TL2-001...TL2-020).
 
 Only ``dow_break_pct`` (TL2-007: 0.1 % of the Protected Swing, "configurable after the
-backtest") is chosen in ``configs/strategy.yaml`` section ``trendline_strategy``. The minimum
-pullback ratio 0.382 (TL2-022, owner DEC-STRAT-003) is verified like the other LOCKED values.
-The touch
+backtest") is chosen in ``configs/strategy.yaml`` section ``trendline_strategy``. The touch
 band half width restates TREND-011 / ENTRY-003 (``max(0.10*ATR14, 2*spread, 2*tick)``) and the
 ATR period restates SWING-016 / RISK-013: they are **verified, not chosen** - a different
 value is refused (changed only through STRATEGY_RULES §9).
@@ -20,13 +18,12 @@ from typing import Any
 from gold_forecast.config import load_strategy_config
 from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
 
-RULE_VERSION = "TL2-1.3"
-ALGORITHM_ID = "tl2_body3_structure_pullback0382_v2"
+RULE_VERSION = "TL2-1.4"
+ALGORITHM_ID = "tl2_body3_abcd_v1"
 SECTION = "trendline_strategy"
 
 LOCKED_SWING = "body_3_bar"  # TL2-001...003
-LOCKED_SEQUENCE = "confirmed_by_close_beyond_extreme"  # TL2-021...024 (replaces TL2-004)
-LOCKED_PULLBACK_MIN_RATIO = 0.382  # TL2-022 (owner: Fibonacci 0.382 of the leg)
+LOCKED_SEQUENCE = "alternating_keep_extreme_later_on_tie"  # TL2-004 (restored, DEC-STRAT-005)
 LOCKED_TARGET_MIN_NET_RR = 3.0  # TL2-025 (owner: "phải là 1:3 hoặc 1:4", no upper limit)
 LOCKED_TARGET_ZONE = "nearest_confirmed_extreme_beyond_leg_top"  # TL2-026 (owner)
 LOCKED_TARGET_OFFSET_ATR_MULT = 0.10  # TL2-027 (owner: below the body edge of the old high)
@@ -61,7 +58,6 @@ class TlStrategySettings:
     dow_break_pct: float = 0.001
     swing: str = LOCKED_SWING
     sequence: str = LOCKED_SEQUENCE
-    pullback_min_ratio: float = LOCKED_PULLBACK_MIN_RATIO
     target_min_net_rr: float = LOCKED_TARGET_MIN_NET_RR
     target_zone: str = LOCKED_TARGET_ZONE
     target_offset_atr_mult: float = LOCKED_TARGET_OFFSET_ATR_MULT
@@ -86,8 +82,7 @@ class TlStrategySettings:
             raise TlConfigError(f"dow_break_pct must be in [0, {MAX_DOW_BREAK_PCT}), got {pct!r}")
         object.__setattr__(self, "dow_break_pct", float(pct))
         _locked("swing", self.swing, LOCKED_SWING, "TL2-001...003")
-        _locked("sequence", self.sequence, LOCKED_SEQUENCE, "TL2-021...024")
-        _locked("pullback_min_ratio", self.pullback_min_ratio, LOCKED_PULLBACK_MIN_RATIO, "TL2-022")
+        _locked("sequence", self.sequence, LOCKED_SEQUENCE, "TL2-004")
         _locked("targets.min_net_rr", self.target_min_net_rr, LOCKED_TARGET_MIN_NET_RR, "TL2-025")
         _locked("targets.zone", self.target_zone, LOCKED_TARGET_ZONE, "TL2-026")
         _locked(
@@ -138,7 +133,6 @@ class TlStrategySettings:
             "dow_break_pct",
             "swing",
             "sequence",
-            "pullback_min_ratio",
             "line_trigger",
             "axis",
         )
@@ -156,7 +150,6 @@ class TlStrategySettings:
             dow_break_pct=section["dow_break_pct"],
             swing=section["swing"],
             sequence=section["sequence"],
-            pullback_min_ratio=section["pullback_min_ratio"],
             line_trigger=section["line_trigger"],
             axis=section["axis"],
             touch_atr_mult=band.get("atr_mult"),

@@ -406,6 +406,11 @@ Mẫu một mục mới:
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
 
+## DEC-STRAT-005 – M15 quay lại cấu trúc TL2 bản đầu, giữ luật lệnh DEC-STRAT-004
+
+- Ngày 2026-12-06. Chủ dự án: "thôi được rồi quay lại bản winrate 32% và theo luật RR mới": **LOCKED (chủ dự án)**.
+- TL2-021…024 (DEC-STRAT-003) WITHDRAWN; TL2-004 và văn bản gốc TL2-005/006/009 hiệu lực lại; TL2-025…028 giữ nguyên. Lý do: backtest 1 năm với cấu trúc đã xác nhận chỉ có 18 pivot và 3 lệnh. Chi tiết: [decisions/DEC-STRAT-005.md](decisions/DEC-STRAT-005.md).
+
 ## DEC-STRAT-004 – Luật lệnh M15: R:R net ≥ 3, TP tại vùng kháng cự cũ, tối đa 4R
 
 - Ngày 2026-12-06. Chủ dự án trả lời trực tiếp (entry / SL giữ nguyên; R:R net ≥ 3; vùng E = đỉnh cũ gần nhất trên đỉnh sóng hiện tại; TP = thân đỉnh cũ − 0,10 ATR14; bổ sung cách 1: TP tối đa 4R, không có vùng → 4R): **LOCKED (chủ dự án)**. Diễn giải agent: **PROPOSED** (Q-117).

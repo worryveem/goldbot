@@ -110,12 +110,11 @@ class BodySwing:
 
 @dataclass(frozen=True)
 class SequenceSwing:
-    """A **confirmed** structural pivot with its Dow label (TL2-021...024, TL2-005).
+    """A swing of the alternating sequence with its Dow label (TL2-004, TL2-005).
 
-    ``swing`` = the body swing; ``confirmed_index`` / ``confirmed_at`` = the close that
-    confirmed it as structure (a close beyond the leg extreme, or the turn), which is later
-    than the 3-bar confirmation of the swing itself. ``label`` compares the body price with
-    the previous confirmed pivot of the same kind.
+    ``confirmed_index`` / ``confirmed_at`` = the close that made it part of the structure
+    (with TL2-004: the 3-bar confirmation of the swing itself). ``label`` compares the body
+    price with the previous same-kind swing of the sequence.
     """
 
     swing: BodySwing
@@ -134,8 +133,8 @@ class SequenceSwing:
 class ProtectedLevel:
     """Protected HL (Dow UP) / LH (Dow DOWN) of TL2-006.
 
-    ``swing`` = the latest confirmed HL (UP) / LH (DOWN): the pivot whose wave closed beyond
-    the previous extreme ``led_to_swing_id`` (TL2-024); ``designated_at`` = that close.
+    ``swing`` = the swing low directly preceding the latest HH (UP) / swing high directly
+    preceding the latest LL (DOWN); ``designated_at`` = confirmation of that HH / LL.
     """
 
     swing: BodySwing
