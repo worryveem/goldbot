@@ -211,6 +211,13 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – Backtest RANGE_RETEST (chưa tích hợp bot)
+
+- Chủ dự án gửi spec RANGE_RETEST (range 16 nến M15 theo thân, ≤ 2 ATR, breakout bằng giá đóng cửa, retest realtime vào biên, SL ở râu range, TP 1:2), rồi nói: "backtest trước nhé, chưa code triển khai bot". Chưa tích hợp vào bot, không đụng Trendline / runtime / Telegram.
+- Viết `scripts/20_range_retest_backtest.py`: tìm range và breakout trên M15, mô phỏng retest / entry / SL / TP trên M1. Test luật trong `tests/test_range_retest_backtest.py` (29 test).
+- Kết quả 5 mã × 2 năm: 5 462 lệnh, WR 31,7 %, −1 173R; trước phí khoảng hòa vốn. Mọi mã, mọi năm, cả BUY lẫn SELL đều âm. Chi tiết ở TEST_REPORT.
+- Các cách hiểu của agent ghi ở Q-119. Bot không chạy, Telegram tắt. Commit, không push.
+
 ### 2026-12-06 – Nghiên cứu: entry Fibo 0,5 của sóng A-B trên M15
 
 - Chủ dự án yêu cầu: giá hồi về 0,5 sóng đẩy A→B thì vào lệnh, SL dưới râu nến A, TP 1:4, backtest M15 1 năm. Agent viết `scripts/19_m15_fib50_backtest.py`, dùng lại cấu trúc TL2 của lab 18. Chi tiết luật và các cách hiểu nằm trong docstring của script.

@@ -5,6 +5,62 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Nghiên cứu: backtest chiến lược RANGE_RETEST (spec của chủ dự án, chưa tích hợp bot)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance.
+- Dữ liệu từ data.binance.vision: archive M15 và M1 của 5 mã, 05/12/2024 → 05/12/2026. M1 tải thêm 28 file mỗi mã.
+- Kiểm tra dữ liệu: không thiếu nến M1. High/low của M15 lệch với M1 gộp ở 0–3 nến trên mỗi mã.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test luật | `pytest tests/test_range_retest_backtest.py` | 0 | 29 passed |
+| Backtest | `python scripts/20_range_retest_backtest.py` | 0 | 5 mã × 2 năm, khoảng 20 s/mã. Báo cáo: `artifacts/reports/backtest/range_retest_20241205_20261205.json` |
+| Lint | `ruff check`, `ruff format --check` | 0 | PASS |
+
+Các test kiểm tra:
+- biên lấy theo thân nến, không theo râu; lọc range ≤ 2 ATR; 16 nến phải liên tiếp;
+- nến breakout không thuộc range; đóng cửa đúng bằng biên không phải breakout;
+- không look-ahead và không repaint (kết quả trên mọi tiền tố dữ liệu không đổi); id setup không trùng;
+- BUY và SELL riêng;
+- chạm biên realtime trên M1: chạm đúng biên, gap xuyên biên, bỏ qua lần chạm nằm trong nến breakout;
+- mỗi breakout chỉ một tín hiệu;
+- thoát lệnh: SL và TP cùng nến M1 thì tính SL; không TP trên nến kích hoạt; nến mở vượt SL hoặc TP; công thức phí.
+
+Mô hình khớp:
+- entry = biên, hoặc giá mở của nến M1 nếu nến mở đã vượt biên;
+- SL = râu thấp nhất (BUY) / cao nhất (SELL) của 16 nến range; TP = entry ± 2 × rủi ro;
+- phí theo `configs/strategy.yaml` `risk`: 0,05 %/chiều + 1 tick/chiều;
+- R net tính sau phí; không mô phỏng spread và chu kỳ quote 30 s của bot.
+
+Kết quả bản chính (5 mã × 2 năm):
+
+| Mã | Năm | Lệnh | Lệnh/tháng | WR | PF | Exp | Net R | Max DD | Chuỗi thua dài nhất |
+|---|---|---|---|---|---|---|---|---|---|
+| BTCUSDT | 12/24–12/25 | 467 | 35,9 | 29,6 % | 0,63 | −0,31 | −146,6 | 161 | 19 |
+| BTCUSDT | 12/25–12/26 | 526 | 40,5 | 33,1 % | 0,72 | −0,23 | −120,9 | 139 | 14 |
+| ETHUSDT | 12/24–12/25 | 611 | 47,0 | 33,6 % | 0,84 | −0,12 | −71,1 | 75 | 10 |
+| ETHUSDT | 12/25–12/26 | 611 | 47,0 | 30,4 % | 0,69 | −0,26 | −155,8 | 174 | 17 |
+| SOLUSDT | 12/24–12/25 | 528 | 40,6 | 33,1 % | 0,85 | −0,11 | −58,6 | 70 | 13 |
+| SOLUSDT | 12/25–12/26 | 607 | 46,7 | 32,5 % | 0,75 | −0,19 | −117,6 | 118 | 19 |
+| XRPUSDT | 12/24–12/25 | 555 | 42,7 | 29,7 % | 0,72 | −0,22 | −122,9 | 123 | 15 |
+| XRPUSDT | 12/25–12/26 | 582 | 44,8 | 31,6 % | 0,72 | −0,23 | −132,1 | 133 | 11 |
+| BNBUSDT | 12/24–12/25 | 477 | 36,7 | 30,6 % | 0,69 | −0,25 | −119,3 | 126 | 13 |
+| BNBUSDT | 12/25–12/26 | 498 | 38,3 | 32,1 % | 0,69 | −0,26 | −127,6 | 128 | 17 |
+
+Tổng: 5 462 lệnh, WR 31,7 %, −1 173R (−0,21R/lệnh). Trước phí −272R, tức khoảng hòa vốn (WR hòa vốn ở 1:2 là 33,3 %). Phí trung bình 0,14–0,21R mỗi lệnh, vì SL trung vị chỉ 0,54–0,93 % giá.
+
+BUY và SELL đều âm ở mọi mã. Các biến thể khác cũng âm:
+
+| Biến thể | Lệnh | WR | Net R |
+|---|---|---|---|
+| Cho phép range chồng lên nến breakout | 10 094 | 32,6 % | −1 841 |
+| Retest hết hạn sau 4 giờ | 4 767 | 31,8 % | −1 005 |
+| Retest hết hạn sau 24 giờ | 5 195 | 32,0 % | −1 070 |
+
+Kết luận: không có edge trước phí, âm sau phí. Không tích hợp vào bot.
+
+---
+
 ## 2026-12-06 – Nghiên cứu: entry Fibo 0,5 của sóng đẩy A-B trên M15 (ý tưởng của chủ dự án, không đổi production)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram. Dữ liệu là archive data.binance.vision, không gọi API.
