@@ -5,6 +5,20 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – DEC-STRAT-003: cấu trúc Dow đã xác nhận cho M15 (TL2-021…024)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gọi API Binance, không gửi Telegram, không backtest.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test chiến lược | `pytest tests/test_tl_strategy.py` | 0 | 29 passed. Mới: HL chỉ được xác nhận ở nến đóng cửa vượt thân B (nến 26–28 NEUTRAL, nến 29 UP, Protected = C); đáy đầu trend xác nhận khi phá đỉnh trước; pullback nông không tính, HL vẫn ở A; đúng 0,382 thì tính, kém 1 tick thì không; râu hoặc close bằng thân B không xác nhận; hồi về dưới A không phải HL; `pullback_min_ratio` LOCKED; cắt lịch sử = chạy đủ (không repaint) cho 4 kịch bản |
+| Toàn bộ test | `pytest` | 0 | **PASS – 2667 passed / 6 skipped** (MT5) |
+| Lint | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | PASS |
+
+Chưa kiểm chứng: hiệu quả của rule mới (chưa backtest); tác động lên Risk (SL theo HL đã xác nhận, đỉnh chưa xác nhận không còn là cản RISK-011).
+
+---
+
 ## 2026-12-05 – Vòng nghiên cứu M15 do chủ dự án ủy quyền (7 vòng, chỉ scratchpad)
 
 Script thí nghiệm nằm ngoài repo; code, config và bot không đổi. Dữ liệu chỉ lấy từ data.binance.vision, không gọi API Binance. Năm phát triển: 12/2025 → 12/2026. Ngưỡng chốt trước: PF ≥ 1,2 ở cả năm phát triển và năm kiểm định, mỗi năm ≥ 40 lệnh, DD ≤ 15R. Mô hình nến OHLC.

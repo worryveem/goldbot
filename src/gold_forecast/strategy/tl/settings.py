@@ -1,7 +1,9 @@
 """Settings of the Trendline Strategy V2 (DEC-STRAT-002, TL2-001...TL2-020).
 
 Only ``dow_break_pct`` (TL2-007: 0.1 % of the Protected Swing, "configurable after the
-backtest") is chosen in ``configs/strategy.yaml`` section ``trendline_strategy``. The touch
+backtest") is chosen in ``configs/strategy.yaml`` section ``trendline_strategy``. The minimum
+pullback ratio 0.382 (TL2-022, owner DEC-STRAT-003) is verified like the other LOCKED values.
+The touch
 band half width restates TREND-011 / ENTRY-003 (``max(0.10*ATR14, 2*spread, 2*tick)``) and the
 ATR period restates SWING-016 / RISK-013: they are **verified, not chosen** - a different
 value is refused (changed only through STRATEGY_RULES §9).
@@ -18,12 +20,13 @@ from typing import Any
 from gold_forecast.config import load_strategy_config
 from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
 
-RULE_VERSION = "TL2-1.0"
-ALGORITHM_ID = "tl2_body3_abcd_v1"
+RULE_VERSION = "TL2-1.1"
+ALGORITHM_ID = "tl2_body3_structure_pullback0382_v2"
 SECTION = "trendline_strategy"
 
 LOCKED_SWING = "body_3_bar"  # TL2-001...003
-LOCKED_SEQUENCE = "alternating_keep_extreme_later_on_tie"  # TL2-004
+LOCKED_SEQUENCE = "confirmed_by_close_beyond_extreme"  # TL2-021...024 (replaces TL2-004)
+LOCKED_PULLBACK_MIN_RATIO = 0.382  # TL2-022 (owner: Fibonacci 0.382 of the leg)
 LOCKED_LINE_TRIGGER = "close_beyond_middle_swing"  # TL2-010 (owner: "phá được đỉnh là nối")
 LOCKED_AXIS = "real_bar_index"  # TREND-003 kept: real observed bars
 LOCKED_TOUCH_ATR_MULT = 0.10  # TREND-011 / ENTRY-003
@@ -53,6 +56,7 @@ class TlStrategySettings:
     dow_break_pct: float = 0.001
     swing: str = LOCKED_SWING
     sequence: str = LOCKED_SEQUENCE
+    pullback_min_ratio: float = LOCKED_PULLBACK_MIN_RATIO
     line_trigger: str = LOCKED_LINE_TRIGGER
     axis: str = LOCKED_AXIS
     touch_atr_mult: float = LOCKED_TOUCH_ATR_MULT
@@ -72,7 +76,8 @@ class TlStrategySettings:
             raise TlConfigError(f"dow_break_pct must be in [0, {MAX_DOW_BREAK_PCT}), got {pct!r}")
         object.__setattr__(self, "dow_break_pct", float(pct))
         _locked("swing", self.swing, LOCKED_SWING, "TL2-001...003")
-        _locked("sequence", self.sequence, LOCKED_SEQUENCE, "TL2-004")
+        _locked("sequence", self.sequence, LOCKED_SEQUENCE, "TL2-021...024")
+        _locked("pullback_min_ratio", self.pullback_min_ratio, LOCKED_PULLBACK_MIN_RATIO, "TL2-022")
         _locked("line_trigger", self.line_trigger, LOCKED_LINE_TRIGGER, "TL2-010")
         _locked("axis", self.axis, LOCKED_AXIS, "TREND-003")
         _locked(
@@ -109,7 +114,14 @@ class TlStrategySettings:
         section = config.get(SECTION)
         if not isinstance(section, dict):
             raise TlConfigError(f"configs/strategy.yaml has no '{SECTION}' section")
-        required = ("dow_break_pct", "swing", "sequence", "line_trigger", "axis")
+        required = (
+            "dow_break_pct",
+            "swing",
+            "sequence",
+            "pullback_min_ratio",
+            "line_trigger",
+            "axis",
+        )
         missing = [k for k in (*required, "touch_half_width", "atr_period") if k not in section]
         if missing:
             raise TlConfigError(f"{SECTION}: missing keys {missing}")
@@ -120,6 +132,7 @@ class TlStrategySettings:
             dow_break_pct=section["dow_break_pct"],
             swing=section["swing"],
             sequence=section["sequence"],
+            pullback_min_ratio=section["pullback_min_ratio"],
             line_trigger=section["line_trigger"],
             axis=section["axis"],
             touch_atr_mult=band.get("atr_mult"),

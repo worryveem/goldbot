@@ -1,15 +1,19 @@
 # Trendline Strategy V2 (M15) — hướng dẫn
 
-Rule chính thức nằm ở [STRATEGY_RULES §8.5](STRATEGY_RULES.md) (TL2-001…020) và [DEC-STRAT-002](decisions/DEC-STRAT-002.md). Tài liệu này chỉ mô tả cách code thực hiện các rule đó. Chiến lược V2 chỉ áp dụng cho khung **M15**; H1/H4 vẫn chạy engine V1.1.
+Rule chính thức nằm ở [STRATEGY_RULES §8.5](STRATEGY_RULES.md) (TL2-001…024), [DEC-STRAT-002](decisions/DEC-STRAT-002.md) và [DEC-STRAT-003](decisions/DEC-STRAT-003.md) (cấu trúc đã xác nhận, từ 2026-12-06). Tài liệu này chỉ mô tả cách code thực hiện các rule đó. Chiến lược V2 chỉ áp dụng cho khung **M15**; H1/H4 vẫn chạy engine V1.1.
 
 ## 1. Luồng xử lý
 
 ```
 nến M15 đã đóng ─► TlMachine.step (mỗi nến)
                      1. phá Dow (Close vs Protected ± 0,1 %)
-                     2. swing thân 3 nến → dãy xen kẽ → nhãn → Dow UP/DOWN/NEUTRAL → Protected
+                     2. swing thân 3 nến (ứng viên) → sóng từ pivot xác nhận Z: đỉnh E, pullback R
+                        - Close vượt thân E, R trên Z, |E−R| ≥ 0,382·|E−Z| → xác nhận HH E + HL R
+                        - pullback nông / R ≤ Z → không tính, Z giữ nguyên
+                        - Close vượt Z ± 0,1 % → xác nhận E (đảo chiều)
+                        → nhãn → Dow UP/DOWN/NEUTRAL → Protected = HL (LH) xác nhận gần nhất
                      3. đường hiện có: Dow ngược → INVALIDATED; thân vượt đường → WEAKENED
-                     4. đường mới A-B-C-D (đóng cửa qua B) → đường cũ cùng chiều SUPERSEDED
+                     4. đường mới từ cặp vừa xác nhận: A = Z cũ, B = E, C = R, D = nến này
                      5. arming: lượt vào lệnh mới cho đường ACTIVE
 quote Binance (mỗi 30 s) ─► TlRunResult.detect_quote_touches → TouchEvent
                      ─► TlRiskEngine (code Risk cũ) ─► SignalEngine ─► Telegram (khi --send)
@@ -32,7 +36,7 @@ quote Binance (mỗi 30 s) ─► TlRunResult.detect_quote_touches → TouchEven
 Trong `configs/strategy.yaml`, mục `trendline_strategy`:
 
 - `dow_break_pct: 0.001` (0,1 %) cấu hình được, trong khoảng [0, 0,05).
-- Các giá trị còn lại là LOCKED, được kiểm tra khi nạp: `swing: body_3_bar`, `sequence`, `line_trigger`, `axis`, `touch_half_width` (0,10 / 2 / 2), `atr_period: 14`. Sửa một giá trị LOCKED gây lỗi `TlConfigError`.
+- Các giá trị còn lại là LOCKED, được kiểm tra khi nạp: `swing: body_3_bar`, `sequence: confirmed_by_close_beyond_extreme`, `pullback_min_ratio: 0.382`, `line_trigger`, `axis`, `touch_half_width` (0,10 / 2 / 2), `atr_period: 14`. Sửa một giá trị LOCKED gây lỗi `TlConfigError`.
 
 `params_hash` của tham số nằm trong `config_hash` và trong `plan_id` của Risk. Vì vậy đổi `dow_break_pct` tạo ra id khác và không trùng với tín hiệu cũ.
 
@@ -68,6 +72,7 @@ python scripts/15_backtest.py --start 2026-09-05 --end 2026-12-05 [--symbols BTC
 
 ## 7. Giới hạn đã biết
 
-- Risk giữ nguyên RISK-011: mọi đỉnh (đáy) Structural nằm giữa entry và TP 2R được tính là cản. Với swing 3 nến thân, đỉnh B gần như luôn nằm trên entry, nên đa số lần chạm bị loại `obstacle_before_2r`.
+- Risk giữ nguyên code. Pivot Structural của Risk = các pivot **đã xác nhận** (TL2-024): SL dưới râu HL xác nhận gần nhất; RISK-011 chỉ tính các đỉnh (đáy) đã xác nhận làm cản, đỉnh sóng hiện tại chưa xác nhận thì không. Cách đặt TP sẽ được làm lại (prompt sau).
+- `TlRunResult.swings` chứa mọi swing 3 nến (ứng viên); `BarState.sequence` chỉ chứa pivot đã xác nhận, kèm `confirmed_index` / `confirmed_at` của lần xác nhận cấu trúc.
 - Live đọc giá mỗi 30 s. Một cú chạm nhanh giữa hai lần đọc có thể bị bỏ lỡ.
 - Code engine M15 cũ (V1.1) vẫn còn trong repo nhưng bot M15 không dùng tới.

@@ -56,7 +56,13 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
     - Báo cáo: [TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md](TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md).
   - Kết luận chung: trên M15 chưa tìm được điểm vào nào có lợi thế trước phí. Phí taker (khoảng 0,1–0,25R/lệnh) quyết định kết quả.
   - Script thử nhanh (`fastsim.py`, `exp2.py` có cờ bỏ qua kiểm tra H4) nằm trong scratchpad của phiên trước và có thể đã mất. Chỉ `16_dow_pullback_backtest.py` nằm trong repo.
-- **Next (2026-12-06):**
+- **2026-12-06 – DEC-STRAT-003, cấu trúc Dow đã xác nhận cho M15 (TL2-021…024, LOCKED chủ dự án):**
+  - Pullback chỉ tính khi ≥ 0,382 sóng đẩy; nông hơn thì "HL cũ vẫn ở A". HL chỉ được xác nhận khi có nến đóng cửa vượt **thân** đỉnh B (nến D), và đường A-C sinh đúng lúc đó. A là đáy đã xác nhận; đáy đầu trend được xác nhận khi phá LH cuối. Dow và Protected chỉ dùng pivot đã xác nhận.
+  - Code: `strategy/tl/machine.py` (`_track`, `_structure`, `_reanchor`, `_evaluate_trend`, `_protect`, `_new_lines`); `SequenceSwing.confirmed_index/confirmed_at`; `TlRunResult.swings`; settings `pullback_min_ratio` 0.382 LOCKED, `sequence: confirmed_by_close_beyond_extreme`, `RULE_VERSION` TL2-1.1. Risk đọc pivot đã xác nhận (`labeled_at` = lần xác nhận cấu trúc).
+  - Diễn giải agent: Q-116 (PROPOSED). Mốc bản cũ (WR 32 %): commit `885399b`.
+  - Test: `pytest` 2667 passed / 6 skipped; ruff PASS. **Chưa backtest, chưa chạy bot.**
+  - Tiếp theo: chủ dự án gửi prompt chỉnh lại phương pháp TP.
+- **Next (2026-12-06, trước DEC-STRAT-003):**
   - Chủ dự án quyết định hướng tiếp theo. Agent đề xuất **không bật tín hiệu M15**.
   - Các lựa chọn đã nêu:
     - (a) khung lớn hơn (H4 / ngày) và chạy nhiều coin, kiểm tra trên các coin chưa dùng;
@@ -188,6 +194,12 @@ python scripts/11_telegram.py --preview
 **Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-12-06 – DEC-STRAT-003: cấu trúc Dow đã xác nhận (M15)
+
+- Chủ dự án làm rõ lý thuyết Dow (hình A-B-C-D) và trả lời A–D: pullback ≥ 0,382, HL chỉ có khi đóng cửa vượt thân đỉnh, A là đáy đã xác nhận, Dow/Protected theo pivot đã xác nhận.
+- Commit mốc `885399b` (toàn bộ TL2 bản cũ + dashboard + nghiên cứu) trước khi sửa. Không push.
+- Rule TL2-021…024 ([DEC-STRAT-003](decisions/DEC-STRAT-003.md)), Q-116. Code và test như trong "Trạng thái hiện tại". Không chạy bot, không backtest, không gửi Telegram.
 
 ### 2026-12-06 – Nghiên cứu điểm vào M15 / H4 và Dow Pullback
 

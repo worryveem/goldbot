@@ -141,8 +141,9 @@ backtest:                                    # Backtest V1.1 (Context 10) - all 
 trendline_strategy:                          # Trendline Strategy V2 (DEC-STRAT-002) - M15 execution timeframe
   dow_break_pct: 0.001                       # TL2-007: Close beyond Protected HL/LH by 0.1 % (owner: configurable after backtest)
   swing: body_3_bar                          # TL2-001...003 (LOCKED): Body High/Low of the middle bar beyond both neighbours
-  sequence: alternating_keep_extreme_later_on_tie   # TL2-004 (LOCKED)
-  line_trigger: close_beyond_middle_swing    # TL2-010 (LOCKED): first close beyond B -> line A-C
+  sequence: confirmed_by_close_beyond_extreme   # TL2-021...024 (LOCKED, DEC-STRAT-003): a pivot counts only once a close passes the leg extreme
+  pullback_min_ratio: 0.382                  # TL2-022 (LOCKED): pullback >= 0.382 of the leg, else no pullback and the HL stays
+  line_trigger: close_beyond_middle_swing    # TL2-009 (LOCKED): first close beyond the body of B -> line A-C
   axis: real_bar_index                       # TREND-003 kept (LOCKED)
   touch_half_width:                          # TREND-011 / ENTRY-003 (LOCKED): h = max(0.10*ATR14, 2*spread, 2*tick)
     atr_mult: 0.10

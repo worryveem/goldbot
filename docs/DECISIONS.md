@@ -406,6 +406,12 @@ Mẫu một mục mới:
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
 
+## DEC-STRAT-003 – Cấu trúc Dow đã xác nhận cho M15 (pullback ≥ 0,382)
+
+- Ngày 2026-12-06. Chủ dự án trả lời trực tiếp (A: tỉ lệ 0,382 của sóng đẩy, không đủ thì HL cũ vẫn ở A; B: A là đáy đã xác nhận, đáy đầu trend xác nhận khi phá LH cuối; C: đóng cửa vượt thân B; D: Dow và Protected chỉ dùng pivot đã xác nhận): **LOCKED (chủ dự án)**. Diễn giải agent: **PROPOSED** (Q-116).
+- Rule TL2-021…024; TL2-004 SUPERSEDED; TL2-005/006/009 sửa phạm vi. Chi tiết và tác động (Dow UP muộn hơn, Protected = HL vừa xác nhận, Risk dùng pivot đã xác nhận): [decisions/DEC-STRAT-003.md](decisions/DEC-STRAT-003.md).
+- Mốc trước khi sửa: commit `885399b`. Chưa backtest rule mới.
+
 ## DEC-STRAT-002 – Trendline Strategy V2 cho M15 (đóng Q-114)
 
 - Ngày 2026-12-05. Chủ dự án quyết định qua Prompt 21, Prompt 22 và trả lời trực tiếp: **LOCKED (chủ dự án)**. Diễn giải của agent (§9): **PROPOSED** (Q-115). Chi tiết: [decisions/DEC-STRAT-002.md](decisions/DEC-STRAT-002.md); rule TL2-001…020 ([STRATEGY_RULES §8.5](STRATEGY_RULES.md)).
