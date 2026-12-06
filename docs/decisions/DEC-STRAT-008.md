@@ -16,7 +16,7 @@
 | # | Câu hỏi | Quyết định |
 |---|---|---|
 | 1 | Đưa V1 vào bot theo cách nào | **Thêm chế độ M30 riêng** (`--timeframe M30`), có store / ledger riêng. TL2 M15 giữ nguyên. Cùng lúc vẫn tối đa 1 bot (`management.bot.max_running_bots: 1`). |
-| 2 | Theo dõi mã nào | **BTCUSDT + ETHUSDT**: hai mã có lãi cả hai năm backtest. Cả hai chạy trong **một** tiến trình để giữ một luồng request tới Binance. |
+| 2 | Theo dõi mã nào | **BTCUSDT + ETHUSDT** (sửa ngày 2026-12-06 thành BTCUSDT + SOLUSDT, §6): hai mã có lãi cả hai năm backtest. Cả hai chạy trong **một** tiến trình để giữ một luồng request tới Binance. |
 | 3 | Giới hạn số lệnh mở | **Không giới hạn**, đúng như backtest: mỗi lần chạm đầu là một tín hiệu độc lập. |
 | 4 | Luật Risk | **Đúng V1 + giữ kiểm tra an toàn.** SL = 2,5 ATR, TP net 4R. Bỏ luật cản trước 2R, TP_2R / mở rộng và luật "SL/TP đã chạm trước lúc vào". Giữ các kiểm tra: quote cũ, dữ liệu lỗi, spread > 0,15 ATR, phí chưa nhập. |
 
@@ -95,7 +95,14 @@ Mọi giá trị nằm trong mục `trendline_v1` của `configs/strategy.yaml` 
 - `pytest`: toàn bộ PASS, gồm 32 test mới. `ruff check` / `ruff format --check` PASS.
 - `12_paper_run.py --timeframe M30 --check-only` (offline) hoạt động. Báo thiếu manifest M30 của 2 mã, vì chưa provision.
 
-## 6. Chưa làm (cần chủ dự án cho phép)
+## 6. Sửa đổi 2026-12-06 (chủ dự án, Prompt 38)
+
+- Chủ dự án: *"chạy 2 mã BTCUSDT, SOLUSDT. có gửi tele. bot báo lệnh đầu tiên thì dừng lại. đừng quá quan trọng báo lệnh tele, cứ cho báo lệnh thoải mái"*.
+- TLV1-010: `trendline_v1.symbols` = **[BTCUSDT, SOLUSDT]** (trước đó BTCUSDT, ETHUSDT). Định danh luật (`params_hash`) không đổi.
+- Thêm `--stop-after-sent N` cho chế độ M30: bot dừng sau chu kỳ có ít nhất N tin Telegram đã gửi.
+- Lần chạy đầu: 16:50Z provision bị Binance trả HTTP 418 ngay request đầu tiên. IP đã bị cấm từ trước, Retry-After 10 857 s. Không gửi thêm request. Lịch chạy lại: 20:00Z provision → `telegram.enabled: true` → `--timeframe M30 --send --stop-after-sent 1` → trả `enabled` về `false` khi bot dừng. Log: `logs/paper_run_m30_send_20261206.log`.
+
+## 7. Chưa làm (cần chủ dự án cho phép)
 
 - **Chưa chạy bot, chưa provision manifest M30** (provision có gọi Binance public). Để chạy:
   1. dừng bot khác nếu đang chạy (tối đa 1 bot);

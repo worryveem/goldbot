@@ -56,7 +56,7 @@ Cùng lúc chỉ chạy **một** bot (H1, M15 hoặc M30), vì mọi bot dùng 
 # 1. Kiểm tra offline (không mạng): manifest, phí, quote, Telegram, store
 python scripts/12_paper_run.py --timeframe M30 --check-only
 
-# 2. Tạo manifest M30 cho BTCUSDT và ETHUSDT (gọi Binance public, chỉ đọc)
+# 2. Tạo manifest M30 cho các mã trendline_v1.symbols (hiện BTCUSDT, SOLUSDT) (gọi Binance public, chỉ đọc)
 #    Mốc nên cách hiện tại >= 30 ngày để trung vị ATR đủ dữ liệu; manifest có rồi thì không ghi đè
 python scripts/12_paper_run.py --provision-m30 2026-11-01T00:00Z
 
@@ -64,6 +64,8 @@ python scripts/12_paper_run.py --provision-m30 2026-11-01T00:00Z
 python scripts/12_paper_run.py --timeframe M30
 #    Gửi Telegram: chỉ khi chủ dự án bật telegram.enabled: true trong configs/notify.yaml
 python scripts/12_paper_run.py --timeframe M30 --send
+#    Dừng sau tin Telegram đầu tiên
+python scripts/12_paper_run.py --timeframe M30 --send --stop-after-sent 1
 ```
 
 - `--symbol ETHUSDT`: chỉ chạy hoặc chỉ provision một mã.

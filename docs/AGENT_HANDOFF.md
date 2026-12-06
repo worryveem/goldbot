@@ -211,6 +211,14 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – Chạy bot M30 BTCUSDT + SOLUSDT có Telegram tới tín hiệu đầu tiên – Prompt 38
+
+- Chủ dự án yêu cầu chạy M30 với 2 mã BTCUSDT, SOLUSDT, có gửi Telegram, dừng sau lệnh đầu tiên được báo. `trendline_v1.symbols` đổi sang [BTCUSDT, SOLUSDT] (DEC-STRAT-008 §6). Thêm `--stop-after-sent N`.
+- Trước khi chạy: không có bot nào sống (heartbeat M15 PID 19932 cũ từ 05/12, tiến trình đã chết; Docker không chạy).
+- 16:50Z: provision bị **HTTP 418** ngay request đầu (IP bị cấm từ trước, Retry-After 10 857 s ≈ 19:51Z). Không gửi thêm request.
+- Đặt tiến trình nền (script tạm trong scratchpad): chờ tới 20:00Z, provision, `telegram.enabled: true`, chạy `--timeframe M30 --send --stop-after-sent 1`, khi bot dừng thì trả `enabled` về `false`. Log `logs/paper_run_m30_send_20261206.log`.
+- **Nếu context kết thúc trước khi bot dừng:** kiểm tra log và `configs/notify.yaml`; khi bot đã dừng mà `enabled` vẫn `true` thì trả về `false`.
+
 ### 2026-12-06 – DEC-STRAT-008: Trendline V1 vào bot (chế độ M30, chưa chạy) – Prompt 37
 
 - **Quyết định:** chủ dự án: "thôi tiếp tục triển khai M30 vào bot theo recommend hết nhé", tức chấp nhận 4 khuyến nghị:

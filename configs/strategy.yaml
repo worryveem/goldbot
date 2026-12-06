@@ -163,4 +163,4 @@ trendline_v1:                                # Trendline V1 (DEC-STRAT-007 froze
   stop_atr_mult: 2.5                         # TLV1-005 (LOCKED): SL = worst entry -/+ 2.5 x ATR14 at arming
   target_net_rr: 4.0                         # TLV1-006 (LOCKED): TP at net 4R (risk.fees / slippage)
   max_open_signals: null                     # TLV1-007 (LOCKED, owner): no limit, every first touch is independent
-  symbols: [BTCUSDT, ETHUSDT]                # TLV1-010 (owner): symbols of the single M30 process
+  symbols: [BTCUSDT, SOLUSDT]                # TLV1-010 (owner, 2026-12-06 run: BTC + SOL): symbols of the single M30 process

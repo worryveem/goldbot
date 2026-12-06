@@ -41,7 +41,8 @@ Usage:
     python scripts/12_paper_run.py --timeframe M15         # M15 run (separate process)
     python scripts/12_paper_run.py --provision-m30 2026-11-01T00:00Z   # M30 manifests (V1)
     python scripts/12_paper_run.py --timeframe M30 --check-only        # Trendline V1 check
-    python scripts/12_paper_run.py --timeframe M30         # Trendline V1 run (BTC + ETH)
+    python scripts/12_paper_run.py --timeframe M30         # Trendline V1 run (BTC + SOL)
+    python scripts/12_paper_run.py --timeframe M30 --send --stop-after-sent 1   # until 1st message
 """
 
 from __future__ import annotations
@@ -144,6 +145,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--once", action="store_true", help="Run a single cycle")
     parser.add_argument("--max-cycles", type=int, default=None, help="Stop after N cycles")
     parser.add_argument("--send", action="store_true", help="Allow Telegram if enabled")
+    parser.add_argument(
+        "--stop-after-sent",
+        type=int,
+        default=None,
+        help="M30 run: stop after the cycle in which this many Telegram messages were sent",
+    )
     return parser.parse_args()
 
 
@@ -660,7 +667,7 @@ def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
                 "ON" if sending else "OFF",
             )
             heartbeat.write({s: r.to_dict() for s, r in runtimes.items()})
-            cycles = 0
+            cycles = sent = 0
             while True:
                 if stop_by_dashboard(runtime_root, log):
                     stop_reason = STOPPED_BY_DASHBOARD
@@ -669,10 +676,15 @@ def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
                     report = runner.run_cycle()
                     log.info("Cycle %s %s", symbol, json.dumps(report.to_dict(), sort_keys=True))
                     runtimes[symbol].observe(report)
+                    sent += report.notifications_sent
                 heartbeat.write({s: r.to_dict() for s, r in runtimes.items()})
                 cycles += 1
                 if args.once or (args.max_cycles and cycles >= args.max_cycles):
                     stop_reason = "completed"
+                    return 0
+                if args.stop_after_sent and sent >= args.stop_after_sent:
+                    stop_reason = f"completed: {sent} Telegram message(s) sent"
+                    log.info("Stopping: %d Telegram message(s) sent (--stop-after-sent)", sent)
                     return 0
                 if wait_or_stop(args.interval, runtime_root) and stop_by_dashboard(
                     runtime_root, log
