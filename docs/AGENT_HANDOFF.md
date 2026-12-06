@@ -56,7 +56,8 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
     - Báo cáo: [TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md](TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md).
   - Kết luận chung: trên M15 chưa tìm được điểm vào nào có lợi thế trước phí. Phí taker (khoảng 0,1–0,25R/lệnh) quyết định kết quả.
   - Script thử nhanh (`fastsim.py`, `exp2.py` có cờ bỏ qua kiểm tra H4) nằm trong scratchpad của phiên trước và có thể đã mất. Chỉ `16_dow_pullback_backtest.py` nằm trong repo.
-- **2026-12-06 – DEC-STRAT-004, luật lệnh M15 (TL2-025…027, LOCKED chủ dự án):**
+- **2026-12-06 – DEC-STRAT-004 bổ sung TL2-028 (chủ dự án chọn cách 1):** TP vùng E tối đa net 4R; không có vùng → TP net 4R (thay "không giới hạn trên" và `no_target_zone`). Code: `plan_zone_target` (`strategy/tl/risk.py`), `TargetRule.TP_4R_NO_ZONE`, bỏ `RejectReason.NO_TARGET_ZONE`, `targets.max_net_rr: 4.0`, `targets.no_zone: max_net_rr`, `RULE_VERSION` TL2-1.3. Chưa backtest, chưa chạy bot.
+- **2026-12-06 – DEC-STRAT-004, luật lệnh M15 (TL2-025…027 → nay TL2-025…028, LOCKED chủ dự án):**
   - Entry và SL giữ nguyên. R:R net tại TP ≥ 3, không giới hạn trên. TP = thân của đỉnh (đáy) cũ đã xác nhận gần nhất **vượt đỉnh sóng hiện tại** (không TP ở HH cũ), trong 300 nến lúc arming, trừ (cộng) 0,10 ATR14. Không có vùng → `no_target_zone`. Không còn rule cản trước 2R cho M15.
   - Code: hook `_Assessment._targets` / `_min_net_rr` trong `risk/engine.py` (H1/H4 không đổi hành vi); override trong `strategy/tl/risk.py`; `TargetRule.TP_RESISTANCE_ZONE`, `RejectReason.NO_TARGET_ZONE`; settings `trendline_strategy.targets` (LOCKED), `RULE_VERSION` TL2-1.2.
   - Sửa lỗi DEC-STRAT-003: lần đảo chiều không còn tạo trend (trước đây có thể ra DOWN đúng lúc giá đảo lên); chỉ cặp đỉnh/đáy xác nhận mới tạo trend.
@@ -199,6 +200,11 @@ python scripts/11_telegram.py --preview
 **Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-12-06 – TL2-028: TP tối đa 4R
+
+- Chủ dự án: "vẫn ưu tiên RR 1:4". Agent đề xuất cách 1 (TP tại vùng E, tối đa 4R, không có vùng → 4R), chủ dự án chọn. DEC-STRAT-004 bổ sung TL2-028; Q-117 cập nhật (không cần mở rộng cửa sổ 300 nến).
+- Không chạy bot, không backtest, không gửi Telegram. Commit, không push.
 
 ### 2026-12-06 – DEC-STRAT-004: luật lệnh M15 (R:R ≥ 3, TP tại vùng cũ)
 

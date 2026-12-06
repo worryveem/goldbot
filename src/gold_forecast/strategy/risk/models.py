@@ -64,7 +64,6 @@ class RejectReason(StrEnum):
     COST_MODEL_INCOMPLETE = "cost_model_incomplete"  # RISK-004, RISK-007, RISK-014
     RR_BELOW_MIN = "net_rr_below_min"  # RISK-004
     SL_TP_REACHED_BEFORE_ENTRY = "sl_tp_reached_before_entry"  # ENTRY-005, RISK-017
-    NO_TARGET_ZONE = "no_target_zone"  # TL2-026 (M15): no old high / low beyond the leg top
 
 
 class StopSource(StrEnum):
@@ -79,8 +78,9 @@ class TargetRule(StrEnum):
 
     TP_2R = "TP_2R"
     TP_EXTENDED = "TP_EXTENDED"  # L - 0.10 ATR (BUY) / L + 0.10 ATR (SELL), >= 2.5R net
-    TP_4R_CAP = "TP_4R_CAP"  # extension capped at net 4R
+    TP_4R_CAP = "TP_4R_CAP"  # extension (M15: resistance zone, TL2-028) capped at net 4R
     TP_RESISTANCE_ZONE = "TP_RESISTANCE_ZONE"  # TL2-026/027 (M15): body of the old high - 0.10 ATR
+    TP_4R_NO_ZONE = "TP_4R_NO_ZONE"  # TL2-028 (M15): no old high / low beyond the leg top
 
 
 class PreEntryHit(StrEnum):

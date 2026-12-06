@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-06 | DEC-STRAT-004 TL2-028 | TP M15 tối đa net 4R; không có vùng kháng cự cũ → TP 4R (chủ dự án chọn cách 1). Chưa backtest. |
 | 2026-12-06 | DEC-STRAT-004 | Luật lệnh M15 (TL2-025…027): R:R net ≥ 3 không giới hạn trên, TP tại đỉnh/đáy cũ đã xác nhận gần nhất vượt đỉnh sóng (thân − 0,10 ATR), bỏ rule cản trước 2R cho M15; sửa lỗi turn → DOWN. 2671 passed. Chưa backtest. |
 | 2026-12-06 | DEC-STRAT-003 | Cấu trúc Dow M15 đã xác nhận (TL2-021…024): pullback ≥ 0,382, HL chỉ có khi đóng cửa vượt thân đỉnh, Dow/Protected theo pivot đã xác nhận. 2667 passed. Chưa backtest. Tiếp theo: chủ dự án chỉnh phương pháp TP. |
 | 2026-12-06 | Nghiên cứu (không đổi rule) | M15: 24 kiểu điểm vào và Dow Pullback (1/3, 1/2, 2/3, LIMIT, khớp trên M1) đều âm sau phí, trước phí khoảng 0. H4 2 năm: TL2 PF 0,91, holdout không đạt. Chờ chủ dự án chọn hướng; không bật tín hiệu M15. Chi tiết: TEST_REPORT dòng 8–11, `TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md`. |

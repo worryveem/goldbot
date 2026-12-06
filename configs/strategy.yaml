@@ -150,7 +150,9 @@ trendline_strategy:                          # Trendline Strategy V2 (DEC-STRAT-
     spread_mult: 2
     tick_mult: 2
   atr_period: 14                             # SWING-016 / RISK-013 (LOCKED)
-  targets:                                   # TL2-025...027 (LOCKED, DEC-STRAT-004) - M15 take profit; replaces RISK-004 2.0 / RISK-005 / RISK-006 / RISK-011 / RISK-012 for M15
-    min_net_rr: 3.0                          # TL2-025: net R:R at the target >= 3, no upper limit; below -> no signal
+  targets:                                   # TL2-025...028 (LOCKED, DEC-STRAT-004) - M15 take profit; replaces RISK-004 2.0 / RISK-005 / RISK-006 / RISK-011 / RISK-012 for M15
+    min_net_rr: 3.0                          # TL2-025: net R:R at the target >= 3; below -> no signal
+    max_net_rr: 4.0                          # TL2-028: a zone beyond net 4R -> TP at 4R
+    no_zone: max_net_rr                      # TL2-028: no zone beyond the leg top -> TP at net 4R
     zone: nearest_confirmed_extreme_beyond_leg_top   # TL2-026: nearest old confirmed high (BUY) above the leg top since the stop HL, RISK-009 window
     offset_atr_mult: 0.10                    # TL2-027: TP = body edge of that old high - 0.10 * ATR14 (BUY; SELL symmetric)

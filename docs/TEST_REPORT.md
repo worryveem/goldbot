@@ -5,6 +5,20 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – TL2-028: TP M15 tối đa 4R, không có vùng → 4R
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gọi API Binance, không gửi Telegram, không backtest.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test tích hợp + Risk + backtest M15 | `pytest tests/test_tl_live.py tests/test_tl_strategy.py tests/test_risk_engine.py tests/test_risk_review.py tests/test_backtest_m15.py` | 0 | 103 passed. Mới: `plan_zone_target` BUY/SELL (vùng gần nhất < 4R → TP vùng; vùng xa hơn 4R → `TP_4R_CAP`; không có vùng → `TP_4R_NO_ZONE`, R:R net 3,95–4,0); kịch bản không có đỉnh cũ → VALID với TP 4R (R:R 3,99); `targets.max_net_rr` / `no_zone` LOCKED |
+| Toàn bộ test | `pytest` | 0 | **PASS – 2673 passed / 6 skipped** (MT5) |
+| Lint | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | PASS |
+
+Chưa kiểm chứng: hiệu quả trên dữ liệu thật (chưa backtest).
+
+---
+
 ## 2026-12-06 – DEC-STRAT-004: luật lệnh M15 (TL2-025…027)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gọi API Binance, không gửi Telegram, không backtest.

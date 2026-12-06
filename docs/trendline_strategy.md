@@ -1,6 +1,6 @@
 # Trendline Strategy V2 (M15) — hướng dẫn
 
-Rule chính thức nằm ở [STRATEGY_RULES §8.5](STRATEGY_RULES.md) (TL2-001…027), [DEC-STRAT-002](decisions/DEC-STRAT-002.md), [DEC-STRAT-003](decisions/DEC-STRAT-003.md) (cấu trúc đã xác nhận) và [DEC-STRAT-004](decisions/DEC-STRAT-004.md) (luật TP M15), từ 2026-12-06. Tài liệu này chỉ mô tả cách code thực hiện các rule đó. Chiến lược V2 chỉ áp dụng cho khung **M15**; H1/H4 vẫn chạy engine V1.1.
+Rule chính thức nằm ở [STRATEGY_RULES §8.5](STRATEGY_RULES.md) (TL2-001…028), [DEC-STRAT-002](decisions/DEC-STRAT-002.md), [DEC-STRAT-003](decisions/DEC-STRAT-003.md) (cấu trúc đã xác nhận) và [DEC-STRAT-004](decisions/DEC-STRAT-004.md) (luật TP M15), từ 2026-12-06. Tài liệu này chỉ mô tả cách code thực hiện các rule đó. Chiến lược V2 chỉ áp dụng cho khung **M15**; H1/H4 vẫn chạy engine V1.1.
 
 ## 1. Luồng xử lý
 
@@ -73,7 +73,7 @@ python scripts/15_backtest.py --start 2026-09-05 --end 2026-12-05 [--symbols BTC
 ## 7. Giới hạn đã biết
 
 - Risk dùng lại code cũ cho SL, phí, làm tròn và kiểm tra trước entry. Pivot Structural của Risk = các pivot **đã xác nhận** (TL2-024): SL dưới râu HL (LH) xác nhận gần nhất + buffer.
-- TP M15 (TL2-025…027, `_TlAssessment._targets` trong `strategy/tl/risk.py`): đỉnh sóng = thân cao nhất từ pivot SL tới lúc chạm; vùng = đỉnh đã xác nhận gần nhất có thân cao hơn đỉnh sóng, trong 300 nến lúc arming; TP = thân vùng − 0,10 ATR14 (SELL đối xứng); R:R net ≥ 3, không giới hạn trên. Không còn `obstacle_before_2r`; không có vùng → `no_target_zone`. Cấu hình: `trendline_strategy.targets` (LOCKED).
+- TP M15 (TL2-025…027, `_TlAssessment._targets` trong `strategy/tl/risk.py`): đỉnh sóng = thân cao nhất từ pivot SL tới lúc chạm; vùng = đỉnh đã xác nhận gần nhất có thân cao hơn đỉnh sóng, trong 300 nến lúc arming; TP = thân vùng − 0,10 ATR14 (SELL đối xứng), tối đa net 4R (`TP_4R_CAP`); không có vùng → TP net 4R (`TP_4R_NO_ZONE`); R:R net ≥ 3. Hàm thuần `plan_zone_target`. Không còn `obstacle_before_2r`. Cấu hình: `trendline_strategy.targets` (LOCKED).
 - `TlRunResult.swings` chứa mọi swing 3 nến (ứng viên); `BarState.sequence` chỉ chứa pivot đã xác nhận, kèm `confirmed_index` / `confirmed_at` của lần xác nhận cấu trúc.
 - Live đọc giá mỗi 30 s. Một cú chạm nhanh giữa hai lần đọc có thể bị bỏ lỡ.
 - Code engine M15 cũ (V1.1) vẫn còn trong repo nhưng bot M15 không dùng tới.

@@ -17,10 +17,15 @@ from gold_forecast.runtime.tl_live import TlLiveAnalyzer
 from gold_forecast.runtime.trendline_store import TrendlineStore, repaint_problems
 from gold_forecast.signals import SignalStore, load_signal_settings
 from gold_forecast.signals.models import SignalOutcome
+from gold_forecast.strategy.dow.models import StructureLabel
 from gold_forecast.strategy.entry.touch import ObservationKind, TouchObservation
 from gold_forecast.strategy.risk import load_leverage_settings, load_risk_settings
-from gold_forecast.strategy.risk.models import RiskStatus, StopSource
+from gold_forecast.strategy.risk.models import OpposingLevel, RiskStatus, StopSource, TargetRule
+from gold_forecast.strategy.risk.pricing import CostModel
+from gold_forecast.strategy.swing.models import PivotKind
 from gold_forecast.strategy.tl import DowTrend, LineStatus, TlRiskEngine
+from gold_forecast.strategy.tl.risk import plan_zone_target
+from gold_forecast.strategy.trendline.filters import Side
 from tl_fixtures import (
     BASE,
     M15,
@@ -110,7 +115,7 @@ def test_risk_stop_is_below_the_wick_of_the_latest_hl_and_tp_at_the_old_resistan
     tp = 1400.1 - 0.10 * plan.atr14
     assert tp - 0.1 < plan.tp_price <= tp and plan.tp_rule.value == "TP_RESISTANCE_ZONE"
     assert plan.rr_net >= 3.0 and plan.obstacles == ()  # B / leg top below the zone: no obstacle
-    assert plan.tp_2r_price is None and plan.tp_4r_price is None
+    assert plan.tp_2r_price is None and plan.tp_price < plan.tp_4r_price  # zone nearer than 4R
     assert plan.reference_candidate_id == ev.zone_id
     assert plan.setup_created_at == close_time(37)  # approach armed at the line's birth
 
@@ -121,16 +126,52 @@ def test_net_rr_below_3_at_the_zone_gives_no_signal():
     assert plan.reject_reasons == ("net_rr_below_min",) and 2.5 < plan.rr_net < 3.0
 
 
-def test_no_old_high_above_the_leg_top_gives_no_signal():
-    r = run(BASE)  # nothing confirmed above the leg top 110: no resistance zone
+def test_no_old_high_above_the_leg_top_targets_net_4r():
+    r = run(BASE)  # nothing confirmed above the leg top 110: no resistance zone -> net 4R
     state = r.state_at(close_time(34))
     ((ap, line),) = r.tradable(state)
     at = close_time(34) + pd.Timedelta(minutes=1)
     obs = TouchObservation.from_quote(quote(at, line.value_at(35 + 1 / 15) + ap.half_width - 0.2))
     (ev,) = r.detect_quote_touches(state, obs).events
     plan = TlRiskEngine(run=r, series=make_series(BASE), spec=make_spec(), settings=RISK).assess(ev)
-    assert plan.status is RiskStatus.REJECTED and plan.reject_reasons == ("no_target_zone",)
-    assert "obstacle_before_2r" not in plan.reject_reasons
+    assert plan.status is RiskStatus.VALID, plan.reject_reasons
+    assert plan.tp_rule.value == "TP_4R_NO_ZONE" and plan.extension_level is None
+    assert plan.tp_price == plan.tp_4r_price and 3.9 < plan.rr_net <= 4.0
+
+
+def _level(price: float, kind: PivotKind) -> OpposingLevel:
+    return OpposingLevel(
+        swing_id=f"x-{price}",
+        kind=kind,
+        label=StructureLabel.LH,
+        price=price,
+        pivot_bar_index=1,
+        confirmed_at=close_time(1),
+    )
+
+
+@pytest.mark.parametrize("side", [Side.BUY, Side.SELL])
+def test_zone_target_is_capped_at_net_4r_and_4r_without_zone(side):
+    sign = 1.0 if side is Side.BUY else -1.0
+    entry, stop = 1000.0, 1000.0 - sign * 10.0
+    costs = CostModel(side, 0.1, 0.0005, 0.0005)
+    kind = PivotKind.HIGH if side is Side.BUY else PivotKind.LOW
+    common = {"max_r": 4.0, "offset_atr_mult": 0.10, "tick_size": 0.1}
+
+    def plan(*prices):  # noqa: ANN002, ANN202
+        levels = tuple(_level(p, kind) for p in prices)
+        return plan_zone_target(side, entry, stop, costs, levels, 5.0, **common)
+
+    near = plan(1000.0 + sign * 30.0, 1000.0 + sign * 80.0)  # nearest zone wins, < 4R
+    assert near.rule is TargetRule.TP_RESISTANCE_ZONE
+    assert near.tp == pytest.approx(1000.0 + sign * 30.0 - sign * 0.5)
+    far = plan(1000.0 + sign * 200.0)  # zone beyond net 4R -> TP at 4R
+    assert far.rule is TargetRule.TP_4R_CAP and far.tp == far.tp_max
+    assert far.tp_zone == pytest.approx(1000.0 + sign * 199.5)
+    none = plan()
+    assert none.rule is TargetRule.TP_4R_NO_ZONE and none.tp == none.tp_max and none.zone is None
+    reward = costs.reward(entry, none.tp) / costs.risk(entry, stop)
+    assert 3.95 < reward <= 4.0  # rounded toward the entry: never beyond net 4R
 
 
 def test_turn_never_starts_a_trend_only_a_confirmed_pair_does():

@@ -14,17 +14,19 @@ Mapping (owner decisions, DEC-STRAT-002 / 003): structural pivots = the confirme
 RISK-015); Protected HL / LH = TL2-024; setup creation = arming of the approach (ATR14,
 300-bar window and RISK-017 window start there, RISK-013 / RISK-018).
 
-Take profit (owner, DEC-STRAT-004, TL2-025...027) replaces RISK-004 (2.0) / RISK-005 /
+Take profit (owner, DEC-STRAT-004, TL2-025...028) replaces RISK-004 (2.0) / RISK-005 /
 RISK-006 / RISK-011 / RISK-012 for M15: the target is the nearest old confirmed high (BUY) /
 low (SELL) beyond the leg top - the most extreme body since the stop pivot ("không đặt tp ở
-HH cũ") - in the RISK-009 window, at its body edge minus (BUY) / plus (SELL) 0.10 ATR14; the
-plan is VALID only with a net R:R of at least 3.0 there, without upper limit. Nothing between
-the entry and that target is an obstacle any more.
+HH cũ") - in the RISK-009 window, at its body edge minus (BUY) / plus (SELL) 0.10 ATR14,
+capped at net 4R; without such a zone the target is net 4R (TL2-028, owner: "vẫn ưu tiên RR
+1:4"). The plan is VALID only with a net R:R of at least 3.0. Nothing between the entry and
+the target is an obstacle any more.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -47,6 +49,56 @@ from gold_forecast.strategy.tl.models import Approach, DowTrend
 from gold_forecast.strategy.trendline.filters import Side
 
 _WANT = {Side.BUY: DowTrend.UP, Side.SELL: DowTrend.DOWN}
+
+
+@dataclass(frozen=True)
+class ZoneTarget:
+    """Result of ``plan_zone_target`` (prices on the tick grid)."""
+
+    zone: OpposingLevel | None
+    tp_zone: float | None  # zone body -/+ offset, None without zone
+    tp_max: float  # net ``max_r`` R price, rounded toward the entry
+    tp: float
+    rule: TargetRule
+
+
+def plan_zone_target(
+    side: Side,
+    entry: float,
+    stop: float,
+    costs: CostModel,
+    levels: tuple[OpposingLevel, ...],
+    atr14: float,
+    *,
+    max_r: float,
+    offset_atr_mult: float,
+    tick_size: float,
+) -> ZoneTarget:
+    """M15 take profit. Implements TL2-026...028 (DEC-STRAT-004).
+
+    ``levels`` = the zones beyond the leg top, nearest first (BUY: lowest body above it).
+    1. ``TP_max`` = net ``max_r`` (4.0) R price, rounded toward the entry (RISK-016).
+    2. No zone -> ``TP = TP_max`` (``TP_4R_NO_ZONE``).
+    3. ``TP_zone = body - offset*ATR14`` (BUY) / ``body + offset*ATR14`` (SELL), rounded toward
+       the entry; beyond ``TP_max`` -> ``TP = TP_max`` (``TP_4R_CAP``), else ``TP = TP_zone``
+       (``TP_RESISTANCE_ZONE``). The net R:R >= 3.0 check is the caller's (TL2-025).
+    """
+    tp_max = round_for(
+        side, PricePurpose.TARGET_CAP, costs.target_for_r(entry, stop, max_r), tick_size
+    )
+    if not levels:
+        return ZoneTarget(None, None, tp_max, tp_max, TargetRule.TP_4R_NO_ZONE)
+    zone = levels[0]
+    offset = offset_atr_mult * atr14
+    raw = zone.price - offset if side is Side.BUY else zone.price + offset
+    tp_zone = round_for(side, PricePurpose.TARGET_CAP, raw, tick_size)
+    if side is Side.BUY:
+        capped = strictly_below(tp_max, tp_zone, tick_size)
+    else:
+        capped = strictly_below(tp_zone, tp_max, tick_size)
+    if capped:
+        return ZoneTarget(zone, tp_zone, tp_max, tp_max, TargetRule.TP_4R_CAP)
+    return ZoneTarget(zone, tp_zone, tp_max, tp_zone, TargetRule.TP_RESISTANCE_ZONE)
 
 
 class _EntryIdentity:
@@ -187,9 +239,9 @@ class _TlAssessment(_Assessment):
         stop pivot bar to the state bar ``idx`` (the old HH the trade expects to be broken).
         Zone = the confirmed HIGH (BUY) / LOW (SELL) pivot of the structure known at the setup
         creation (arming) whose pivot bar lies in the RISK-009 window ending at the creation bar
-        and whose **body** is strictly beyond the leg top; the nearest one in price wins.
-        ``TP = body - 0.10*ATR14`` (BUY) / ``body + 0.10*ATR14`` (SELL), rounded toward the
-        entry (RISK-016). No zone -> ``no_target_zone``. No obstacle rule (RISK-005/011).
+        and whose **body** is strictly beyond the leg top; the nearest one in price wins. The
+        target itself is chosen by ``plan_zone_target`` (zone, capped at net 4R; no zone ->
+        4R). No obstacle rule (RISK-005/011).
         """
         run, ts, tick, f = self.e._run, self.e._run.settings, self.tick, self.f
         buy = self.t.side is Side.BUY
@@ -221,19 +273,25 @@ class _TlAssessment(_Assessment):
                 )
             )
         levels.sort(key=lambda lv: (lv.price, lv.swing_id), reverse=not buy)
-        f.update(opposing_levels=tuple(levels), obstacles=())
-        if not levels:
-            self.reject(RejectReason.NO_TARGET_ZONE, f"leg_top={leg_top}")
-            return None
-        zone = levels[0]
-        offset = ts.target_offset_atr_mult * atr
-        raw = zone.price - offset if buy else zone.price + offset
-        tp = round_for(self.t.side, PricePurpose.TARGET_CAP, raw, tick)
+        target = plan_zone_target(
+            self.t.side,
+            entry,
+            sl,
+            basis,
+            tuple(levels),
+            atr,
+            max_r=ts.target_max_net_rr,
+            offset_atr_mult=ts.target_offset_atr_mult,
+            tick_size=tick,
+        )
         f.update(
-            extension_level=zone,
-            tp_ext_price=tp,
-            tp_price=tp,
-            tp_rule=TargetRule.TP_RESISTANCE_ZONE,
+            opposing_levels=tuple(levels),
+            obstacles=(),
+            tp_4r_price=target.tp_max,
+            extension_level=target.zone,
+            tp_ext_price=target.tp_zone,
+            tp_price=target.tp,
+            tp_rule=target.rule,
         )
         self.notes.append(f"leg_top={leg_top}")
-        return tp
+        return target.tp

@@ -406,10 +406,10 @@ Mẫu một mục mới:
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
 
-## DEC-STRAT-004 – Luật lệnh M15: R:R net ≥ 3, TP tại vùng kháng cự cũ
+## DEC-STRAT-004 – Luật lệnh M15: R:R net ≥ 3, TP tại vùng kháng cự cũ, tối đa 4R
 
-- Ngày 2026-12-06. Chủ dự án trả lời trực tiếp (entry / SL giữ nguyên; R:R net ≥ 3 không giới hạn trên; vùng E = đỉnh cũ gần nhất trên đỉnh sóng hiện tại; TP = thân đỉnh cũ − 0,10 ATR14): **LOCKED (chủ dự án)**. Diễn giải agent: **PROPOSED** (Q-117).
-- Rule TL2-025…027; với M15, RISK-004 (2,0), RISK-005/006/011/012 không áp dụng. Kèm sửa lỗi DEC-STRAT-003: lần đảo chiều không còn tạo trend, chỉ cặp đỉnh/đáy xác nhận mới tạo. Chi tiết: [decisions/DEC-STRAT-004.md](decisions/DEC-STRAT-004.md). Chưa backtest.
+- Ngày 2026-12-06. Chủ dự án trả lời trực tiếp (entry / SL giữ nguyên; R:R net ≥ 3; vùng E = đỉnh cũ gần nhất trên đỉnh sóng hiện tại; TP = thân đỉnh cũ − 0,10 ATR14; bổ sung cách 1: TP tối đa 4R, không có vùng → 4R): **LOCKED (chủ dự án)**. Diễn giải agent: **PROPOSED** (Q-117).
+- Rule TL2-025…028; với M15, RISK-004 (2,0), RISK-005/006/011/012 không áp dụng. Kèm sửa lỗi DEC-STRAT-003: lần đảo chiều không còn tạo trend, chỉ cặp đỉnh/đáy xác nhận mới tạo. Chi tiết: [decisions/DEC-STRAT-004.md](decisions/DEC-STRAT-004.md). Chưa backtest.
 
 ## DEC-STRAT-003 – Cấu trúc Dow đã xác nhận cho M15 (pullback ≥ 0,382)
 

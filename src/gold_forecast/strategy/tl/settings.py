@@ -20,7 +20,7 @@ from typing import Any
 from gold_forecast.config import load_strategy_config
 from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
 
-RULE_VERSION = "TL2-1.2"
+RULE_VERSION = "TL2-1.3"
 ALGORITHM_ID = "tl2_body3_structure_pullback0382_v2"
 SECTION = "trendline_strategy"
 
@@ -30,6 +30,8 @@ LOCKED_PULLBACK_MIN_RATIO = 0.382  # TL2-022 (owner: Fibonacci 0.382 of the leg)
 LOCKED_TARGET_MIN_NET_RR = 3.0  # TL2-025 (owner: "phải là 1:3 hoặc 1:4", no upper limit)
 LOCKED_TARGET_ZONE = "nearest_confirmed_extreme_beyond_leg_top"  # TL2-026 (owner)
 LOCKED_TARGET_OFFSET_ATR_MULT = 0.10  # TL2-027 (owner: below the body edge of the old high)
+LOCKED_TARGET_MAX_NET_RR = 4.0  # TL2-028 (owner: "vẫn ưu tiên RR 1:4", zone capped at 4R)
+LOCKED_TARGET_NO_ZONE = "max_net_rr"  # TL2-028: no zone beyond the leg top -> TP at net 4R
 LOCKED_LINE_TRIGGER = "close_beyond_middle_swing"  # TL2-010 (owner: "phá được đỉnh là nối")
 LOCKED_AXIS = "real_bar_index"  # TREND-003 kept: real observed bars
 LOCKED_TOUCH_ATR_MULT = 0.10  # TREND-011 / ENTRY-003
@@ -63,6 +65,8 @@ class TlStrategySettings:
     target_min_net_rr: float = LOCKED_TARGET_MIN_NET_RR
     target_zone: str = LOCKED_TARGET_ZONE
     target_offset_atr_mult: float = LOCKED_TARGET_OFFSET_ATR_MULT
+    target_max_net_rr: float = LOCKED_TARGET_MAX_NET_RR
+    target_no_zone: str = LOCKED_TARGET_NO_ZONE
     line_trigger: str = LOCKED_LINE_TRIGGER
     axis: str = LOCKED_AXIS
     touch_atr_mult: float = LOCKED_TOUCH_ATR_MULT
@@ -92,6 +96,8 @@ class TlStrategySettings:
             LOCKED_TARGET_OFFSET_ATR_MULT,
             "TL2-027",
         )
+        _locked("targets.max_net_rr", self.target_max_net_rr, LOCKED_TARGET_MAX_NET_RR, "TL2-028")
+        _locked("targets.no_zone", self.target_no_zone, LOCKED_TARGET_NO_ZONE, "TL2-028")
         _locked("line_trigger", self.line_trigger, LOCKED_LINE_TRIGGER, "TL2-010")
         _locked("axis", self.axis, LOCKED_AXIS, "TREND-003")
         _locked(
@@ -160,6 +166,8 @@ class TlStrategySettings:
             target_min_net_rr=targets.get("min_net_rr"),
             target_zone=targets.get("zone"),
             target_offset_atr_mult=targets.get("offset_atr_mult"),
+            target_max_net_rr=targets.get("max_net_rr"),
+            target_no_zone=targets.get("no_zone"),
         )
 
 

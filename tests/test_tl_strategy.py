@@ -159,9 +159,17 @@ def test_pullback_ratio_is_locked():
 
 def test_target_rules_are_locked():
     s = load_tl_settings()
-    assert (s.target_min_net_rr, s.target_offset_atr_mult) == (3.0, 0.10)
+    assert (s.target_min_net_rr, s.target_max_net_rr, s.target_offset_atr_mult) == (3.0, 4.0, 0.1)
     assert s.target_zone == "nearest_confirmed_extreme_beyond_leg_top"
-    for bad in ({"target_min_net_rr": 2.0}, {"target_offset_atr_mult": 0.0}, {"target_zone": "x"}):
+    assert s.target_no_zone == "max_net_rr"
+    bad_values = (
+        {"target_min_net_rr": 2.0},
+        {"target_max_net_rr": 6.0},
+        {"target_offset_atr_mult": 0.0},
+        {"target_zone": "x"},
+        {"target_no_zone": "reject"},
+    )
+    for bad in bad_values:
         with pytest.raises(TlConfigError):
             TlStrategySettings(**bad)
 
