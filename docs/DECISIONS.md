@@ -406,6 +406,18 @@ Mẫu một mục mới:
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
 
+## DEC-STRAT-008 – Đưa Trendline V1 vào bot: chế độ M30 riêng
+
+- Ngày 2026-12-06. Chủ dự án: "triển khai trendline V1 vào bot nhưng chưa chạy bot", rồi "thôi tiếp tục triển khai M30 vào bot theo recommend hết nhé". Trạng thái: **LOCKED (chủ dự án)**, diễn giải agent PROPOSED (Q-120). Đóng Q-118.
+- 4 quyết định:
+  - chế độ `--timeframe M30` riêng, TL2 M15 giữ nguyên;
+  - BTCUSDT + ETHUSDT trong một tiến trình;
+  - không giới hạn lệnh mở;
+  - SL 2,5 ATR / TP net 4R, bỏ luật cản / TP_2R / RISK-017, giữ kiểm tra quote cũ, dữ liệu lỗi, spread > 0,15 ATR, phí chưa nhập.
+- Luật TLV1-001…010 (STRATEGY_RULES §8.6). Code: `strategy/tlv1/`, `runtime/tlv1_live.py`, `backtest/trendline_v1.py`, `--timeframe M30` / `--provision-m30`, dashboard M30.
+- Backtest bằng code production trùng hoàn toàn với lab (BTC 312 lệnh, +138R; ETH 331 lệnh, +74R; 2025-01 → 2026-12).
+- Bot **chưa chạy**, manifest M30 chưa tạo, Telegram tắt. Chi tiết: [decisions/DEC-STRAT-008.md](decisions/DEC-STRAT-008.md).
+
 ## DEC-STRAT-007 – Lưu biến thể TL2-30m-H1-Vol với tên "Trendline V1"
 
 - Ngày 2026-12-06. Chủ dự án: "hãy lưu lại bản trendline này commit lại và từ giờ gọi đó là bản trendline v1". Trạng thái: **LOCKED (chủ dự án)** cho tên gọi và đặc tả đóng băng.

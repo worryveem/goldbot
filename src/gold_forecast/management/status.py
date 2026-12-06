@@ -125,9 +125,12 @@ class LegacyLogState:
 class LegacyLogTracker:
     """Incremental reader of the newest file matching ``pattern`` (thread-safe)."""
 
-    def __init__(self, pattern: str, *, root: Path, exclude: str | None = None) -> None:
+    def __init__(
+        self, pattern: str, *, root: Path, exclude: str | tuple[str, ...] | None = None
+    ) -> None:
         self.pattern = str(root / pattern)
-        self.exclude = exclude.lower() if exclude else None
+        names = (exclude,) if isinstance(exclude, str) else tuple(exclude or ())
+        self.exclude = tuple(n.lower() for n in names if n)
         self._lock = threading.Lock()
         self._path: str | None = None
         self._offset = 0
@@ -138,8 +141,7 @@ class LegacyLogTracker:
         files = [
             p
             for p in glob.glob(self.pattern)
-            if os.path.isfile(p)
-            and not (self.exclude and self.exclude in os.path.basename(p).lower())
+            if os.path.isfile(p) and not any(n in os.path.basename(p).lower() for n in self.exclude)
         ]
         return max(files, key=os.path.getmtime) if files else None
 

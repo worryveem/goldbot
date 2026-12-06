@@ -38,11 +38,13 @@ class Timeframe(StrEnum):
 
     H4 gives the Dow direction filter, H1 the execution analysis (ENTRY-006, TG-08). M15 is a
     second, independent execution timeframe with no higher-timeframe filter (DEC-M15-001).
+    M30 is the execution timeframe of Trendline V1 with an H1 Dow filter (DEC-STRAT-008).
     """
 
     H1 = "H1"
     H4 = "H4"
     M15 = "M15"
+    M30 = "M30"
 
     @classmethod
     def parse(cls, value: str | Timeframe) -> Timeframe:
@@ -67,10 +69,22 @@ class Timeframe(StrEnum):
 # DEC-M15-001: execution timeframe -> timeframe of its Dow direction filter. H1 keeps the H4
 # filter of ENTRY-006; M15 runs alone: its "direction" Dow is its own Dow, which adds no
 # condition beyond TREND-005 (the execution Dow already has to be in the side's trend).
+# DEC-STRAT-008: M30 (Trendline V1) is filtered by the H1 Dow, computed from the closed M30
+# bars of the same run (TLV1-003), so an M30 run needs no H1 manifest (``run_manifests``).
 EXECUTION_TIMEFRAMES: dict[Timeframe, Timeframe] = {
     Timeframe.H1: Timeframe.H4,
     Timeframe.M15: Timeframe.M15,
+    Timeframe.M30: Timeframe.H1,
 }
+
+
+def run_manifests(timeframe: Timeframe | str) -> tuple[Timeframe, ...]:
+    """Manifests a live run of ``timeframe`` needs: (H1, H4) for H1, (M15,) for M15 and
+    (M30,) for M30 (its H1 filter is resampled from the M30 bars, DEC-STRAT-008)."""
+    tf = Timeframe.parse(timeframe)
+    if tf is Timeframe.M30:
+        return (tf,)
+    return tuple(dict.fromkeys((tf, direction_timeframe_for(tf))))
 
 
 def direction_timeframe_for(timeframe: Timeframe | str) -> Timeframe:

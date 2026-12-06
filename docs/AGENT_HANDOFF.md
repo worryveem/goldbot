@@ -211,6 +211,28 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – DEC-STRAT-008: Trendline V1 vào bot (chế độ M30, chưa chạy) – Prompt 37
+
+- **Quyết định:** chủ dự án: "thôi tiếp tục triển khai M30 vào bot theo recommend hết nhé", tức chấp nhận 4 khuyến nghị:
+  - chế độ `--timeframe M30` riêng, TL2 M15 giữ nguyên;
+  - BTCUSDT + ETHUSDT trong một tiến trình;
+  - không giới hạn lệnh mở;
+  - SL 2,5 ATR / TP net 4R, bỏ luật cản / TP_2R / RISK-017, giữ kiểm tra quote cũ / dữ liệu lỗi / spread > 0,15 ATR / phí null.
+- **Luật:** TLV1-001…010 (STRATEGY_RULES §8.6, LOCKED); diễn giải agent PROPOSED (Q-120); Q-118 đóng.
+- **Code:**
+  - `Timeframe.M30`, `EXECUTION_TIMEFRAMES[M30] = H1`, `run_manifests`;
+  - `strategy/tlv1/` (settings / engine / risk);
+  - Risk: `ATR_STOP_ALGORITHM`, `TargetRule.TP_NET_FIXED`, 2 lý do mới, hook `_algorithm`;
+  - `runtime/tlv1_live.py`, `runtime/paper.py` (M30 đọc một chuỗi);
+  - `12_paper_run.py` (`--timeframe M30`, `--provision-m30`, `check_only_m30`, `run_m30`);
+  - dashboard (mục tiêu M30, manifest từng mã, `ui.bots` M30, autostart M30, log M30 không tính là H1);
+  - `backtest/trendline_v1.py`, `scripts/24_trendline_v1_backtest.py`.
+- **Kiểm chứng:**
+  - backtest production trùng lab hoàn toàn: BTC 312 lệnh / 28,9 % / +138R, ETH 331 / 24,5 % / +74R;
+  - `pytest` toàn bộ PASS, `tests/test_trendline_v1.py` 32 test mới;
+  - ruff PASS.
+- **Chưa làm (cần chủ dự án cho phép):** provision manifest M30 (`--provision-m30 2026-11-01T00:00Z`, có gọi Binance public), chạy bot M30, bật Telegram. Không chạy bot nào, Telegram tắt. Commit, không push.
+
 ### 2026-12-06 – Backtest TL2 M15 production, 1 năm, 5 mã
 
 - Chủ dự án dừng câu hỏi chốt luật triển khai Trendline V1, và yêu cầu backtest lại TL2 M15 trên 5 mã. Việc triển khai V1 vào bot chưa bắt đầu; các điểm cần chốt vẫn mở: chế độ riêng hay thay TL2, mã nào, giới hạn số lệnh mở, ánh xạ Risk.

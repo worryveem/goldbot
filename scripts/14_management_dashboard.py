@@ -50,14 +50,16 @@ def in_container() -> bool:
 
 
 def parse_autostart(text: str | None) -> tuple[str, bool] | None:
-    """``"M15"`` / ``"M15:send"`` / ``"H1:send"`` -> (timeframe, send); empty -> None."""
+    """``"M15"`` / ``"M30:send"`` / ``"H1:send"`` -> (timeframe, send); empty -> None."""
     value = (text or "").strip()
     if not value:
         return None
     name, _, flag = value.partition(":")
     name = name.strip().upper()
-    if name not in {"H1", "M15"} or flag.strip().lower() not in {"", "send"}:
-        raise ValueError(f"GOLDBOT_AUTOSTART must be H1, M15, H1:send or M15:send, got {value!r}")
+    if name not in {"H1", "M15", "M30"} or flag.strip().lower() not in {"", "send"}:
+        raise ValueError(
+            f"GOLDBOT_AUTOSTART must be H1, M15 or M30, optionally with :send, got {value!r}"
+        )
     return name, flag.strip().lower() == "send"
 
 

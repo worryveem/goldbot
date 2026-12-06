@@ -27,12 +27,14 @@ from gold_forecast.management.control import BotController, BotTarget, bot_targe
 from gold_forecast.management.status import BotStatusReader, LegacyLogTracker
 from gold_forecast.management.validation import list_symbols, validate_symbol
 from gold_forecast.market_data.binance import BinanceConnectionError, BinanceFuturesMarketDataSource
+from gold_forecast.market_data.models import Timeframe
 from gold_forecast.market_data.service import MarketDataService, build_market_data_source
 from gold_forecast.market_data.settings import MarketDataSettings
 from gold_forecast.notify import load_telegram_settings
 from gold_forecast.runtime.management_settings import ManagementSettings
 from gold_forecast.runtime.provisioning import manifest_path, manifest_summary, provision_symbol
 from gold_forecast.runtime.registry import RegistryStore
+from gold_forecast.strategy.tlv1 import load_tlv1_settings
 
 _log = logging.getLogger(__name__)
 
@@ -91,8 +93,10 @@ def build_management_api(
             signals_dir=target.signals_dir,
             runtime_dir=target.runtime_dir,
             settings=settings,
-            # pre-heartbeat log fallback exists for H1 only (M15 logs are excluded from it)
-            log_tracker=LegacyLogTracker(settings.legacy_log_glob, root=PROJECT_ROOT, exclude="m15")
+            # pre-heartbeat log fallback exists for H1 only (M15 / M30 logs are excluded)
+            log_tracker=LegacyLogTracker(
+                settings.legacy_log_glob, root=PROJECT_ROOT, exclude=("m15", "m30")
+            )
             if name == "H1"
             else None,
         )
@@ -100,6 +104,12 @@ def build_management_api(
     }
 
     def manifests_missing(target: BotTarget) -> list[str]:
+        if target.timeframe is Timeframe.M30:  # one manifest per V1 symbol (DEC-STRAT-008)
+            return [
+                f"M30 {symbol}"
+                for symbol in load_tlv1_settings().symbols
+                if not manifest_path(base, symbol, Timeframe.M30).is_file()
+            ]
         return [
             tf.value
             for tf in target.needed

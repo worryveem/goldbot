@@ -91,7 +91,11 @@ def shape(res) -> list[tuple]:  # noqa: ANN001
 
 def test_m15_is_an_execution_timeframe_with_no_higher_timeframe_filter():
     assert Timeframe.M15.duration == pd.Timedelta(minutes=15)
-    assert EXECUTION_TIMEFRAMES == {Timeframe.H1: Timeframe.H4, Timeframe.M15: Timeframe.M15}
+    assert EXECUTION_TIMEFRAMES == {
+        Timeframe.H1: Timeframe.H4,
+        Timeframe.M15: Timeframe.M15,
+        Timeframe.M30: Timeframe.H1,  # Trendline V1 (DEC-STRAT-008)
+    }
     assert direction_timeframe_for("m15") is Timeframe.M15
     assert direction_timeframe_for("H1") is Timeframe.H4
     with pytest.raises(ValueError, match="not an execution timeframe"):

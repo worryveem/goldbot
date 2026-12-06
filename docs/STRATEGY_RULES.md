@@ -420,6 +420,23 @@ RISK, LEV, SIGNAL, TG, M15-001…004 giữ nguyên (cách ánh xạ: TL2-020). C
 | TL2-027 | **WITHDRAWN (DEC-STRAT-006, 2026-12-06).** *(DEC-STRAT-004)* M15: TP = thân vùng − 0,10 × ATR14 (BUY) / + 0,10 × ATR14 (SELL), làm tròn về phía entry (thay RISK-006/012 cho M15). |
 | TL2-028 | **WITHDRAWN (DEC-STRAT-006, 2026-12-06).** *(DEC-STRAT-004, chủ dự án chọn cách 1)* M15: TP tối đa **net 4R**. TP vùng xa hơn 4R → TP = net 4R; không có vùng → TP = net 4R. |
 
+### 8.6. Trendline V1 cho khung M30 (TLV1) — LOCKED (chủ dự án), diễn giải PROPOSED
+
+Quyết định: [DEC-STRAT-008](decisions/DEC-STRAT-008.md) (2026-12-06). Chủ dự án chấp nhận 4 khuyến nghị: chế độ M30 riêng, BTCUSDT + ETHUSDT, không giới hạn lệnh mở, Risk đúng V1 kèm kiểm tra an toàn. Đặc tả là bản Trendline V1 đã đóng băng ở [DEC-STRAT-007](decisions/DEC-STRAT-007.md). Chỉ áp dụng cho khung M30; TL2 M15 (§8.5) và H1/H4 V1.1 giữ nguyên. Diễn giải của agent: DEC-STRAT-008 §4, trạng thái PROPOSED (Q-120). Hướng dẫn: [trendline_v1.md](trendline_v1.md).
+
+| ID | Luật |
+|---|---|
+| TLV1-001 | Khung thực thi M30: nến 30m Binance USDⓈ-M, chỉ dùng nến đã đóng. |
+| TLV1-002 | Cấu trúc = TL2-001…019 nguyên bản trên nến M30, kể cả dải chạm và chạm realtime. |
+| TLV1-003 | Dow H1 (thuật toán TL2, nến H1 dựng từ hai nến M30 đã đóng) đọc tại giờ đóng của nến M30 trạng thái, phải cùng chiều lệnh. |
+| TLV1-004 | ATR14 của nến trạng thái ≥ trung vị ATR14 của 30 ngày kết thúc ở nến đó. Có dưới 10 ngày ATR14 thì không vào lệnh. |
+| TLV1-005 | SL = giá vào xấu nhất ∓ 2,5 × ATR14 lúc arming, làm tròn ra xa giá vào. Không dùng pivot. Giới hạn 4 ATR giữ nguyên. |
+| TLV1-006 | TP = giá cho đúng net 4R theo phí + trượt giá của `risk`, làm tròn ra xa giá vào (R:R net ≥ 4,0). Thiếu phí thì loại. |
+| TLV1-007 | Không giới hạn số lệnh mở; mỗi lần chạm đầu của một arming là một tín hiệu. |
+| TLV1-008 | Với M30 không áp dụng RISK-001/004/005/006/009/011/012/015/017. Giữ RISK-003/007/008/010/013/014/016, SIGNAL, TG, LEV, BT. |
+| TLV1-009 | Lần chạm bị lọc (Dow H1, biến động) vẫn được quyết định REJECTED và tiêu thụ lần arming. |
+| TLV1-010 | Mã của chế độ M30 = `trendline_v1.symbols` (BTCUSDT, ETHUSDT), chạy trong một tiến trình. |
+
 ### 8.3. Backtest V1.1 (BT) — LOCKED (chủ dự án)
 
 Nguồn: [DEC-BT-001](decisions/DEC-BT-001.md), chủ dự án quyết định ngày 2026-11-25 trước khi code Prompt #19 (đóng phần còn mở của Q-080). Chỉ mô phỏng (ARCH-007); không tối ưu theo kết quả (TP-06); không kết luận lợi nhuận (GEN-05).
@@ -459,6 +476,7 @@ Nguồn: [DEC-BT-001](decisions/DEC-BT-001.md), chủ dự án quyết định n
 | 2026-12-06 | V1.1 + M15 TL2 (1.0) | TL2-025…028 WITHDRAWN (chủ dự án: "quay lại bản trendline RR 1:2"). M15 về nguyên bản DEC-STRAT-002 (`885399b`), RISK-004…006/011/012 áp dụng lại. Q-117 đóng. | DEC-STRAT-006 |
 | 2026-12-06 | V1.1 + M15 TL2.3 | TL2-021…024 WITHDRAWN (chủ dự án: "quay lại bản winrate 32 % và theo luật RR mới"). TL2-004 và văn bản gốc của TL2-005/006/009 hiệu lực lại; TL2-025…028 giữ nguyên. Q-116 đóng. | DEC-STRAT-005 |
 | 2026-12-06 | V1.1 + M15 TL2.2 | Thêm TL2-025…028 – LOCKED (chủ dự án): M15 R:R net ≥ 3, TP tại đỉnh/đáy cũ đã xác nhận gần nhất vượt đỉnh sóng (thân − 0,10 ATR), tối đa 4R, không có vùng → 4R; RISK-004 (2,0), RISK-005/006/011/012 không áp dụng cho M15. Diễn giải agent PROPOSED (Q-117). | DEC-STRAT-004 |
+| 2026-12-06 | V1.1 + M30 Trendline V1 | Thêm §8.6 TLV1-001…010 – LOCKED (chủ dự án chấp nhận 4 khuyến nghị triển khai; đặc tả = Trendline V1 đóng băng DEC-STRAT-007). Chỉ áp dụng cho khung M30 mới; M15 TL2 và H1/H4 không đổi. Diễn giải agent PROPOSED (Q-120). Q-118 đóng. | DEC-STRAT-008 |
 | 2026-11-17 | V1.1 + Swing bổ sung | Thêm mục 2.2 (SWING-015…SWING-020 LOCKED), giải quyết SWING-OPEN-01…05. Không đổi rule khác. | DEC-SWING-002 |
 | 2026-11-17 | V1.1 + delegation | Thêm SWING-021…023 (2.3), TREND-007, RISK-011…013 – LOCKED by delegation; ghi chú giá trị mặc định V1.1. | DEC-AGENT-001 |
 | 2026-11-17 | V1.1 + LEV | Thêm 7.2 (LEV-001…004) và TG-10 – LOCKED (yêu cầu chủ dự án): đòn bẩy lý thuyết Binance Futures XAUUSDT, hiển thị cùng R:R trong tin. Không đổi rule LOCKED khác; TG-02/TG-03 giữ nguyên văn. | DEC-LEV-001 |

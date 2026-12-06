@@ -1,6 +1,7 @@
 """Start / stop of paper-run bot processes from the management dashboard (DEC-OPS-003).
 
-One bot process per execution timeframe (H1 with its H4 filter, M15 alone - DEC-M15-001),
+One bot process per execution timeframe (H1 with its H4 filter, M15 alone - DEC-M15-001,
+M30 = Trendline V1 for every ``trendline_v1.symbols`` - DEC-STRAT-008),
 each with its own lock, heartbeat and stop request (``runtime.control.timeframe_dir``).
 
 - **Start** runs ``scripts/12_paper_run.py --timeframe <TF> [--send]`` as a detached child
@@ -36,7 +37,7 @@ from typing import Any
 import pandas as pd
 
 from gold_forecast.management.status import BotStatusReader, pid_alive
-from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe, run_manifests
 from gold_forecast.runtime.control import (
     CONTROL_PROTOCOL,
     clear_stop_request,
@@ -77,8 +78,8 @@ class BotTarget:
 
     @property
     def needed(self) -> tuple[Timeframe, ...]:
-        """Manifests the run needs: (H1, H4) for H1, (M15,) for M15."""
-        return tuple(dict.fromkeys((self.timeframe, EXECUTION_TIMEFRAMES[self.timeframe])))
+        """Manifests the run needs: (H1, H4) for H1, (M15,) for M15, (M30,) for M30."""
+        return run_manifests(self.timeframe)
 
     @property
     def log_prefix(self) -> str:
@@ -86,7 +87,7 @@ class BotTarget:
 
 
 def bot_targets(signals_dir: Path, runtime_dir: Path) -> dict[str, BotTarget]:
-    """H1 and M15 targets with the layout of scripts/12_paper_run.py."""
+    """H1, M15 and M30 targets with the layout of scripts/12_paper_run.py."""
     return {
         tf.value: BotTarget(tf, timeframe_dir(signals_dir, tf), timeframe_dir(runtime_dir, tf))
         for tf in EXECUTION_TIMEFRAMES
@@ -213,7 +214,7 @@ class BotController:
     def _target(self, name: str) -> BotTarget:
         key = str(name).upper()
         if key not in self.targets:
-            raise BotControlError(404, f"unknown bot {name!r} (H1 or M15)")
+            raise BotControlError(404, f"unknown bot {name!r} (H1, M15 or M30)")
         return self.targets[key]
 
     def _child(self, name: str) -> ChildProcess | None:

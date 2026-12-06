@@ -64,6 +64,8 @@ class RejectReason(StrEnum):
     COST_MODEL_INCOMPLETE = "cost_model_incomplete"  # RISK-004, RISK-007, RISK-014
     RR_BELOW_MIN = "net_rr_below_min"  # RISK-004
     SL_TP_REACHED_BEFORE_ENTRY = "sl_tp_reached_before_entry"  # ENTRY-005, RISK-017
+    VOLATILITY_BELOW_MEDIAN = "volatility_below_median"  # TLV1-004: ATR14 < 30-day median
+    VOLATILITY_UNAVAILABLE = "volatility_unavailable"  # TLV1-004: < 10 days of ATR14
 
 
 class StopSource(StrEnum):
@@ -79,6 +81,12 @@ class TargetRule(StrEnum):
     TP_2R = "TP_2R"
     TP_EXTENDED = "TP_EXTENDED"  # L - 0.10 ATR (BUY) / L + 0.10 ATR (SELL), >= 2.5R net
     TP_4R_CAP = "TP_4R_CAP"  # extension capped at net 4R
+    TP_NET_FIXED = "TP_NET_FIXED"  # TLV1-006: target at a fixed net R (Trendline V1: 4R)
+
+
+# DEC-STRAT-008 (TLV1-005 / 006): Trendline V1 plans place the stop at a multiple of ATR14
+# from the worst-case entry - no stop pivot exists, so ``stop`` / ``sl_buffer`` are None.
+ATR_STOP_ALGORITHM = "tlv1_atr_stop_net_rr"
 
 
 class PreEntryHit(StrEnum):
@@ -280,9 +288,14 @@ class RiskPlan:
         if self.alerts_enabled:
             raise ValueError("Context 07 never enables alerts (Signal Engine, SWING-017)")
         if self.status is RiskStatus.VALID:
-            needed = (self.sl_price, self.tp_price, self.rr_net, self.stop, self.tp_rule)
+            needed = [self.sl_price, self.tp_price, self.rr_net, self.tp_rule]
+            if self.algorithm_id != ATR_STOP_ALGORITHM:  # ATR stop: no pivot (DEC-STRAT-008)
+                needed.append(self.stop)
             if any(v is None for v in needed) or not self.cost_model_complete:
-                raise ValueError("a VALID plan has SL, TP, net R:R and a complete cost model")
+                raise ValueError(
+                    "a VALID plan has SL, TP, net R:R, a stop reference (pivot stops) and a "
+                    "complete cost model"
+                )
             assert self.sl_price is not None and self.tp_price is not None
             if self.side is Side.BUY:
                 ordered = self.sl_price < self.entry_low <= self.entry_high < self.tp_price

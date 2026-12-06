@@ -149,3 +149,18 @@ trendline_strategy:                          # Trendline Strategy V2 (DEC-STRAT-
     spread_mult: 2
     tick_mult: 2
   atr_period: 14                             # SWING-016 / RISK-013 (LOCKED)
+
+trendline_v1:                                # Trendline V1 (DEC-STRAT-007 frozen spec, deployed by DEC-STRAT-008) - M30 run
+  timeframe: M30                             # TLV1-001 (LOCKED): Binance 30m klines
+  structure: trendline_strategy              # TLV1-002 (LOCKED): TL2-001...019 of the section above on M30 bars
+  direction_filter:                          # TLV1-003 (LOCKED): H1 Dow (same TL2 engine) in the trade direction
+    timeframe: H1
+    source: closed_m30_resampled             #   H1 bar = the two closed M30 bars of the same hour
+  volatility_filter:                         # TLV1-004 (LOCKED): ATR14 of the state bar >= median ATR14 of 30 days
+    median_window_days: 30
+    median_min_days: 10                      #   fewer than 10 days of ATR14 -> no signal
+    min_ratio: 1.0
+  stop_atr_mult: 2.5                         # TLV1-005 (LOCKED): SL = worst entry -/+ 2.5 x ATR14 at arming
+  target_net_rr: 4.0                         # TLV1-006 (LOCKED): TP at net 4R (risk.fees / slippage)
+  max_open_signals: null                     # TLV1-007 (LOCKED, owner): no limit, every first touch is independent
+  symbols: [BTCUSDT, ETHUSDT]                # TLV1-010 (owner): symbols of the single M30 process

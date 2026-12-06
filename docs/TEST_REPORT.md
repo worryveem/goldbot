@@ -5,6 +5,28 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – DEC-STRAT-008: Trendline V1 vào bot (chế độ M30, chưa chạy)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không provision, không gửi Telegram, không gọi API Binance.
+
+- **Test:**
+  - `pytest` toàn bộ PASS, chạy 2 lượt (`-x` dừng ở một test dashboard cũ liệt kê `["H1", "M15"]`; đã sửa thành có M30, rồi chạy lại từ đó): 1 064 + 1 671 passed, 6 skipped (MT5).
+  - Mới: `tests/test_trendline_v1.py` 32 test. Gồm: cấu hình đóng băng, H1 từ M30 đã đóng, lọc H1 / biến động, SL 2,5 ATR, TP net 4R, không luật cản, phí null, spread > 0,15 ATR, Signal M30, chu kỳ paper, fetcher chỉ đọc M30, dashboard M30.
+  - `ruff check`, `ruff format --check` PASS.
+- **Backtest bằng code production** (`scripts/24_trendline_v1_backtest.py`):
+  - data.binance.vision 30m, khởi động từ 2024-12-02, giao dịch 2025-01-05 → 2026-12-05;
+  - phí 0,05 %/chiều + 1 tick; mô hình nến đóng;
+  - Risk `TlV1RiskEngine` → Signal → BT-001…008.
+
+| Mã | 2025: lệnh / WR / PF / net | 2026: lệnh / WR / PF / net | Cả kỳ |
+|---|---|---|---|
+| BTCUSDT | 155 / 25,8 % / 1,39 / +45R | 157 / 31,8 % / 1,87 / +93R | 312 lệnh, WR 28,9 %, PF 1,62, +138R, DD 50R |
+| ETHUSDT | 175 / 25,1 % / 1,34 / +45R | 156 / 23,7 % / 1,24 / +29R | 331 lệnh, WR 24,5 %, PF 1,30, +74R, DD 41R |
+
+Trùng hoàn toàn với lab (DEC-STRAT-007 §2), tức code của bot tái tạo đúng Trendline V1. Báo cáo: `artifacts/reports/backtest/trendline_v1_production_20250105_20261205.json`.
+
+- `12_paper_run.py --timeframe M30 --check-only` (offline): đọc được ledger 2 mã; báo thiếu manifest M30 (chưa provision) và `telegram.enabled false`. Chế độ M15 `--check-only` không đổi.
+
 ## 2026-12-06 – Backtest TL2 M15 production (DEC-STRAT-006), 1 năm, 5 mã
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance.

@@ -94,7 +94,7 @@ def test_timeframe_dirs_match_the_paper_run_layout(tmp_path):
     assert timeframe_dir(tmp_path, Timeframe.H1) == tmp_path
     assert timeframe_dir(tmp_path, Timeframe.M15) == tmp_path / "m15"
     targets = bot_targets(tmp_path / "signals", tmp_path / "runtime")
-    assert list(targets) == ["H1", "M15"]
+    assert list(targets) == ["H1", "M15", "M30"]  # M30: Trendline V1 (DEC-STRAT-008)
     assert targets["M15"].signals_dir == tmp_path / "signals" / "m15"
     assert targets["H1"].needed == (Timeframe.H1, Timeframe.H4)
     assert targets["M15"].needed == (Timeframe.M15,)

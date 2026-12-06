@@ -21,6 +21,13 @@ no higher-timeframe filter), in its own process with its own manifest
 (``--provision-m15``), store ``<paths.signals_dir>/m15`` and heartbeat
 ``<paths.runtime_dir>/m15``; the H1 run is unchanged (default ``--timeframe H1``).
 
+M30 (DEC-STRAT-008): ``--timeframe M30`` runs Trendline V1 (TL2 structure on M30, H1 Dow
+built from the same closed M30 bars, ATR14 >= 30-day median, SL 2.5 ATR, TP net 4R) for every
+symbol of ``trendline_v1.symbols`` (configs/strategy.yaml) in **one** process (one Binance
+IP, one lock ``<paths.signals_dir>/m30``); each symbol has its own manifest
+(``--provision-m30``), store ``<paths.signals_dir>/m30/<symbol>`` and trendline snapshot
+``<paths.runtime_dir>/m30/<symbol>``; the heartbeat ``<paths.runtime_dir>/m30`` lists them.
+
 Stop (DEC-OPS-003): Ctrl+C, SIGTERM (container stop) or a stop request written by the
 management dashboard (``<runtime dir>/stop_request.json``, polled between cycles) end the run
 cleanly with a final heartbeat; a request left over from an earlier run is cleared at start.
@@ -32,6 +39,9 @@ Usage:
     python scripts/12_paper_run.py --max-cycles 120        # every 30 s, 120 cycles
     python scripts/12_paper_run.py --provision-m15 2026-11-21T00:00Z   # M15 manifest
     python scripts/12_paper_run.py --timeframe M15         # M15 run (separate process)
+    python scripts/12_paper_run.py --provision-m30 2026-11-01T00:00Z   # M30 manifests (V1)
+    python scripts/12_paper_run.py --timeframe M30 --check-only        # Trendline V1 check
+    python scripts/12_paper_run.py --timeframe M30         # Trendline V1 run (BTC + ETH)
 """
 
 from __future__ import annotations
@@ -59,7 +69,7 @@ from gold_forecast.market_data import (
     build_market_data_source,
 )
 from gold_forecast.market_data.manifest import load_manifest
-from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
+from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe, run_manifests
 from gold_forecast.market_data.settings import SOURCE_BINANCE_USDM
 from gold_forecast.notify import (
     DeliveryStore,
@@ -92,6 +102,7 @@ from gold_forecast.runtime.provisioning import manifests_ready, symbol_signals_d
 from gold_forecast.runtime.registry import RegistryStore
 from gold_forecast.runtime.supervisor import SymbolSupervisor, SymbolWorker
 from gold_forecast.runtime.tl_live import TlLiveAnalyzer
+from gold_forecast.runtime.tlv1_live import TlV1LiveAnalyzer, TlV1TrendlineStore
 from gold_forecast.runtime.trendline_store import TrendlineStore
 from gold_forecast.signals import SignalStore, SignalStoreError, load_signal_settings
 from gold_forecast.strategy.dow import load_dow_settings
@@ -99,6 +110,7 @@ from gold_forecast.strategy.entry import load_entry_settings
 from gold_forecast.strategy.risk import load_leverage_settings, load_risk_settings
 from gold_forecast.strategy.swing import GapPolicy, load_swing_settings, provision_swing_manifest
 from gold_forecast.strategy.tl import load_tl_settings
+from gold_forecast.strategy.tlv1 import TlV1ConfigError, load_tlv1_settings
 from gold_forecast.strategy.trendline import load_trendline_settings
 from gold_forecast.utils.logger import get_logger
 
@@ -111,11 +123,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--provision-h4", default=None, help="H4 manifest anchor (UTC ISO)")
     parser.add_argument("--provision-m15", default=None, help="M15 manifest anchor (UTC ISO)")
     parser.add_argument(
+        "--provision-m30",
+        default=None,
+        help="M30 manifest anchor (UTC ISO) of every Trendline V1 symbol (or --symbol)",
+    )
+    parser.add_argument(
         "--timeframe",
         type=Timeframe.parse,
         choices=list(EXECUTION_TIMEFRAMES),
         default=Timeframe.H1,
-        help="Execution timeframe: H1 (H4 filter, default) or M15 (independent, DEC-M15-001)",
+        help="Execution timeframe: H1 (H4 filter, default), M15 (independent, DEC-M15-001) "
+        "or M30 (Trendline V1, DEC-STRAT-008)",
     )
     parser.add_argument(
         "--interval",
@@ -134,8 +152,21 @@ def manifest_path(base: dict, symbol: str, tf: Timeframe) -> Path:
 
 
 def run_timeframes(timeframe: Timeframe) -> tuple[Timeframe, ...]:
-    """Manifests a run needs: (H1, H4) for H1, (M15,) for M15 (DEC-M15-001)."""
-    return tuple(dict.fromkeys((timeframe, EXECUTION_TIMEFRAMES[timeframe])))
+    """Manifests a run needs: (H1, H4) for H1, (M15,) for M15 (DEC-M15-001), (M30,) for M30
+    (DEC-STRAT-008: the H1 filter is built from the M30 bars)."""
+    return run_manifests(timeframe)
+
+
+def m30_symbols(args) -> tuple[str, ...]:  # noqa: ANN001
+    """Symbols of the M30 run: ``--symbol`` or ``trendline_v1.symbols`` (TLV1-010)."""
+    if args.symbol:
+        return (args.symbol.upper(),)
+    return load_tlv1_settings().symbols
+
+
+def m30_symbol_dir(root: Path, symbol: str) -> Path:
+    """Per-symbol directory of the M30 run under its timeframe directory."""
+    return root / symbol.lower()
 
 
 def per_timeframe_dir(base: dict, key: str, timeframe: Timeframe) -> Path:
@@ -208,6 +239,90 @@ def check_only(
     for b in blockers:
         log.warning("Not ready: %s", b)
     log.info("Paper run %s", "would record decisions only" if blockers else "ready")
+    return 0
+
+
+def check_only_m30(base: dict, args, log) -> int:  # noqa: ANN001
+    """Offline readiness report of the M30 Trendline V1 run (never connects, never sends)."""
+    v1 = load_tlv1_settings()
+    risk = load_risk_settings()
+    signal = load_signal_settings().for_timeframe(Timeframe.M30)
+    telegram = load_telegram_settings()
+    symbols = m30_symbols(args)
+    log.info(
+        "Execution timeframe M30 (Trendline V1 %s, config %s): %s",
+        v1.rule_version,
+        v1.params_hash,
+        ", ".join(symbols),
+    )
+    blockers: list[str] = []
+    signals_root = per_timeframe_dir(base, "signals_dir", Timeframe.M30)
+    for symbol in symbols:
+        manifest = load_manifest(manifest_path(base, symbol, Timeframe.M30))
+        if manifest is None:
+            blockers.append(f"{symbol}: manifest M30 missing (--provision-m30)")
+        elif not manifest.live_alerts_allowed:
+            blockers.append(f"{symbol}: ATR validation M30 {manifest.atr_parity_status} (Q-108)")
+        try:
+            ledger = SignalStore(m30_symbol_dir(signals_root, symbol)).load(
+                symbol, signal.ledger_hash
+            )
+            log.info(
+                "%s signal ledger: %d decision(s), %d READY",
+                symbol,
+                len(ledger.decisions),
+                len(ledger.ready()),
+            )
+        except (SignalStoreError, ValueError, OSError) as exc:
+            blockers.append(f"{symbol}: signal store unreadable ({type(exc).__name__})")
+    if not risk.cost_model_complete:
+        blockers.append("risk.fees null (RISK-014)")
+    if not signal.freshness_resolved:
+        blockers.append("quote.max_age_seconds null (Q-074)")
+    if not telegram.enabled:
+        blockers.append("telegram.enabled false (record only)")
+    if not telegram.deadline_resolved:
+        blockers.append("telegram.delivery.max_delay_seconds null (TG-11)")
+    for b in blockers:
+        log.warning("Not ready: %s", b)
+    log.info("M30 run %s", "would record decisions only" if blockers else "ready")
+    return 0
+
+
+def provision_m30(base: dict, args, log) -> int:  # noqa: ANN001
+    """Write the symbol specification and the M30 manifest of every M30 symbol (DOW-20:
+    an existing manifest is never overwritten). Read-only Binance public endpoints."""
+    swing = load_swing_settings()
+    anchor = utc(args.provision_m30)
+    market_config = load_market_data_config()
+    for symbol in m30_symbols(args):
+        path = manifest_path(base, symbol, Timeframe.M30)
+        if path.exists():
+            log.info("Manifest M30 %s exists, kept: %s", symbol, path)
+            continue
+        settings = MarketDataSettings.from_config(base, market_config, symbol=symbol)
+        service = MarketDataService(build_market_data_source(settings), settings)
+        service.connect()
+        try:
+            spec = service.get_symbol_info()
+            now = pd.Timestamp.now(tz="UTC")
+            spec_path = path.with_name(f"{symbol.lower()}.symbol.json")
+            spec_path.parent.mkdir(parents=True, exist_ok=True)
+            spec_path.write_text(json.dumps(spec.to_dict(), indent=2), encoding="utf-8")
+            series = service.get_historical_candles(Timeframe.M30, anchor, now=now)
+            provision_swing_manifest(
+                series,
+                analysis_start_utc=anchor,
+                settings=swing,
+                spec=spec,
+                broker_timezone=str(settings.broker_timezone),
+                broker_time_offset_hours=settings.broker_time_offset_hours,
+                created_at=now,
+                path=path,
+            )
+        finally:
+            service.disconnect()
+        log.info("Manifest M30 %s written: %s", symbol, path)
     return 0
 
 
@@ -357,6 +472,55 @@ def build_tl_runner(
     return runner
 
 
+def build_tlv1_runner(
+    service: MarketDataService,
+    base: dict,
+    settings: MarketDataSettings,
+    *,
+    signals_dir: Path,
+    runtime_dir: Path,
+    notifier_factory,  # noqa: ANN001
+) -> PaperRunner:
+    """One symbol of the M30 Trendline V1 run (DEC-STRAT-008): closed M30 bars for the TL2
+    structure and the H1 filter, realtime quote for the entry, ``TlV1RiskEngine``, unchanged
+    Signal / Telegram."""
+    exe = Timeframe.M30
+    symbol = settings.symbol
+    manifest = load_manifest(manifest_path(base, symbol, exe))
+    if manifest is None:
+        raise MarketDataError(f"{symbol}: manifest M30 missing: run --provision-m30 first")
+    spec = service.get_symbol_info()
+    analyzer = TlV1LiveAnalyzer(
+        spec=spec,
+        manifest=manifest,
+        settings=load_tlv1_settings(),
+        store=TlV1TrendlineStore(runtime_dir),
+    )
+    fetch_series, fetch_quote = market_data_fetchers(
+        service,
+        h1_start=manifest.analysis_start_utc,
+        h4_start=manifest.analysis_start_utc,
+        timeframe=exe,
+    )
+    runner = PaperRunner(
+        symbol=symbol,
+        fetch_series=fetch_series,
+        fetch_quote=fetch_quote,
+        analyze=analyzer,
+        missing_hours=missing_hours_checker(settings, exe),
+        risk_settings=load_risk_settings(),
+        signal_settings=load_signal_settings().for_timeframe(exe),
+        leverage_settings=load_leverage_settings(),
+        signal_store=SignalStore(signals_dir),
+        notifier=notifier_factory(spec, signals_dir),
+        quote_clock_tolerance_seconds=(
+            settings.max_clock_skew_seconds if settings.source == SOURCE_BINANCE_USDM else 0.0
+        ),
+    )
+    analyzer.ledger_source = lambda: runner.ledger  # touches already decided (SIGNAL-002)
+    return runner
+
+
 def notifier_factory_for(args, log):  # noqa: ANN001, ANN201
     """Telegram only with ``--send`` and ``telegram.enabled`` (TG-12); otherwise None."""
     telegram = load_telegram_settings()
@@ -447,6 +611,87 @@ def run(
             raise
         finally:
             heartbeat.write({symbol: runtime.to_dict()}, stopped=True, stop_reason=stop_reason)
+
+
+def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
+    """Trendline V1 on every M30 symbol, one process, one cycle per symbol per interval."""
+    exe = Timeframe.M30
+    symbols = m30_symbols(args)
+    missing = [s for s in symbols if load_manifest(manifest_path(base, s, exe)) is None]
+    if missing:
+        log.error("Manifests M30 missing for %s: run --provision-m30 first", ", ".join(missing))
+        return 1
+    market_config = load_market_data_config()
+    signals_root = per_timeframe_dir(base, "signals_dir", exe)
+    runtime_root = per_timeframe_dir(base, "runtime_dir", exe)
+    notifier_factory, sending = notifier_factory_for(args, log)
+    services: list[MarketDataService] = []
+    with RunnerLock(signals_root):  # one M30 process for every symbol
+        clear_stop_request(runtime_root)  # an old request never stops a new run
+        heartbeat = BotStatusWriter(
+            runtime_root,
+            mode="multi",
+            interval_seconds=None if args.once else args.interval,
+            sending_enabled=sending,
+            timeframe=exe.value,
+        )
+        runners: dict[str, PaperRunner] = {}
+        runtimes = {s: SymbolRuntime(s, state="RUNNING") for s in symbols}
+        stop_reason = "stopped by operator"
+        try:
+            for symbol in symbols:
+                sym_settings = MarketDataSettings.from_config(base, market_config, symbol=symbol)
+                service = MarketDataService(build_market_data_source(sym_settings), sym_settings)
+                service.connect()
+                services.append(service)
+                runner = build_tlv1_runner(
+                    service,
+                    base,
+                    sym_settings,
+                    signals_dir=m30_symbol_dir(signals_root, symbol),
+                    runtime_dir=m30_symbol_dir(runtime_root, symbol),
+                    notifier_factory=notifier_factory,
+                )
+                runner.recover()
+                runners[symbol] = runner
+            log.info(
+                "Paper run M30 Trendline V1 %s; Telegram %s",
+                ", ".join(symbols),
+                "ON" if sending else "OFF",
+            )
+            heartbeat.write({s: r.to_dict() for s, r in runtimes.items()})
+            cycles = 0
+            while True:
+                if stop_by_dashboard(runtime_root, log):
+                    stop_reason = STOPPED_BY_DASHBOARD
+                    return 0
+                for symbol, runner in runners.items():
+                    report = runner.run_cycle()
+                    log.info("Cycle %s %s", symbol, json.dumps(report.to_dict(), sort_keys=True))
+                    runtimes[symbol].observe(report)
+                heartbeat.write({s: r.to_dict() for s, r in runtimes.items()})
+                cycles += 1
+                if args.once or (args.max_cycles and cycles >= args.max_cycles):
+                    stop_reason = "completed"
+                    return 0
+                if wait_or_stop(args.interval, runtime_root) and stop_by_dashboard(
+                    runtime_root, log
+                ):
+                    stop_reason = STOPPED_BY_DASHBOARD
+                    return 0
+        except KeyboardInterrupt:
+            raise
+        except BaseException as exc:
+            stop_reason = f"error: {describe_error(exc)}"
+            raise
+        finally:
+            for service in services:
+                service.disconnect()
+            heartbeat.write(
+                {s: r.to_dict() for s, r in runtimes.items()},
+                stopped=True,
+                stop_reason=stop_reason,
+            )
 
 
 def run_supervised(
@@ -543,6 +788,32 @@ def run_supervised(
             )
 
 
+def main_m30(base: dict, args, log) -> int:  # noqa: ANN001
+    """M30 Trendline V1: check, provisioning or run (each symbol has its own connection)."""
+    if args.provision_m30 and (args.provision_h1 or args.provision_h4 or args.provision_m15):
+        log.error("--provision-m30 is given alone (one M30 manifest per symbol)")
+        return 1
+    if args.check_only:
+        return check_only_m30(base, args, log)
+    try:
+        if args.provision_m30:
+            return provision_m30(base, args, log)
+        return run_m30(base, args, log)
+    except (
+        BinanceError,
+        SymbolSpecificationError,
+        MarketDataError,
+        RunnerLockError,
+        SignalStoreError,
+        TelegramConfigError,
+    ) as exc:
+        log.error("%s", exc)
+        return 1
+    except KeyboardInterrupt:
+        log.info("Stopped by operator")
+        return 0
+
+
 def main() -> int:
     args = parse_args()
     os_signal.signal(os_signal.SIGTERM, _terminate)
@@ -565,10 +836,12 @@ def main() -> int:
             base, load_market_data_config(), symbol=args.symbol
         )
         management = load_management_settings()
+        if args.timeframe is Timeframe.M30 or args.provision_m30:
+            return main_m30(base, args, log)
         if args.check_only:
             return check_only(base, settings, management, log, args.timeframe)
         source = build_market_data_source(settings)
-    except (ValueError, MarketDataError, TelegramConfigError) as exc:
+    except (ValueError, MarketDataError, TelegramConfigError, TlV1ConfigError) as exc:
         log.error("Configuration error: %s", exc)
         return 1
     service = MarketDataService(source, settings)

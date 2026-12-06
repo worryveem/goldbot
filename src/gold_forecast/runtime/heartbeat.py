@@ -127,8 +127,8 @@ class BotStatusWriter:
         pid: int | None = None,
         timeframe: str | None = None,
     ) -> None:
-        if mode not in {"single", "supervisor"}:
-            raise ValueError("mode must be 'single' or 'supervisor'")
+        if mode not in {"single", "supervisor", "multi"}:  # multi: M30 run (DEC-STRAT-008)
+            raise ValueError("mode must be 'single', 'supervisor' or 'multi'")
         self.path = Path(directory) / STATUS_FILE
         self.mode = mode
         self.interval_seconds = interval_seconds

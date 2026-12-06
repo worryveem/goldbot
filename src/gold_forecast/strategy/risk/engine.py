@@ -489,8 +489,13 @@ class _Assessment:
             self.reject(RejectReason.SL_TP_REACHED_BEFORE_ENTRY)
 
     # -- result --------------------------------------------------------------------------
+    def _algorithm(self) -> tuple[str, str]:
+        """(rule_version, algorithm_id) of the plan; Trendline V1 overrides it (DEC-STRAT-008)."""
+        return self.s.rule_version, self.s.algorithm_id
+
     def finish(self) -> RiskPlan:
         e, t, s = self.e, self.t, self.s
+        rule_version, algorithm_id = self._algorithm()
         fees = s.fees
         dow_hash = "" if e._dow.is_blocked else e._dow.structure.config_hash
         swing_hash = "" if e._dow.is_blocked else e._dow.structure.swing_params_hash
@@ -521,8 +526,8 @@ class _Assessment:
             fee_entry_rate=None if fees is None else fees.entry_rate,
             fee_exit_rate=None if fees is None else fees.exit_rate,
             cost_model_complete=s.cost_model_complete,
-            rule_version=s.rule_version,
-            algorithm_id=s.algorithm_id,
+            rule_version=rule_version,
+            algorithm_id=algorithm_id,
             risk_params_hash=s.params_hash,
             entry_config_hash=e._entry.config_hash,
             dow_config_hash=dow_hash,

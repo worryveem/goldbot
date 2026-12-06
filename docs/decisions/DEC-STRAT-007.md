@@ -51,7 +51,7 @@ Tổng 10 mã-năm: 1 606 lệnh, WR 25,5 %, +439R (+0,27R/lệnh), khoảng 13 
 
 ## 4. Chưa thuộc quyết định này
 
-- Triển khai Trendline V1 vào bot vẫn là Q-118, mặc định không triển khai. Muốn triển khai cần một quyết định mới, viết code production trong `strategy/tl/` + Risk, test, và backtest lại bằng engine production.
+- *(Cập nhật 2026-12-06: đã triển khai thành chế độ M30 theo [DEC-STRAT-008](DEC-STRAT-008.md), chưa chạy; Q-118 đóng.)* Triển khai Trendline V1 vào bot vẫn là Q-118, mặc định không triển khai. Muốn triển khai cần một quyết định mới, viết code production trong `strategy/tl/` + Risk, test, và backtest lại bằng engine production.
 - Chưa kiểm chứng:
   - entry realtime;
   - phí maker;

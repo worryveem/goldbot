@@ -107,6 +107,7 @@ const STATE_LABEL = { RUNNING: "Đang chạy", STOPPED: "Đã dừng", ERROR: "L
 const BOT_DESC = {
   H1: "Khung H1, lọc xu hướng H4",
   M15: "Khung M15 độc lập (DEC-M15-001)",
+  M30: "Trendline V1: M30, lọc Dow H1 (DEC-STRAT-008)",
 };
 
 function stat(label, value) {

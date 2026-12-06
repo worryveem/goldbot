@@ -52,6 +52,7 @@ from gold_forecast.market_data.models import (
     SymbolSpecification,
     Timeframe,
     require_utc,
+    run_manifests,
 )
 from gold_forecast.market_data.service import MarketDataError, MarketDataService
 from gold_forecast.market_data.settings import MarketDataSettings
@@ -162,12 +163,14 @@ def market_data_fetchers(
 
     The series start at the manifest anchors (DOW-20); the latest closed bar of each
     timeframe is first read with the live freshness check (SWING-023). ``timeframe`` M15
-    (DEC-M15-001): only the M15 series is read (once) and returned in both slots."""
+    (DEC-M15-001) or M30 (DEC-STRAT-008: its H1 filter is built from the M30 bars): only the
+    execution series is read (once) and returned in both slots."""
     exe = Timeframe.parse(timeframe)
     direction = EXECUTION_TIMEFRAMES[exe]
+    single = run_manifests(exe) == (exe,)
 
     def fetch_series(now: pd.Timestamp) -> tuple[CandleSeries, CandleSeries]:
-        if direction is exe:
+        if single:
             service.get_latest_closed_candles(exe, 1, now=now)  # raises when stale
             series = service.get_historical_candles(exe, h1_start, now=now)
             return series, series
