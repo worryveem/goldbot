@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-06 | Nghiên cứu (không đổi rule) | Chạm EMA 34 / 55 theo Dow trên M15 (`scripts/21_m15_ema_dow_backtest.py`), 5 mã × 2 năm: âm ở mọi biến thể, WR 16–30 %, −0,10 đến −0,22R/lệnh. Không có edge. |
 | 2026-12-06 | Nghiên cứu (chưa tích hợp bot) | RANGE_RETEST với RR 1:4, 1 năm, 5 mã: 2 817 lệnh, WR 19,7 %, −574R; trước phí đúng hòa vốn. Không có edge. |
 | 2026-12-06 | Nghiên cứu (chưa tích hợp bot) | Backtest RANGE_RETEST (`scripts/20_range_retest_backtest.py`, M15 range + M1 retest): 5 mã × 2 năm, 5 462 lệnh, WR 31,7 %, −1 173R, trước phí khoảng hòa vốn. Không tích hợp. Q-119. |
 | 2026-12-06 | Nghiên cứu (không đổi rule) | Entry Fibo 0,5 của sóng A-B trên M15 (`scripts/19_m15_fib50_backtest.py`), SL dưới râu A, TP net 4R. BTCUSDT 1 năm: 748 lệnh, WR 12 %, PF 0,55, −298R; không phí WR 18 %. Không có edge. |

@@ -5,6 +5,47 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Nghiên cứu: chạm EMA 34 / EMA 55 theo Dow trên M15 (ý tưởng của chủ dự án, không đổi production)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram. Dữ liệu là archive data.binance.vision của 5 mã, 05/12/2024 → 05/12/2026.
+
+Luật đã test:
+- EMA đóng vai trò đường trendline của TL2, còn lại là mô hình lab 18.
+- Dow TL2: chỉ BUY khi Dow UP, chỉ SELL khi Dow DOWN.
+- Arming/reset như TL2: thân nến nằm hẳn ngoài dải max(0,10 × ATR, 2 tick) quanh EMA của nến trước; lần chạm dải tiếp theo là một lệnh.
+- Fill ở giá xấu nhất của dải. SL = swing gần nhất + buffer (tối đa 4 ATR), hoặc SL 2,5 ATR. TP theo net RR.
+- Phí taker 0,05 %/chiều + 1 tick.
+
+Lệnh: `python scripts/21_m15_ema_dow_backtest.py` (exit 0).
+
+Tổng 5 mã × 2 năm:
+
+| Biến thể | Lệnh | WR | Net R | R/lệnh |
+|---|---|---|---|---|
+| EMA 34, SL swing, RR 1:2 | 24 964 | 26,9 % | −4 822 | −0,19 |
+| EMA 34, SL swing, RR 1:4 | 24 964 | 16,4 % | −4 454 | −0,18 |
+| EMA 34, SL 2,5 ATR, RR 1:2 | 27 566 | 29,9 % | −2 843 | −0,10 |
+| EMA 34, SL 2,5 ATR, RR 1:4 | 27 566 | 17,9 % | −2 836 | −0,10 |
+| EMA 55, SL swing, RR 1:2 | 19 307 | 26,0 % | −4 229 | −0,22 |
+| EMA 55, SL swing, RR 1:4 | 19 307 | 16,2 % | −3 682 | −0,19 |
+| EMA 55, SL 2,5 ATR, RR 1:2 | 21 164 | 29,0 % | −2 750 | −0,13 |
+| EMA 55, SL 2,5 ATR, RR 1:4 | 21 164 | 17,8 % | −2 309 | −0,11 |
+
+BTCUSDT, SL swing (năm 12/24–12/25 → năm 12/25–12/26):
+
+| Biến thể | Năm 1: lệnh / WR / PF / net | Năm 2: lệnh / WR / PF / net |
+|---|---|---|
+| EMA 34, RR 1:2 | 2 419 / 23,6 % / 0,62 / −703R | 2 466 / 26,6 % / 0,72 / −498R |
+| EMA 55, RR 1:2 | 1 928 / 23,3 % / 0,61 / −581R | 1 903 / 26,2 % / 0,71 / −406R |
+| EMA 34, RR 1:4 | 2 419 / 15,3 % / 0,72 / −569R | 2 466 / 15,7 % / 0,74 / −531R |
+| EMA 55, RR 1:4 | 1 928 / 14,3 % / 0,67 / −548R | 1 903 / 16,0 % / 0,76 / −378R |
+
+Khoảng 150–210 lệnh/tháng mỗi mã; chuỗi thua dài 33–117 lệnh. Mọi mã, mọi năm, mọi biến thể đều âm.
+
+Kết luận: không có edge. Báo cáo: `artifacts/reports/backtest/m15_ema_dow_20241205_20261205.json`.
+
+---
+
 ## 2026-12-06 – Nghiên cứu: RANGE_RETEST với RR 1:4 (chủ dự án yêu cầu, 1 năm)
 
 Luật RANGE_RETEST giữ nguyên, chỉ đổi TP thành entry ± 4 × rủi ro. Cùng mô hình M1, cùng phí; dữ liệu là archive data.binance.vision.

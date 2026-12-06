@@ -211,6 +211,12 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – Nghiên cứu: chạm EMA 34 / 55 theo Dow trên M15
+
+- Chủ dự án yêu cầu: EMA 55 hoặc EMA 34 kết hợp Dow, coi EMA như đường trendline, backtest 2 năm M15. Agent viết `scripts/21_m15_ema_dow_backtest.py`, dùng engine và mô hình lệnh của lab 18.
+- Kết quả 5 mã × 2 năm: âm ở mọi biến thể (WR 16–30 %, từ −0,10 đến −0,22R/lệnh), khoảng 150–210 lệnh/tháng mỗi mã. Chi tiết ở TEST_REPORT.
+- Bot không chạy, Telegram tắt. Commit, không push.
+
 ### 2026-12-06 – RANGE_RETEST với RR 1:4
 
 - Chủ dự án yêu cầu đổi sang RR 1:4 và backtest 1 năm. Script nhận thêm tham số `--rr`; mặc định vẫn là 2 theo spec.
