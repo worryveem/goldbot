@@ -435,7 +435,7 @@ Quyết định: [DEC-STRAT-008](decisions/DEC-STRAT-008.md) (2026-12-06). Chủ
 | TLV1-007 | Không giới hạn số lệnh mở; mỗi lần chạm đầu của một arming là một tín hiệu. |
 | TLV1-008 | Với M30 không áp dụng RISK-001/004/005/006/009/011/012/015/017. Giữ RISK-003/007/008/010/013/014/016, SIGNAL, TG, LEV, BT. |
 | TLV1-009 | Lần chạm bị lọc (Dow H1, biến động) vẫn được quyết định REJECTED và tiêu thụ lần arming. |
-| TLV1-010 | Mã của chế độ M30 = `trendline_v1.symbols`, chạy trong một tiến trình. Ban đầu BTCUSDT, ETHUSDT; từ 2026-12-06 (chủ dự án): **BTCUSDT, SOLUSDT**. |
+| TLV1-010 | Mã của chế độ M30 = `trendline_v1.symbols`, chạy trong một tiến trình. Ban đầu BTCUSDT, ETHUSDT; từ 2026-12-06 (chủ dự án): BTCUSDT, SOLUSDT; từ 2026-12-07 (chủ dự án): **BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, BNBUSDT**. |
 
 ### 8.3. Backtest V1.1 (BT) — LOCKED (chủ dự án)
 

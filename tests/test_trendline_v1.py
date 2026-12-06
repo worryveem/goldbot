@@ -142,7 +142,8 @@ def test_repository_config_is_the_frozen_trendline_v1():
     assert s.timeframe is M30 and s.direction_timeframe is Timeframe.H1
     assert (s.stop_atr_mult, s.target_net_rr, s.min_ratio) == (2.5, 4.0, 1.0)
     assert (s.median_window_bars, s.median_min_bars) == (30 * 48, 10 * 48)
-    assert s.max_open_signals is None and s.symbols == ("BTCUSDT", "SOLUSDT")
+    assert s.max_open_signals is None
+    assert s.symbols == ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT")
     assert s.structure.timeframe is M30 and s.structure.dow_break_pct == 0.001
     assert s.params_hash == V1.params_hash  # defaults restate the config
 
@@ -433,7 +434,7 @@ def test_paper_run_m30_layout_and_symbols(tmp_path):
     class Args:
         symbol = None
 
-    assert paper.m30_symbols(Args()) == ("BTCUSDT", "SOLUSDT")
+    assert paper.m30_symbols(Args()) == ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT")
     Args.symbol = "ethusdt"
     assert paper.m30_symbols(Args()) == ("ETHUSDT",)
     assert paper.m30_symbol_dir(tmp_path, "ETHUSDT") == tmp_path / "ethusdt"

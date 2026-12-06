@@ -57,7 +57,7 @@ class TlV1Settings:
     structure: TlStrategySettings = field(
         default_factory=lambda: TlStrategySettings(timeframe=LOCKED_TIMEFRAME)
     )
-    symbols: tuple[str, ...] = ("BTCUSDT", "SOLUSDT")
+    symbols: tuple[str, ...] = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT")
     timeframe: Timeframe = LOCKED_TIMEFRAME
     direction_timeframe: Timeframe = LOCKED_DIRECTION_TIMEFRAME
     direction_source: str = LOCKED_DIRECTION_SOURCE

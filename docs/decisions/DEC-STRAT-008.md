@@ -102,6 +102,15 @@ Mọi giá trị nằm trong mục `trendline_v1` của `configs/strategy.yaml` 
 - Thêm `--stop-after-sent N` cho chế độ M30: bot dừng sau chu kỳ có ít nhất N tin Telegram đã gửi.
 - Lần chạy đầu: 16:50Z provision bị Binance trả HTTP 418 ngay request đầu tiên. IP đã bị cấm từ trước, Retry-After 10 857 s. Không gửi thêm request. Lịch chạy lại: 20:00Z provision → `telegram.enabled: true` → `--timeframe M30 --send --stop-after-sent 1` → trả `enabled` về `false` khi bot dừng. Log: `logs/paper_run_m30_send_20261206.log`.
 
+### 6b. Sửa đổi 2026-12-07 (chủ dự án, Prompt 39)
+
+- Chủ dự án: *"tôi đã đổi mạng chạy bot thử xem, xem xét xem chạy 5 mã xem có ổn không. nếu ổn thì cứ chạy"*.
+- TLV1-010: `trendline_v1.symbols` = **[BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, BNBUSDT]**, 5 mã của lab. `params_hash` không đổi.
+- Xem xét:
+  - Backtest lab 2 năm, mỗi mã đều dương: BTC +138R, ETH +74R, SOL +55R, XRP +106R, BNB +66R. Có mã-năm âm: SOL 2025, XRP 2025, BNB 2026.
+  - Weight Binance ước tính khoảng 16 mỗi mã mỗi chu kỳ (bookTicker 2, nến mới nhất 1–2, lịch sử từ mốc 1–2 request klines). 5 mã khoảng 170/phút, so với mức tự dừng 1 200 và giới hạn IP 2 400. Lịch sử tăng 48 nến mỗi ngày, nên khoảng 1 tháng sau weight lên khoảng 250/phút.
+- 17:12Z provision vẫn bị **HTTP 418**, Retry-After 9 538 s. Thời điểm hết cấm trùng lần trước (≈ 19:51Z), tức Binance vẫn thấy cùng IP dù đã đổi mạng. Lịch chạy lại 20:00Z cho 5 mã, log `logs/paper_run_m30_send_20261206b.log`.
+
 ## 7. Chưa làm (cần chủ dự án cho phép)
 
 - **Chưa chạy bot, chưa provision manifest M30** (provision có gọi Binance public). Để chạy:

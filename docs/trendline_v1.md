@@ -56,7 +56,7 @@ Cùng lúc chỉ chạy **một** bot (H1, M15 hoặc M30), vì mọi bot dùng 
 # 1. Kiểm tra offline (không mạng): manifest, phí, quote, Telegram, store
 python scripts/12_paper_run.py --timeframe M30 --check-only
 
-# 2. Tạo manifest M30 cho các mã trendline_v1.symbols (hiện BTCUSDT, SOLUSDT) (gọi Binance public, chỉ đọc)
+# 2. Tạo manifest M30 cho các mã trendline_v1.symbols (hiện BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, BNBUSDT) (gọi Binance public, chỉ đọc)
 #    Mốc nên cách hiện tại >= 30 ngày để trung vị ATR đủ dữ liệu; manifest có rồi thì không ghi đè
 python scripts/12_paper_run.py --provision-m30 2026-11-01T00:00Z
 
@@ -88,7 +88,7 @@ Mỗi 30 giây, với mỗi mã, bot đọc:
 2. nến M30 đóng gần nhất;
 3. toàn bộ nến M30 từ mốc manifest.
 
-Với mốc 1 tháng, weight khoảng 36 mỗi 30 giây cho 2 mã, giới hạn của Binance là 2 400/phút. Lịch sử càng dài thì weight càng tăng.
+Với mốc 1 tháng, weight khoảng 16 mỗi mã mỗi 30 giây, tức khoảng 170/phút cho 5 mã, giới hạn của Binance là 2 400/phút. Lịch sử càng dài thì weight càng tăng.
 
 ## 4. Code
 

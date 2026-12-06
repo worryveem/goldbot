@@ -211,6 +211,14 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-07 – M30 chạy 5 mã, vẫn bị Binance 418 sau khi đổi mạng – Prompt 39
+
+- Chủ dự án đã đổi mạng, yêu cầu xem xét chạy 5 mã và nếu ổn thì chạy. `trendline_v1.symbols` = [BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, BNBUSDT] (DEC-STRAT-008 §6b). Weight ước tính khoảng 170/phút, cả 5 mã dương trên backtest 2 năm.
+- Log 05/12: header `X-MBX-USED-WEIGHT-1M` (tính cho cả IP) báo 1 200–1 860, trong khi bot M15 chỉ dùng vài chục/phút. Có nguồn khác trên cùng IP (có thể CGNAT).
+- Đã dừng launcher cũ. 17:12Z provision: **HTTP 418**, hết cấm ≈ 19:51Z, trùng lần trước, tức vẫn cùng IP. Không gửi thêm request.
+- Launcher mới chạy nền: 20:00Z provision 5 mã, `telegram.enabled: true`, `--timeframe M30 --send --stop-after-sent 1`, khi bot dừng thì trả `enabled` về `false`. Log `logs/paper_run_m30_send_20261206b.log`.
+- **Nếu context kết thúc trước khi bot dừng:** kiểm tra log và `configs/notify.yaml`.
+
 ### 2026-12-06 – Chạy bot M30 BTCUSDT + SOLUSDT có Telegram tới tín hiệu đầu tiên – Prompt 38
 
 - Chủ dự án yêu cầu chạy M30 với 2 mã BTCUSDT, SOLUSDT, có gửi Telegram, dừng sau lệnh đầu tiên được báo. `trendline_v1.symbols` đổi sang [BTCUSDT, SOLUSDT] (DEC-STRAT-008 §6). Thêm `--stop-after-sent N`.
