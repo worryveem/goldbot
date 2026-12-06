@@ -5,6 +5,57 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Nghiên cứu: Trendline V1 – M1 Execution Replay (V1 không đổi)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi REST API.
+- Dữ liệu: archive data.binance.vision M15 (gộp thành M30) và M1 của 5 mã, 05/01/2025 → 05/12/2026, chạy liên tục như lab.
+- Kiểm tra M1 cả 5 mã: 1 006 560 / 1 006 560 nến; 0 thiếu, 0 trùng, 0 OHLC lỗi, 0 lệch lưới, 0 sai thứ tự. High/low của M15 lệch với M1 gộp ở 0–3 nến, của M30 ở 0–2 nến.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test replay | `pytest tests/test_trendline_v1_m1_replay.py` | 0 | 13 passed |
+| Replay | `python scripts/22_trendline_v1_m1_replay.py` | 0 | khoảng 10 s/mã. Báo cáo: `artifacts/reports/backtest/trendline_v1_m1_replay_20250105_20261205.json` |
+| V1 gốc không đổi | mô hình (a) so với báo cáo lab | — | trùng từng con số (BTC 155 / 25,8 % / +45R và 157 / 31,8 % / +93R …). Script kiểm tra mỗi plan khớp SL/TP với lab, và số đường của engine M1 bằng engine M30 |
+| Lint | `ruff check`, `ruff format --check` | 0 | PASS |
+
+Ba mô hình chạy trên cùng dữ liệu:
+- (a) V1 gốc: chạm M30, thoát M30;
+- (b) chạm M30, thoát M1;
+- (c) chạm M1 (đường nội suy theo phút, lần chạm M1 tiêu thụ lượt arming của M30), thoát M1.
+
+| Mã | Năm | M30: chạm / lệnh / WR / PF / net | M1: chạm / lệnh / WR / PF / net |
+|---|---|---|---|
+| BTCUSDT | 2025 | 458 / 155 / 25,8 % / 1,39 / +45R | 475 / 159 / 25,8 % / 1,39 / +46R |
+| BTCUSDT | 2026 | 501 / 157 / 31,8 % / 1,87 / +93R | 531 / 172 / 33,7 % / 2,04 / +118R |
+| ETHUSDT | 2025 | 480 / 175 / 25,1 % / 1,34 / +45R | 504 / 186 / 26,3 % / 1,43 / +59R |
+| ETHUSDT | 2026 | 559 / 156 / 23,7 % / 1,24 / +29R | 582 / 159 / 23,9 % / 1,26 / +31R |
+| SOLUSDT | 2025 | 512 / 142 / 16,2 % / 0,77 / −27R | 534 / 150 / 16,0 % / 0,76 / −30R |
+| SOLUSDT | 2026 | 589 / 138 / 31,9 % / 1,87 / +82R | 606 / 140 / 32,9 % / 1,96 / +90R |
+| XRPUSDT | 2025 | 525 / 170 / 19,4 % / 0,96 / −5R | 551 / 178 / 19,1 % / 0,94 / −8R |
+| XRPUSDT | 2026 | 584 / 174 / 32,8 % / 1,95 / +111R | 611 / 183 / 31,7 % / 1,86 / +107R |
+| BNBUSDT | 2025 | 544 / 176 / 27,8 % / 1,54 / +69R | 569 / 181 / 27,6 % / 1,53 / +69R |
+| BNBUSDT | 2026 | 521 / 163 / 19,6 % / 0,98 / −3R | 545 / 172 / 19,2 % / 0,95 / −7R |
+| **Tổng 10 mã-năm** | | **5 273 / 1 606 / 25,5 % / +439R (+0,273R/lệnh)** | **5 508 / 1 680 / 25,7 % / +475R (+0,283R/lệnh)** |
+
+Mô hình (b) cho kết quả trùng (a) ở cả 1 606 lệnh: 0 lệnh đổi kết quả.
+- Lý do: giá luôn tới dải từ phía arming, nên SL không thể xảy ra trước lần chạm.
+- SL và TP cùng nằm trong một nến M30 sẽ cần biên độ khoảng 12,5 ATR.
+
+So (c) với (b):
+- (c) có thêm 74 lệnh (+4,6 %), cộng thêm +36R; các lệnh có ở cả hai bản gần như cùng kết quả (9 lệnh đổi thắng/thua).
+- Lần chạm M1 sớm hơn một nến M30 ở khoảng 13 % số setup chung.
+- Giá vào xấu hơn trung vị 0,003–0,005R.
+- Lý do có thêm lần chạm: đường bull dốc lên. Mô hình M30 dùng giá đường ở đầu nến, còn M1 dùng giá của từng phút, cao hơn về cuối nến.
+
+Tiêu chí chốt trước: tổng PF > 1, expectancy > 0, BTC dương cả hai năm. M1 đạt cả ba (PF khoảng 1,38, +0,283R/lệnh, BTC +46R / +118R).
+
+Giới hạn:
+- M1 là OHLC giao dịch, không phải quote Ask/Bid; không có spread.
+- Một râu vài giây vẫn được tính là chạm, trong khi bot hỏi quote mỗi 30 s.
+- Khớp ở mép dải (bất lợi). Phí vẫn theo công thức của lab.
+
+---
+
 ## 2026-12-06 – Nghiên cứu: chạm EMA 34 / EMA 55 theo Dow trên M15 (ý tưởng của chủ dự án, không đổi production)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram. Dữ liệu là archive data.binance.vision của 5 mã, 05/12/2024 → 05/12/2026.

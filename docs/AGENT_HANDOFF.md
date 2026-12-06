@@ -211,6 +211,13 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – Trendline V1 – M1 Execution Replay
+
+- Chủ dự án duyệt prompt đã sửa: điểm chạm M1 đưa ngược lại vào arming của M30, chạy 3 mô hình (a/b/c), đặt tên script 22, chạy liên tục, chốt trước tiêu chí edge.
+- Viết `scripts/22_trendline_v1_m1_replay.py` và 13 test trong `tests/test_trendline_v1_m1_replay.py`. V1 / lab / production không đổi; mô hình (a) tái tạo đúng V1.
+- Kết quả: M1 có 1 680 lệnh, WR 25,7 %, +475R, so với M30 có 1 606 lệnh, WR 25,5 %, +439R. Khác biệt chỉ đến từ cách phát hiện chạm; cách thoát lệnh không đổi kết quả. V1 giữ được edge.
+- Bot không chạy, Telegram tắt. Commit, không push.
+
 ### 2026-12-06 – Nghiên cứu: chạm EMA 34 / 55 theo Dow trên M15
 
 - Chủ dự án yêu cầu: EMA 55 hoặc EMA 34 kết hợp Dow, coi EMA như đường trendline, backtest 2 năm M15. Agent viết `scripts/21_m15_ema_dow_backtest.py`, dùng engine và mô hình lệnh của lab 18.

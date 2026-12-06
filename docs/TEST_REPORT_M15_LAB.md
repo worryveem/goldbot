@@ -143,3 +143,12 @@ Không đổi code, config hay rule production: M15 vẫn là TL2 R:R 1:2 (DEC-S
 Lý do không triển khai ứng viên: nó không đạt mục tiêu chủ dự án đặt ra. Việc triển khai cũng đổi khung thực thi (M15 → 30m), thêm lọc H1, SL theo ATR và lọc biến động, tức gần như một chiến lược mới.
 
 Muốn dùng ứng viên này (Trendline V1, DEC-STRAT-007), chủ dự án quyết định qua Q-118.
+
+## 7. Kiểm tra bổ sung: Trendline V1 – M1 Execution Replay (2026-12-06)
+
+Script [scripts/22_trendline_v1_m1_replay.py](../scripts/22_trendline_v1_m1_replay.py) chạy lại Trendline V1 bằng nến M1. Cấu trúc vẫn dựng trên M30; M1 chỉ dùng để phát hiện lần chạm, giá vào, SL và TP. V1 không đổi.
+
+- Tổng 10 mã-năm: M30 có 1 606 lệnh, WR 25,5 %, +439R. M1 có 1 680 lệnh, WR 25,7 %, +475R.
+- Chỉ đổi cách thoát lệnh sang M1 thì kết quả không khác.
+- Khác biệt đến từ cách phát hiện chạm: M1 thấy thêm khoảng 4,6 % lệnh, vì giá đường trong nến được nội suy theo từng phút.
+- V1 giữ được edge khi kiểm tra bằng M1. Chi tiết ở [TEST_REPORT.md](TEST_REPORT.md) mục 2026-12-06.
