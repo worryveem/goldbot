@@ -5,6 +5,26 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Backtest TL2 M15 production (DEC-STRAT-006), 1 năm, 5 mã
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance.
+- Dữ liệu: archive M15 của data.binance.vision, 05/12/2025 → 05/12/2026.
+- Pipeline production `run_tl_backtest` (giống `scripts/15_backtest.py`), qua `scripts/23_m15_tl2_multi_backtest.py --symbol <mã>`, chạy song song 5 tiến trình, khoảng 5 phút/mã.
+- Spec: BTCUSDT dùng manifest của paper run. Các mã khác dùng tick / lot size công khai của hợp đồng Binance, chỉ giữ trong bộ nhớ, ghi `spec_source: assumed`; không ghi gì vào `data/paper`.
+
+| Mã | Lần chạm | Lệnh | WR | PF | Exp | Net R | Max DD |
+|---|---|---|---|---|---|---|---|
+| BTCUSDT | 1 071 | 127 | 29,1 % | 0,90 | −0,07 | −8,9 | 21,3 |
+| ETHUSDT | 1 106 | 79 | 26,6 % | 0,81 | −0,14 | −11,1 | 25,5 |
+| SOLUSDT | 1 153 | 100 | 40,0 % | 1,40 | +0,24 | +23,8 | 15,0 |
+| XRPUSDT | 1 168 | 124 | 25,0 % | 0,70 | −0,23 | −28,1 | 34,2 |
+| BNBUSDT | 1 092 | 112 | 25,9 % | 0,71 | −0,21 | −24,1 | 28,1 |
+| **Tổng** | 5 590 | **542** | **29,2 %** | | | **−48,4** | |
+
+BTCUSDT trùng kết quả đã ghi ở DEC-STRAT-006 (127 lệnh, WR 29,1 %, −8,9R), tức pipeline không đổi. WR hòa vốn ở R:R net 2 là khoảng 33 %; chỉ SOL dương. Báo cáo: `artifacts/reports/backtest/<mã>_m15_tl2_multi_20251205_20261205.json`.
+
+---
+
 ## 2026-12-06 – Nghiên cứu: Trendline V1 – M1 Execution Replay (V1 không đổi)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi REST API.

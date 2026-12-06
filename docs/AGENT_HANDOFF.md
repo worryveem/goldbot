@@ -211,6 +211,13 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – Backtest TL2 M15 production, 1 năm, 5 mã
+
+- Chủ dự án dừng câu hỏi chốt luật triển khai Trendline V1, và yêu cầu backtest lại TL2 M15 trên 5 mã. Việc triển khai V1 vào bot chưa bắt đầu; các điểm cần chốt vẫn mở: chế độ riêng hay thay TL2, mã nào, giới hạn số lệnh mở, ánh xạ Risk.
+- Viết `scripts/23_m15_tl2_multi_backtest.py`: pipeline production, spec giả định chỉ giữ trong bộ nhớ cho mã chưa có manifest.
+- Kết quả: 542 lệnh, WR 29,2 %, −48,4R; chỉ SOL dương. Chi tiết ở TEST_REPORT.
+- Bot không chạy, Telegram tắt. Commit, không push.
+
 ### 2026-12-06 – Trendline V1 – M1 Execution Replay
 
 - Chủ dự án duyệt prompt đã sửa: điểm chạm M1 đưa ngược lại vào arming của M30, chạy 3 mô hình (a/b/c), đặt tên script 22, chạy liên tục, chốt trước tiêu chí edge.
