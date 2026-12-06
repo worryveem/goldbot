@@ -211,6 +211,20 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-07 – DEC-OPS-004: WebSocket cho chế độ M30, thử 200 mã – Prompt 40
+
+- Chủ dự án: làm WebSocket, nếu khả thi thì làm cho 200 mã và xem có chạm giới hạn không.
+- Code:
+  - `market_data/binance_stream.py`: `BinanceStreamHub`, `BinanceStreamSource`, `parse_book_ticker`, `parse_kline`;
+  - REST: `request_weight`, `weight_budget_per_minute`, `exchange_info_ttl_seconds`, `klines` xin đúng số nến;
+  - `12_paper_run.py`: M30 mặc định dùng stream, `--rest-poll`, `--symbols-file`, `--skip-missing`, provision có điều tiết;
+  - `scripts/25_binance_stream_probe.py`; `binance.stream` trong `configs/market_data.yaml`; `websockets` vào dependency chính.
+- Đo 200 mã: 5 300 tin bookTicker/s, 100 tin kline/s, CPU 13,8 %, không lỗi. Một lần phân tích Trendline V1 mất 0,14 s/mã (36 ngày).
+- REST của IP 4G vẫn bị 418 (tới khoảng 20:01Z). WebSocket không bị chặn. Danh sách: `data/runtime/m30/top200.txt` (không commit, sinh lại bằng script 25).
+- Launcher nền (scratchpad): 20:10Z provision 200 mã → `telegram.enabled: true` → `--timeframe M30 --symbols-file data/runtime/m30/top200.txt --skip-missing --send --stop-after-sent 1` → trả `enabled` về `false`. Log `logs/paper_run_m30_stream_20261206.log`.
+- **Nếu context kết thúc trước khi bot dừng:** kiểm tra log và `configs/notify.yaml`.
+- Rủi ro: 195 mã ngoài 5 mã đã backtest chưa được kiểm chứng; CPU lúc 200 mã cùng phân tích khi nến đóng chưa đo trên bot thật; nối lại sau 24 h chưa thấy thực tế.
+
 ### 2026-12-07 – M30 chạy 5 mã, vẫn bị Binance 418 sau khi đổi mạng – Prompt 39
 
 - Chủ dự án đã đổi mạng, yêu cầu xem xét chạy 5 mã và nếu ổn thì chạy. `trendline_v1.symbols` = [BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, BNBUSDT] (DEC-STRAT-008 §6b). Weight ước tính khoảng 170/phút, cả 5 mã dương trên backtest 2 năm.

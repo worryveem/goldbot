@@ -28,6 +28,7 @@ dependencies = [
     "plotly>=5.20",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
+    "websockets>=13.0",  # live bot: Binance public market streams (2026-12-07)
 ]
 
 [project.optional-dependencies]

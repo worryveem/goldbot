@@ -29,6 +29,12 @@ any network call. The IP-wide ``X-MBX-USED-WEIGHT-1M`` header (other programs on
 included) at or above ``weight_soft_limit`` starts a 60 s cool-down before Binance answers
 429. The forming kline is returned like MT5's
 forming bar; the service drops it (closed candles only).
+
+Bulk use (many symbols, WebSocket live mode): ``weight_budget_per_minute`` paces this
+client's own requests (``request_weight`` of each one, sliding 60 s window) by sleeping
+before a request that would exceed the budget, and waits out a weight cool-down instead of
+refusing; HTTP 429 / 418 are still never retried. ``exchange_info_ttl_seconds`` reuses one
+``exchangeInfo`` answer (several MB) for every symbol instead of one read per symbol.
 """
 
 from __future__ import annotations
@@ -40,6 +46,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -85,6 +92,26 @@ INTERVALS = {
     Timeframe.M30: "30m",
 }
 _USER_AGENT = "gold-forecast-signal-bot (read-only market data)"
+_FIXED_WEIGHTS = {
+    "/fapi/v1/ping": 1,
+    "/fapi/v1/time": 1,
+    "/fapi/v1/exchangeInfo": 1,
+    "/fapi/v1/ticker/bookTicker": 2,  # one symbol (5 without)
+}
+
+
+def request_weight(path: str, params: Mapping[str, Any] | None = None) -> int:
+    """REQUEST_WEIGHT Binance charges for one public request (USDⓈ-M documentation)."""
+    if path == "/fapi/v1/klines":
+        limit = int((params or {}).get("limit") or 500)
+        if limit < 100:
+            return 1
+        if limit < 500:
+            return 2
+        return 5 if limit <= 1000 else 10
+    if path == "/fapi/v1/ticker/bookTicker" and not (params or {}).get("symbol"):
+        return 5
+    return _FIXED_WEIGHTS.get(path, 1)
 
 
 class BinanceError(RuntimeError):
@@ -250,6 +277,9 @@ class BinanceFuturesMarketDataSource:
         http_get: HttpGet = urllib_http_get,
         weight_soft_limit: int = IP_WEIGHT_LIMIT_1M // 2,
         monotonic: Callable[[], float] = time.monotonic,
+        weight_budget_per_minute: int | None = None,
+        exchange_info_ttl_seconds: float = 0.0,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if not base_url.startswith("https://"):
             raise ValueError("base_url must be https://")
@@ -259,9 +289,25 @@ class BinanceFuturesMarketDataSource:
             or not 0 < weight_soft_limit < IP_WEIGHT_LIMIT_1M
         ):
             raise ValueError(f"weight_soft_limit must be an integer in (0, {IP_WEIGHT_LIMIT_1M})")
+        if weight_budget_per_minute is not None and (
+            isinstance(weight_budget_per_minute, bool)
+            or not isinstance(weight_budget_per_minute, int)
+            or not 0 < weight_budget_per_minute <= weight_soft_limit
+        ):
+            raise ValueError("weight_budget_per_minute must be in (0, weight_soft_limit]")
+        if not (math.isfinite(exchange_info_ttl_seconds) and exchange_info_ttl_seconds >= 0):
+            raise ValueError("exchange_info_ttl_seconds must be >= 0")
         self.weight_soft_limit = weight_soft_limit
+        self.weight_budget_per_minute = weight_budget_per_minute
+        self.exchange_info_ttl_seconds = float(exchange_info_ttl_seconds)
         self._monotonic = monotonic
+        self._sleep = sleep
         self._blocked_until: float | None = None  # monotonic seconds
+        self._blocked_by_weight = False  # cool-down started by the soft limit, not 429 / 418
+        self._spent: deque[tuple[float, int]] = deque()  # (monotonic, weight), last 60 s
+        self._exchange_info: tuple[float, Any] | None = None  # (monotonic, answer)
+        self.weight_sent = 0  # total REQUEST_WEIGHT of the requests sent (statistics)
+        self.last_used_weight: int | None = None  # last X-MBX-USED-WEIGHT-1M (whole IP)
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.contract_type = contract_type
@@ -278,14 +324,23 @@ class BinanceFuturesMarketDataSource:
         query = urllib.parse.urlencode({k: v for k, v in (params or {}).items() if v is not None})
         url = f"{self.base_url}{path}" + (f"?{query}" if query else "")
         remaining = self.cooldown_remaining()
+        if remaining > 0 and self.weight_budget_per_minute is not None and self._blocked_by_weight:
+            logger.info("%s: waiting %.0f s for the IP weight cool-down", path, remaining)
+            self._sleep(remaining)
+            remaining = self.cooldown_remaining()
         if remaining > 0:
             raise BinanceRateLimitError(
                 f"{path}: rate limit cool-down, {remaining:.0f} s left (request not sent)"
             )
+        weight = request_weight(path, params)
+        self._pace(weight)
         response = self._http_get(url, self.timeout_seconds)
+        self._spent.append((self._monotonic(), weight))
+        self.weight_sent += weight
         if response.status in RATE_LIMIT_STATUSES:
             wait = _retry_after_seconds(response)
             self._cool_down(wait)
+            self._blocked_by_weight = False
             logger.warning(
                 "Binance HTTP %d on %s: no request for %.0f s (Retry-After)",
                 response.status,
@@ -296,7 +351,11 @@ class BinanceFuturesMarketDataSource:
                 f"{path}: HTTP {response.status}, no request for {wait:.0f} s (Retry-After)"
             )
         used = _used_weight(response)
+        if used is not None:
+            self.last_used_weight = used
         if used is not None and used >= self.weight_soft_limit:
+            if self.cooldown_remaining() <= 0:
+                self._blocked_by_weight = True
             self._cool_down(WEIGHT_COOLDOWN_SECONDS)
             logger.warning(
                 "Binance IP weight %d/%d in the last minute (soft limit %d): pausing %.0f s",
@@ -313,6 +372,20 @@ class BinanceFuturesMarketDataSource:
             return json.loads(response.body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError) as exc:
             raise BinanceDataError(f"{path}: answer is not JSON") from exc
+
+    def _pace(self, weight: int) -> None:
+        """Sleep until ``weight`` fits in the per-minute budget of this client (bulk use)."""
+        budget = self.weight_budget_per_minute
+        if budget is None:
+            return
+        while True:
+            now = self._monotonic()
+            while self._spent and self._spent[0][0] <= now - 60.0:
+                self._spent.popleft()
+            used = sum(w for _, w in self._spent)
+            if not self._spent or used + weight <= budget:
+                return
+            self._sleep(max(0.05, self._spent[0][0] + 60.0 - now))
 
     def cooldown_remaining(self) -> float:
         """Seconds left before a request may be sent again (0 when none is pending)."""
@@ -355,8 +428,19 @@ class BinanceFuturesMarketDataSource:
             return False
         return True
 
-    def _symbol_entry(self, symbol: str) -> Mapping[str, Any]:
+    def _exchange_info_answer(self) -> Any:  # noqa: ANN401
+        """``exchangeInfo``, reused for ``exchange_info_ttl_seconds`` (0 = fresh read)."""
+        ttl = self.exchange_info_ttl_seconds
+        cached = self._exchange_info
+        if ttl > 0 and cached is not None and self._monotonic() - cached[0] < ttl:
+            return cached[1]
         info = self._get("/fapi/v1/exchangeInfo")
+        if ttl > 0:
+            self._exchange_info = (self._monotonic(), info)
+        return info
+
+    def _symbol_entry(self, symbol: str) -> Mapping[str, Any]:
+        info = self._exchange_info_answer()
         symbols = info.get("symbols") if isinstance(info, Mapping) else None
         if not isinstance(symbols, list):
             raise BinanceDataError("exchangeInfo without a symbols list")
@@ -377,7 +461,7 @@ class BinanceFuturesMarketDataSource:
     def tradable_symbols(self) -> list[dict[str, str]]:
         """Symbols of the configured contract type with status TRADING (one exchangeInfo read;
         used by the management dashboard symbol picker, DEC-OPS-003)."""
-        info = self._get("/fapi/v1/exchangeInfo")
+        info = self._exchange_info_answer()
         symbols = info.get("symbols") if isinstance(info, Mapping) else None
         if not isinstance(symbols, list):
             raise BinanceDataError("exchangeInfo without a symbols list")
@@ -414,7 +498,8 @@ class BinanceFuturesMarketDataSource:
             )
 
     def symbol_specification(self, symbol: str, now: datetime) -> SymbolSpecification:
-        """Tick size, step size and contract type from ``exchangeInfo`` (fresh read)."""
+        """Tick size, step size and contract type from ``exchangeInfo`` (fresh read unless
+        ``exchange_info_ttl_seconds``)."""
         self._require()
         entry = self._symbol_entry(symbol)
         try:
@@ -474,13 +559,16 @@ class BinanceFuturesMarketDataSource:
         for _ in range(max(pages, 1)):
             if cursor >= stop:
                 break
+            # ask only for the bars the range can hold (+1): the weight falls with the limit
+            expected = math.ceil((stop - cursor) / tf.duration) + 1
+            limit = max(1, min(KLINE_LIMIT, expected))
             batch = self._klines(
-                symbol, tf, limit=KLINE_LIMIT, start_ms=_ms(cursor), end_ms=_ms(stop) - 1
+                symbol, tf, limit=limit, start_ms=_ms(cursor), end_ms=_ms(stop) - 1
             )
             if not batch:
                 break
             rows.extend(batch)
-            if len(batch) < KLINE_LIMIT:
+            if len(batch) < limit:
                 break
             cursor = pd.Timestamp(int(batch[-1][0]), unit="ms", tz="UTC") + tf.duration
         else:

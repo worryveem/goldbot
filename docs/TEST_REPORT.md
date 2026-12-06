@@ -5,6 +5,25 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-07 – DEC-OPS-004: WebSocket cho chế độ M30, thử tải 200 mã
+
+Môi trường: Windows 11, `.venv`, mạng 4G. REST Binance của IP đang bị 418 (tới khoảng 19:51 / 20:01Z), WebSocket vẫn kết nối được.
+
+| Lệnh | Kết quả |
+|---|---|
+| `pytest` (toàn bộ) | **PASS**: 2 766 passed, 6 skipped |
+| `pytest tests/test_binance_stream.py` | PASS: 33 test (parse, hub với WebSocket giả, cache / vá REST, điều tiết weight, exchangeInfo TTL, file mã) |
+| `ruff check .`, `ruff format --check .` | PASS |
+| `25_binance_stream_probe.py --top 200` | 200 mã USDT perpetual, nhỏ nhất 4,8 M USDT/24h |
+| `25_binance_stream_probe.py --measure 180` (trước tối ưu) | 4 809 tin bookTicker/s, 100 tin kline/s, CPU 35 %, 1 lần rớt mạng, tự nối lại sau 10 s |
+| `--measure 90` (sau tối ưu, lưu tin thô) | 5 302 / 102 tin/s, **CPU 13,8 %**, 200/200 có giá, 0 tin lỗi, 0 rớt kết nối |
+| `!bookTicker` (stream gộp, 30 s) | 114 tin/s, 777 mã, mỗi mã cập nhật khoảng 5 s một lần (p90 8 s, max 23 s), vượt giới hạn tuổi giá 15 s nên không dùng |
+| `analyze_tlv1` BTCUSDT | 0,14 s / lần với 1 728 nến (36 ngày), 0,54 s với 4 320 nến (90 ngày) |
+
+Chưa kiểm chứng: chạy bot M30 thật bằng stream (cần REST để tải lịch sử, IP đang bị 418); nối lại sau 24 h; tải CPU lúc 200 mã cùng phân tích khi nến đóng; Trendline V1 trên các mã ngoài 5 mã đã backtest.
+
+---
+
 ## 2026-12-06 – DEC-STRAT-008: Trendline V1 vào bot (chế độ M30, chưa chạy)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không provision, không gửi Telegram, không gọi API Binance.

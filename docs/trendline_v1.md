@@ -52,6 +52,8 @@ Số liệu trùng với bản nghiên cứu (lab), tức code của bot tái t�
 
 Cùng lúc chỉ chạy **một** bot (H1, M15 hoặc M30), vì mọi bot dùng chung IP Binance. Binance từng chặn IP này (418).
 
+Từ 2026-12-07 (DEC-OPS-004), dữ liệu live của M30 đến từ **WebSocket** Binance: giá Bid/Ask realtime qua `bookTicker`, nến 30m qua `kline_30m`. REST chỉ dùng để tải lịch sử lúc khởi động và vá nến thiếu, có điều tiết ≤ 900 weight/phút. `--rest-poll` dùng lại cách poll REST cũ.
+
 ```powershell
 # 1. Kiểm tra offline (không mạng): manifest, phí, quote, Telegram, store
 python scripts/12_paper_run.py --timeframe M30 --check-only
@@ -68,7 +70,17 @@ python scripts/12_paper_run.py --timeframe M30 --send
 python scripts/12_paper_run.py --timeframe M30 --send --stop-after-sent 1
 ```
 
+```powershell
+# Danh sách N mã volume lớn nhất (WebSocket, không tốn weight) rồi chạy với file đó
+python scripts/25_binance_stream_probe.py --top 200 --write data/runtime/m30/top200.txt
+python scripts/12_paper_run.py --provision-m30 2026-11-01T00:00Z --symbols-file data/runtime/m30/top200.txt
+python scripts/12_paper_run.py --timeframe M30 --symbols-file data/runtime/m30/top200.txt --skip-missing
+# Đo tải stream (không phân tích, không gửi gì)
+python scripts/25_binance_stream_probe.py --measure 120 --symbols-file data/runtime/m30/top200.txt
+```
+
 - `--symbol ETHUSDT`: chỉ chạy hoặc chỉ provision một mã.
+- `--symbols-file`: danh sách mã (mỗi dòng một mã) thay cho `trendline_v1.symbols`. `--skip-missing`: bỏ qua mã chưa có manifest. Chỉ 5 mã trong cấu hình đã được backtest; các mã khác chưa kiểm chứng.
 - `--once`: chạy một chu kỳ.
 - Dashboard: thêm `M30` vào `management.ui.bots` trong `configs/management.yaml` để hiện thẻ M30, có nút Bật / Tắt. Docker: `GOLDBOT_AUTOSTART=M30` hoặc `M30:send`.
 
@@ -82,13 +94,11 @@ Thư mục:
 | Snapshot đường (dashboard) | `data/runtime/m30/<mã>/trendlines.json`. Đường đã lưu bị vẽ lại thì bot chặn mã đó (fail closed) |
 | Heartbeat, yêu cầu dừng | `data/runtime/m30/` |
 
-Mỗi 30 giây, với mỗi mã, bot đọc:
+Mỗi 30 giây, bot xét từng mã: giá mới nhất và nến M30 đã đóng lấy từ bộ nhớ (stream), không gọi API.
 
-1. quote;
-2. nến M30 đóng gần nhất;
-3. toàn bộ nến M30 từ mốc manifest.
+Tải đo với 200 mã: khoảng 5 300 tin bookTicker/s, 100 tin kline/s, CPU khoảng 14 % một nhân. REST lúc khởi động khoảng 13 weight mỗi mã, tức khoảng 3 phút cho 200 mã ở mức 900/phút. Phân tích lại khi nến đóng mất khoảng 0,14 s mỗi mã với 36 ngày dữ liệu (0,54 s với 90 ngày).
 
-Với mốc 1 tháng, weight khoảng 16 mỗi mã mỗi 30 giây, tức khoảng 170/phút cho 5 mã, giới hạn của Binance là 2 400/phút. Lịch sử càng dài thì weight càng tăng.
+Với `--rest-poll`, mỗi mã tốn khoảng 16 weight mỗi 30 giây.
 
 ## 4. Code
 
@@ -98,8 +108,9 @@ Với mốc 1 tháng, weight khoảng 16 mỗi mã mỗi 30 giây, tức khoản
 | Engine | `strategy/tlv1/engine.py`: `analyze_tlv1`, `h1_from_m30`, `TlV1RunResult`, `replay_tlv1_bar_touches` |
 | Risk | `strategy/tlv1/risk.py`: `TlV1RiskEngine`, dùng lại `TlRiskEngine`, thay bước giá |
 | Live | `runtime/tlv1_live.py`; `scripts/12_paper_run.py` (`run_m30`, `provision_m30`, `check_only_m30`) |
+| Dữ liệu live | `market_data/binance_stream.py` (`BinanceStreamHub`, `BinanceStreamSource`); `scripts/25_binance_stream_probe.py` |
 | Backtest | `backtest/trendline_v1.py`; `scripts/24_trendline_v1_backtest.py` |
-| Test | `tests/test_trendline_v1.py` |
+| Test | `tests/test_trendline_v1.py`, `tests/test_binance_stream.py` |
 
 ## 5. Chưa kiểm chứng
 

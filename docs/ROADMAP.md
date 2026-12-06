@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-07 | DEC-OPS-004 (Prompt 40) | Chế độ M30 lấy dữ liệu live qua **WebSocket** Binance (`/public` bookTicker, `/market` kline_30m). REST chỉ để tải lịch sử / vá nến, điều tiết ≤ 900 weight/phút. `--symbols-file`, `--skip-missing`, `scripts/25_binance_stream_probe.py`. Đo 200 mã: 5 300 tin/s, CPU 14 %, không chạm giới hạn. Bot chưa chạy thật (REST IP bị 418). |
 | 2026-12-06 | DEC-STRAT-008 (Prompt 37) | Trendline V1 vào bot thành chế độ **M30** riêng (`--timeframe M30`, BTCUSDT + ETHUSDT trong một tiến trình, không giới hạn lệnh mở, SL 2,5 ATR / TP net 4R, kiểm tra an toàn giữ nguyên). Luật TLV1-001…010. Backtest bằng code production trùng lab (BTC +138R, ETH +74R, 2025-01 → 2026-12). **Chưa chạy**, chưa provision manifest M30. Q-118 đóng, Q-120 mở. |
 | 2026-12-06 | Backtest (không đổi rule) | TL2 M15 production, 1 năm, 5 mã (`scripts/23_m15_tl2_multi_backtest.py`): 542 lệnh, WR 29,2 %, −48,4R; chỉ SOL dương. |
 | 2026-12-06 | Nghiên cứu (V1 không đổi) | Trendline V1 – M1 Execution Replay (`scripts/22_trendline_v1_m1_replay.py`): 10 mã-năm, M1 có 1 680 lệnh, WR 25,7 %, +475R so với M30 có 1 606 lệnh, 25,5 %, +439R. V1 giữ được edge khi vào/ra lệnh trên M1. |

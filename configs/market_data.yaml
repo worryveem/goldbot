@@ -37,6 +37,11 @@ binance:
   timeout_seconds: 10
   contract_type: PERPETUAL               # Q-108: BTCUSDT perpetual only
   max_clock_skew_seconds: 5
+  stream:                                # M30 run (2026-12-07): live data from public WebSocket streams
+    public_url: wss://fstream.binance.com/public/stream   # <symbol>@bookTicker (route /public)
+    market_url: wss://fstream.binance.com/market/stream   # <symbol>@kline_30m (route /market)
+    rest_weight_budget_per_minute: 900   # REST only for history / gaps, paced below the 1200 soft limit
+    exchange_info_ttl_seconds: 3600      # one exchangeInfo read reused for every symbol
 
 sessions:
   # Q-108: crypto trades 24/7 - no weekend / daily break; timestamps are UTC (no broker

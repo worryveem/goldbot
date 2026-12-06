@@ -406,6 +406,30 @@ Mẫu một mục mới:
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
 
+## DEC-OPS-004 – Dữ liệu live của chế độ M30 qua WebSocket Binance
+
+- Ngày 2026-12-07. Chủ dự án: "có làm websocket và nếu khả khi thì làm cho 200 mã luôn xem có chạm giới hạn không". Trạng thái: **ACCEPTED (chủ dự án)**; chi tiết kỹ thuật do agent đề xuất.
+- Lý do: REST poll mỗi 30 s tải lại toàn bộ lịch sử của từng mã. Weight tăng theo số mã và dùng chung giới hạn IP (2 400/phút) với các chương trình khác trên cùng IP. Ngày 05–06/12 đã gặp 429 rồi bị 418.
+- Nội dung:
+  - `market_data/binance_stream.py`:
+    - `BinanceStreamHub` mở 2 kết nối: `/public` nhận `<mã>@bookTicker`, `/market` nhận `<mã>@kline_30m`. Từ 2026-04-23 Binance bắt buộc tách đường dẫn như vậy.
+    - SUBSCRIBE theo lô 100 stream, 0,5 s một lô. Nối lại theo back-off 5 → 60 s; đóng và mở lại kết nối nếu im lặng quá 90 s.
+    - `BinanceStreamSource` là `MarketDataSource` của từng mã. Giá lấy từ stream. Cache nến đóng: tải lịch sử bằng REST một lần, sau đó nhận nến đóng từ stream. REST chỉ dùng để vá phần thiếu (nến đóng trễ quá 20 s, stream rớt, lỗ sau khi nối lại), tối đa một lần mỗi 30 s mỗi mã. Lỗ thật của Binance không tải lại; validation vẫn báo.
+  - REST (`binance.py`):
+    - `request_weight`;
+    - `weight_budget_per_minute` (900): tự chờ thay vì gửi dồn, chờ hết cool-down do weight; 429 / 418 vẫn dừng ngay;
+    - `exchangeInfo` dùng lại 1 giờ;
+    - `klines` chỉ xin đúng số nến cần (vá 1 nến = weight 1).
+  - `12_paper_run.py`: M30 dùng WebSocket mặc định (`--rest-poll` = cách cũ), `--symbols-file`, `--skip-missing`. `--provision-m30` dùng một client REST chung có điều tiết, bỏ qua mã lỗi, dừng ngay khi gặp 429 / 418.
+  - `scripts/25_binance_stream_probe.py`: xếp hạng N mã theo volume 24h bằng `!miniTicker@arr`, và đo tải stream. Không gọi REST.
+  - `websockets` thành dependency chính (Docker cài sẵn).
+- Đo thực tế 200 mã (2026-12-06 ~17:40Z, mạng 4G):
+  - bookTicker khoảng 5 300 tin/s, kline khoảng 100 tin/s;
+  - CPU 13,8 % một nhân (35 % trước khi lưu tin thô);
+  - live sau 1,5 s; 200/200 mã có giá; 0 tin lỗi; 0 rớt kết nối trong 90 s.
+  - Giới hạn của Binance: 200 stream mỗi kết nối (≤ 1 024), client gửi 2 tin/s lúc subscribe (≤ 10). REST lúc khởi động khoảng 13 weight mỗi mã, ở mức ≤ 900/phút; sau đó gần 0.
+- Không đổi rule chiến lược. Chế độ H1 / M15 vẫn dùng REST poll.
+
 ## DEC-STRAT-008 – Đưa Trendline V1 vào bot: chế độ M30 riêng
 
 - Ngày 2026-12-06. Chủ dự án: "triển khai trendline V1 vào bot nhưng chưa chạy bot", rồi "thôi tiếp tục triển khai M30 vào bot theo recommend hết nhé". Trạng thái: **LOCKED (chủ dự án)**, diễn giải agent PROPOSED (Q-120). Đóng Q-118.

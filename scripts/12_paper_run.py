@@ -69,6 +69,16 @@ from gold_forecast.market_data import (
     SymbolSpecificationError,
     build_market_data_source,
 )
+from gold_forecast.market_data.binance import (
+    BinanceFuturesMarketDataSource,
+    BinanceRateLimitError,
+)
+from gold_forecast.market_data.binance_stream import (
+    MARKET_STREAM_URL,
+    PUBLIC_STREAM_URL,
+    BinanceStreamHub,
+    BinanceStreamSource,
+)
 from gold_forecast.market_data.manifest import load_manifest
 from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe, run_manifests
 from gold_forecast.market_data.settings import SOURCE_BINANCE_USDM
@@ -151,6 +161,21 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="M30 run: stop after the cycle in which this many Telegram messages were sent",
     )
+    parser.add_argument(
+        "--symbols-file",
+        default=None,
+        help="M30: one symbol per line (# comments), instead of trendline_v1.symbols",
+    )
+    parser.add_argument(
+        "--skip-missing",
+        action="store_true",
+        help="M30 run: leave out the symbols without a manifest instead of refusing to start",
+    )
+    parser.add_argument(
+        "--rest-poll",
+        action="store_true",
+        help="M30 run: poll REST every cycle (before 2026-12-07) instead of the WebSocket streams",
+    )
     return parser.parse_args()
 
 
@@ -165,10 +190,53 @@ def run_timeframes(timeframe: Timeframe) -> tuple[Timeframe, ...]:
 
 
 def m30_symbols(args) -> tuple[str, ...]:  # noqa: ANN001
-    """Symbols of the M30 run: ``--symbol`` or ``trendline_v1.symbols`` (TLV1-010)."""
+    """Symbols of the M30 run: ``--symbol``, ``--symbols-file`` or ``trendline_v1.symbols``
+    (TLV1-010)."""
     if args.symbol:
         return (args.symbol.upper(),)
+    if getattr(args, "symbols_file", None):
+        return read_symbols_file(Path(args.symbols_file))
     return load_tlv1_settings().symbols
+
+
+def read_symbols_file(path: Path) -> tuple[str, ...]:
+    """Upper-case symbols of ``path``, one per line, ``#`` comments, duplicates dropped."""
+    symbols: list[str] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        text = line.split("#", 1)[0].strip().upper()
+        if text and text not in symbols:
+            if not text.isalnum():
+                raise ValueError(f"{path}: not a symbol: {text!r}")
+            symbols.append(text)
+    if not symbols:
+        raise ValueError(f"{path}: no symbol")
+    return tuple(symbols)
+
+
+def stream_config(market_config: dict) -> dict:
+    """``binance.stream`` of ``configs/market_data.yaml`` with the defaults."""
+    raw = (market_config.get("binance") or {}).get("stream") or {}
+    return {
+        "public_url": raw.get("public_url", PUBLIC_STREAM_URL),
+        "market_url": raw.get("market_url", MARKET_STREAM_URL),
+        "rest_weight_budget_per_minute": int(raw.get("rest_weight_budget_per_minute", 900)),
+        "exchange_info_ttl_seconds": float(raw.get("exchange_info_ttl_seconds", 3600)),
+    }
+
+
+def shared_rest_source(
+    settings: MarketDataSettings, market_config: dict
+) -> BinanceFuturesMarketDataSource:
+    """One paced REST client for many symbols (budget per minute, ``exchangeInfo`` reused)."""
+    cfg = stream_config(market_config)
+    return BinanceFuturesMarketDataSource(
+        base_url=settings.binance_base_url,
+        timeout_seconds=settings.binance_timeout_seconds,
+        contract_type=settings.binance_contract_type,
+        max_clock_skew_seconds=settings.max_clock_skew_seconds,
+        weight_budget_per_minute=cfg["rest_weight_budget_per_minute"],
+        exchange_info_ttl_seconds=cfg["exchange_info_ttl_seconds"],
+    )
 
 
 def m30_symbol_dir(root: Path, symbol: str) -> Path:
@@ -302,14 +370,25 @@ def provision_m30(base: dict, args, log) -> int:  # noqa: ANN001
     swing = load_swing_settings()
     anchor = utc(args.provision_m30)
     market_config = load_market_data_config()
+    rest: BinanceFuturesMarketDataSource | None = None
+    failed: list[str] = []
     for symbol in m30_symbols(args):
         path = manifest_path(base, symbol, Timeframe.M30)
         if path.exists():
             log.info("Manifest M30 %s exists, kept: %s", symbol, path)
             continue
         settings = MarketDataSettings.from_config(base, market_config, symbol=symbol)
-        service = MarketDataService(build_market_data_source(settings), settings)
-        service.connect()
+        if rest is None:
+            rest = shared_rest_source(settings, market_config)
+        service = MarketDataService(rest, settings)
+        try:
+            service.connect()
+        except BinanceRateLimitError:
+            raise  # 429 / 418: stop at once, never continue with other symbols
+        except (BinanceError, SymbolSpecificationError, MarketDataError) as exc:
+            log.error("Manifest M30 %s not written: %s", symbol, exc)
+            failed.append(symbol)
+            continue
         try:
             spec = service.get_symbol_info()
             now = pd.Timestamp.now(tz="UTC")
@@ -327,9 +406,20 @@ def provision_m30(base: dict, args, log) -> int:  # noqa: ANN001
                 created_at=now,
                 path=path,
             )
+        except BinanceRateLimitError:
+            raise
+        except (BinanceError, SymbolSpecificationError, MarketDataError, ValueError) as exc:
+            log.error("Manifest M30 %s not written: %s", symbol, exc)
+            failed.append(symbol)
+            continue
         finally:
             service.disconnect()
         log.info("Manifest M30 %s written: %s", symbol, path)
+    if rest is not None:
+        log.info("Provisioning REST weight sent: %d", rest.weight_sent)
+    if failed:
+        log.error("Manifests M30 not written for %d symbol(s): %s", len(failed), ", ".join(failed))
+        return 1
     return 0
 
 
@@ -625,10 +715,18 @@ def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
     exe = Timeframe.M30
     symbols = m30_symbols(args)
     missing = [s for s in symbols if load_manifest(manifest_path(base, s, exe)) is None]
-    if missing:
+    if missing and args.skip_missing:
+        log.warning("No manifest M30, left out (%d): %s", len(missing), ", ".join(missing))
+        symbols = tuple(s for s in symbols if s not in missing)
+        if not symbols:
+            log.error("No M30 symbol with a manifest")
+            return 1
+    elif missing:
         log.error("Manifests M30 missing for %s: run --provision-m30 first", ", ".join(missing))
         return 1
     market_config = load_market_data_config()
+    hub: BinanceStreamHub | None = None
+    rest: BinanceFuturesMarketDataSource | None = None
     signals_root = per_timeframe_dir(base, "signals_dir", exe)
     runtime_root = per_timeframe_dir(base, "runtime_dir", exe)
     notifier_factory, sending = notifier_factory_for(args, log)
@@ -646,9 +744,23 @@ def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
         runtimes = {s: SymbolRuntime(s, state="RUNNING") for s in symbols}
         stop_reason = "stopped by operator"
         try:
+            if not args.rest_poll:
+                cfg = stream_config(market_config)
+                hub = BinanceStreamHub(
+                    symbols, exe, public_url=cfg["public_url"], market_url=cfg["market_url"]
+                )
+                hub.start()
+                if not hub.wait_live(60.0):
+                    log.warning("Binance streams not live after 60 s: %s", hub.stats())
             for symbol in symbols:
                 sym_settings = MarketDataSettings.from_config(base, market_config, symbol=symbol)
-                service = MarketDataService(build_market_data_source(sym_settings), sym_settings)
+                if hub is None:
+                    source = build_market_data_source(sym_settings)
+                else:
+                    if rest is None:
+                        rest = shared_rest_source(sym_settings, market_config)
+                    source = BinanceStreamSource(hub, rest)
+                service = MarketDataService(source, sym_settings)
                 service.connect()
                 services.append(service)
                 runner = build_tlv1_runner(
@@ -662,8 +774,10 @@ def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
                 runner.recover()
                 runners[symbol] = runner
             log.info(
-                "Paper run M30 Trendline V1 %s; Telegram %s",
+                "Paper run M30 Trendline V1 %d symbol(s) %s; data %s; Telegram %s",
+                len(symbols),
                 ", ".join(symbols),
+                "REST poll" if hub is None else "WebSocket streams",
                 "ON" if sending else "OFF",
             )
             heartbeat.write({s: r.to_dict() for s, r in runtimes.items()})
@@ -679,6 +793,13 @@ def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
                     sent += report.notifications_sent
                 heartbeat.write({s: r.to_dict() for s, r in runtimes.items()})
                 cycles += 1
+                if hub is not None and (cycles == 1 or cycles % 20 == 0):
+                    log.info(
+                        "Feed: streams %s; REST weight sent %d, IP weight last minute %s",
+                        json.dumps(hub.stats(), sort_keys=True),
+                        0 if rest is None else rest.weight_sent,
+                        None if rest is None else rest.last_used_weight,
+                    )
                 if args.once or (args.max_cycles and cycles >= args.max_cycles):
                     stop_reason = "completed"
                     return 0
@@ -699,6 +820,8 @@ def run_m30(base: dict, args, log) -> int:  # noqa: ANN001
         finally:
             for service in services:
                 service.disconnect()
+            if hub is not None:
+                hub.stop()
             heartbeat.write(
                 {s: r.to_dict() for s, r in runtimes.items()},
                 stopped=True,
@@ -801,7 +924,7 @@ def run_supervised(
 
 
 def main_m30(base: dict, args, log) -> int:  # noqa: ANN001
-    """M30 Trendline V1: check, provisioning or run (each symbol has its own connection)."""
+    """M30 Trendline V1: check, provisioning or run (one stream hub for every symbol)."""
     if args.provision_m30 and (args.provision_h1 or args.provision_h4 or args.provision_m15):
         log.error("--provision-m30 is given alone (one M30 manifest per symbol)")
         return 1
