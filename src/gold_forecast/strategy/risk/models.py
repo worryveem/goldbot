@@ -74,13 +74,11 @@ class StopSource(StrEnum):
 
 
 class TargetRule(StrEnum):
-    """Which branch of RISK-006 / RISK-012 (H1/H4) or TL2-026 (M15) produced ``tp_price``."""
+    """Which branch of RISK-006 / RISK-012 produced ``tp_price``."""
 
     TP_2R = "TP_2R"
     TP_EXTENDED = "TP_EXTENDED"  # L - 0.10 ATR (BUY) / L + 0.10 ATR (SELL), >= 2.5R net
-    TP_4R_CAP = "TP_4R_CAP"  # extension (M15: resistance zone, TL2-028) capped at net 4R
-    TP_RESISTANCE_ZONE = "TP_RESISTANCE_ZONE"  # TL2-026/027 (M15): body of the old high - 0.10 ATR
-    TP_4R_NO_ZONE = "TP_4R_NO_ZONE"  # TL2-028 (M15): no old high / low beyond the leg top
+    TP_4R_CAP = "TP_4R_CAP"  # extension capped at net 4R
 
 
 class PreEntryHit(StrEnum):

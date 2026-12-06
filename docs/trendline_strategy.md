@@ -1,6 +1,6 @@
 # Trendline Strategy V2 (M15) — hướng dẫn
 
-Rule chính thức nằm ở [STRATEGY_RULES §8.5](STRATEGY_RULES.md) (TL2-001…028), [DEC-STRAT-002](decisions/DEC-STRAT-002.md), [DEC-STRAT-004](decisions/DEC-STRAT-004.md) (luật TP M15) và [DEC-STRAT-005](decisions/DEC-STRAT-005.md) (quay lại dãy swing xen kẽ; cấu trúc đã xác nhận của DEC-STRAT-003 bị rút lại), từ 2026-12-06. Tài liệu này chỉ mô tả cách code thực hiện các rule đó. Chiến lược V2 chỉ áp dụng cho khung **M15**; H1/H4 vẫn chạy engine V1.1.
+Rule chính thức nằm ở [STRATEGY_RULES §8.5](STRATEGY_RULES.md) (TL2-001…020) và [DEC-STRAT-002](decisions/DEC-STRAT-002.md). Tài liệu này chỉ mô tả cách code thực hiện các rule đó. Chiến lược V2 chỉ áp dụng cho khung **M15**; H1/H4 vẫn chạy engine V1.1.
 
 ## 1. Luồng xử lý
 
@@ -32,7 +32,7 @@ quote Binance (mỗi 30 s) ─► TlRunResult.detect_quote_touches → TouchEven
 Trong `configs/strategy.yaml`, mục `trendline_strategy`:
 
 - `dow_break_pct: 0.001` (0,1 %) cấu hình được, trong khoảng [0, 0,05).
-- Các giá trị còn lại là LOCKED, được kiểm tra khi nạp: `swing: body_3_bar`, `sequence: alternating_keep_extreme_later_on_tie`, `line_trigger`, `axis`, `touch_half_width` (0,10 / 2 / 2), `atr_period: 14`. Sửa một giá trị LOCKED gây lỗi `TlConfigError`.
+- Các giá trị còn lại là LOCKED, được kiểm tra khi nạp: `swing: body_3_bar`, `sequence`, `line_trigger`, `axis`, `touch_half_width` (0,10 / 2 / 2), `atr_period: 14`. Sửa một giá trị LOCKED gây lỗi `TlConfigError`.
 
 `params_hash` của tham số nằm trong `config_hash` và trong `plan_id` của Risk. Vì vậy đổi `dow_break_pct` tạo ra id khác và không trùng với tín hiệu cũ.
 
@@ -68,8 +68,6 @@ python scripts/15_backtest.py --start 2026-09-05 --end 2026-12-05 [--symbols BTC
 
 ## 7. Giới hạn đã biết
 
-- Risk dùng lại code cũ cho SL, phí, làm tròn và kiểm tra trước entry. Pivot Structural của Risk = các swing của dãy xen kẽ (TL2-020): SL dưới râu HL (LH) gần nhất + buffer.
-- TP M15 (TL2-025…027, `_TlAssessment._targets` trong `strategy/tl/risk.py`): đỉnh sóng = thân cao nhất từ pivot SL tới lúc chạm; vùng = đỉnh của dãy gần nhất có thân cao hơn đỉnh sóng, trong 300 nến lúc arming; TP = thân vùng − 0,10 ATR14 (SELL đối xứng), tối đa net 4R (`TP_4R_CAP`); không có vùng → TP net 4R (`TP_4R_NO_ZONE`); R:R net ≥ 3. Hàm thuần `plan_zone_target`. Không còn `obstacle_before_2r`. Cấu hình: `trendline_strategy.targets` (LOCKED).
-- `TlRunResult.swings` chứa mọi swing 3 nến; `BarState.sequence` là dãy xen kẽ, `confirmed_index` / `confirmed_at` = lúc swing được xác nhận (3 nến).
+- Risk giữ nguyên RISK-011: mọi đỉnh (đáy) Structural nằm giữa entry và TP 2R được tính là cản. Với swing 3 nến thân, đỉnh B gần như luôn nằm trên entry, nên đa số lần chạm bị loại `obstacle_before_2r`.
 - Live đọc giá mỗi 30 s. Một cú chạm nhanh giữa hai lần đọc có thể bị bỏ lỡ.
 - Code engine M15 cũ (V1.1) vẫn còn trong repo nhưng bot M15 không dùng tới.

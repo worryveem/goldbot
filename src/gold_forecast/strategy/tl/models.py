@@ -110,19 +110,12 @@ class BodySwing:
 
 @dataclass(frozen=True)
 class SequenceSwing:
-    """A swing of the alternating sequence with its Dow label (TL2-004, TL2-005).
-
-    ``confirmed_index`` / ``confirmed_at`` = the close that made it part of the structure
-    (with TL2-004: the 3-bar confirmation of the swing itself). ``label`` compares the body
-    price with the previous same-kind swing of the sequence.
-    """
+    """A swing of the alternating sequence with its Dow label (TL2-004, TL2-005)."""
 
     swing: BodySwing
     label: StructureLabel
     compared_to: str | None
     sequence: int
-    confirmed_index: int
-    confirmed_at: pd.Timestamp
 
     @property
     def kind(self) -> PivotKind:

@@ -406,6 +406,11 @@ Mẫu một mục mới:
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
 
+## DEC-STRAT-006 – M15 quay lại nguyên bản TL2 đầu tiên (R:R 1:2)
+
+- Ngày 2026-12-06. Chủ dự án: "quay lại bản trendline RR 1:2 ... bản mà 32% winrate ấy": **LOCKED (chủ dự án)**.
+- TL2-025…028 (DEC-STRAT-004) WITHDRAWN; RISK-004…006/011/012 áp dụng lại cho M15; code y hệt `885399b`. Thay DEC-STRAT-005. Chi tiết: [decisions/DEC-STRAT-006.md](decisions/DEC-STRAT-006.md).
+
 ## DEC-STRAT-005 – M15 quay lại cấu trúc TL2 bản đầu, giữ luật lệnh DEC-STRAT-004
 
 - Ngày 2026-12-06. Chủ dự án: "thôi được rồi quay lại bản winrate 32% và theo luật RR mới": **LOCKED (chủ dự án)**.

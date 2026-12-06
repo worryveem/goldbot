@@ -2,7 +2,7 @@
 
 - **Ngày:** 2026-12-06
 - **Người quyết định:** chủ dự án (hình A-B-C với vùng E), trả lời 4 câu hỏi của agent trong phiên.
-- **Trạng thái:** các điểm chủ dự án trả lời: **LOCKED (chủ dự án)**. Diễn giải của agent (§4): **PROPOSED** (Q-117).
+- **Trạng thái:** **WITHDRAWN** từ 2026-12-06 bởi [DEC-STRAT-006](DEC-STRAT-006.md) (chủ dự án quay lại TL2 R:R 1:2). Trước đó: LOCKED (chủ dự án), diễn giải PROPOSED (Q-117, nay đóng).
 - **Phạm vi:** chỉ khung **M15** (TL2). H1/H4 giữ nguyên RISK-004…006, RISK-011, RISK-012.
 
 ## 1. Lời chủ dự án

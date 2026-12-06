@@ -18,17 +18,12 @@ from typing import Any
 from gold_forecast.config import load_strategy_config
 from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
 
-RULE_VERSION = "TL2-1.4"
+RULE_VERSION = "TL2-1.0"
 ALGORITHM_ID = "tl2_body3_abcd_v1"
 SECTION = "trendline_strategy"
 
 LOCKED_SWING = "body_3_bar"  # TL2-001...003
-LOCKED_SEQUENCE = "alternating_keep_extreme_later_on_tie"  # TL2-004 (restored, DEC-STRAT-005)
-LOCKED_TARGET_MIN_NET_RR = 3.0  # TL2-025 (owner: "phải là 1:3 hoặc 1:4", no upper limit)
-LOCKED_TARGET_ZONE = "nearest_confirmed_extreme_beyond_leg_top"  # TL2-026 (owner)
-LOCKED_TARGET_OFFSET_ATR_MULT = 0.10  # TL2-027 (owner: below the body edge of the old high)
-LOCKED_TARGET_MAX_NET_RR = 4.0  # TL2-028 (owner: "vẫn ưu tiên RR 1:4", zone capped at 4R)
-LOCKED_TARGET_NO_ZONE = "max_net_rr"  # TL2-028: no zone beyond the leg top -> TP at net 4R
+LOCKED_SEQUENCE = "alternating_keep_extreme_later_on_tie"  # TL2-004
 LOCKED_LINE_TRIGGER = "close_beyond_middle_swing"  # TL2-010 (owner: "phá được đỉnh là nối")
 LOCKED_AXIS = "real_bar_index"  # TREND-003 kept: real observed bars
 LOCKED_TOUCH_ATR_MULT = 0.10  # TREND-011 / ENTRY-003
@@ -58,11 +53,6 @@ class TlStrategySettings:
     dow_break_pct: float = 0.001
     swing: str = LOCKED_SWING
     sequence: str = LOCKED_SEQUENCE
-    target_min_net_rr: float = LOCKED_TARGET_MIN_NET_RR
-    target_zone: str = LOCKED_TARGET_ZONE
-    target_offset_atr_mult: float = LOCKED_TARGET_OFFSET_ATR_MULT
-    target_max_net_rr: float = LOCKED_TARGET_MAX_NET_RR
-    target_no_zone: str = LOCKED_TARGET_NO_ZONE
     line_trigger: str = LOCKED_LINE_TRIGGER
     axis: str = LOCKED_AXIS
     touch_atr_mult: float = LOCKED_TOUCH_ATR_MULT
@@ -83,16 +73,6 @@ class TlStrategySettings:
         object.__setattr__(self, "dow_break_pct", float(pct))
         _locked("swing", self.swing, LOCKED_SWING, "TL2-001...003")
         _locked("sequence", self.sequence, LOCKED_SEQUENCE, "TL2-004")
-        _locked("targets.min_net_rr", self.target_min_net_rr, LOCKED_TARGET_MIN_NET_RR, "TL2-025")
-        _locked("targets.zone", self.target_zone, LOCKED_TARGET_ZONE, "TL2-026")
-        _locked(
-            "targets.offset_atr_mult",
-            self.target_offset_atr_mult,
-            LOCKED_TARGET_OFFSET_ATR_MULT,
-            "TL2-027",
-        )
-        _locked("targets.max_net_rr", self.target_max_net_rr, LOCKED_TARGET_MAX_NET_RR, "TL2-028")
-        _locked("targets.no_zone", self.target_no_zone, LOCKED_TARGET_NO_ZONE, "TL2-028")
         _locked("line_trigger", self.line_trigger, LOCKED_LINE_TRIGGER, "TL2-010")
         _locked("axis", self.axis, LOCKED_AXIS, "TREND-003")
         _locked(
@@ -129,23 +109,13 @@ class TlStrategySettings:
         section = config.get(SECTION)
         if not isinstance(section, dict):
             raise TlConfigError(f"configs/strategy.yaml has no '{SECTION}' section")
-        required = (
-            "dow_break_pct",
-            "swing",
-            "sequence",
-            "line_trigger",
-            "axis",
-        )
-        nested = ("touch_half_width", "atr_period", "targets")
-        missing = [k for k in (*required, *nested) if k not in section]
+        required = ("dow_break_pct", "swing", "sequence", "line_trigger", "axis")
+        missing = [k for k in (*required, "touch_half_width", "atr_period") if k not in section]
         if missing:
             raise TlConfigError(f"{SECTION}: missing keys {missing}")
         band = section["touch_half_width"]
         if not isinstance(band, dict):
             raise TlConfigError(f"{SECTION}.touch_half_width must be a mapping")
-        targets = section["targets"]
-        if not isinstance(targets, dict):
-            raise TlConfigError(f"{SECTION}.targets must be a mapping")
         return cls(
             dow_break_pct=section["dow_break_pct"],
             swing=section["swing"],
@@ -156,11 +126,6 @@ class TlStrategySettings:
             touch_spread_mult=float(band.get("spread_mult", float("nan"))),
             touch_tick_mult=float(band.get("tick_mult", float("nan"))),
             atr_period=section["atr_period"],
-            target_min_net_rr=targets.get("min_net_rr"),
-            target_zone=targets.get("zone"),
-            target_offset_atr_mult=targets.get("offset_atr_mult"),
-            target_max_net_rr=targets.get("max_net_rr"),
-            target_no_zone=targets.get("no_zone"),
         )
 
 

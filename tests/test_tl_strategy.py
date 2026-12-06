@@ -257,20 +257,3 @@ def test_repository_config_loads_and_locked_values_are_checked():
         TlStrategySettings(touch_atr_mult=0.2)
     with pytest.raises(TlConfigError):
         TlStrategySettings(dow_break_pct=0.5)
-
-
-def test_target_rules_are_locked():
-    s = load_tl_settings()
-    assert (s.target_min_net_rr, s.target_max_net_rr, s.target_offset_atr_mult) == (3.0, 4.0, 0.1)
-    assert s.target_zone == "nearest_confirmed_extreme_beyond_leg_top"
-    assert s.target_no_zone == "max_net_rr"
-    bad_values = (
-        {"target_min_net_rr": 2.0},
-        {"target_max_net_rr": 6.0},
-        {"target_offset_atr_mult": 0.0},
-        {"target_zone": "x"},
-        {"target_no_zone": "reject"},
-    )
-    for bad in bad_values:
-        with pytest.raises(TlConfigError):
-            TlStrategySettings(**bad)

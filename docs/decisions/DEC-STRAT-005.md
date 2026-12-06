@@ -2,7 +2,7 @@
 
 - **Ngày:** 2026-12-06
 - **Người quyết định:** chủ dự án: *"thôi được rồi quay lại bản winrate 32% và theo luật RR mới"*.
-- **Trạng thái:** **LOCKED (chủ dự án)**.
+- **Trạng thái:** **SUPERSEDED** cùng ngày bởi [DEC-STRAT-006](DEC-STRAT-006.md) (nguyên bản TL2, R:R 1:2).
 - **Phạm vi:** chỉ khung **M15** (TL2). H1/H4 giữ nguyên V1.1.
 
 ## 1. Bối cảnh

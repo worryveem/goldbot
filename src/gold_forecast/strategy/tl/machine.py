@@ -263,7 +263,7 @@ class TlMachine:
         previous = next((x.swing for x in reversed(seq) if x.kind is s.kind), None)
         label, ref = self._label(s, previous)
         number = seq[-1].sequence + 1 if seq else 0
-        seq.append(SequenceSwing(s, label, ref, number, s.confirmed_index, s.confirmed_at))
+        seq.append(SequenceSwing(s, label, ref, number))
         self.sequence = tuple(seq)
 
     def _latest(self, kind: PivotKind) -> tuple[int, SequenceSwing] | None:

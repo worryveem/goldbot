@@ -141,7 +141,7 @@ backtest:                                    # Backtest V1.1 (Context 10) - all 
 trendline_strategy:                          # Trendline Strategy V2 (DEC-STRAT-002) - M15 execution timeframe
   dow_break_pct: 0.001                       # TL2-007: Close beyond Protected HL/LH by 0.1 % (owner: configurable after backtest)
   swing: body_3_bar                          # TL2-001...003 (LOCKED): Body High/Low of the middle bar beyond both neighbours
-  sequence: alternating_keep_extreme_later_on_tie   # TL2-004 (LOCKED, restored by DEC-STRAT-005; DEC-STRAT-003 withdrawn)
+  sequence: alternating_keep_extreme_later_on_tie   # TL2-004 (LOCKED)
   line_trigger: close_beyond_middle_swing    # TL2-010 (LOCKED): first close beyond B -> line A-C
   axis: real_bar_index                       # TREND-003 kept (LOCKED)
   touch_half_width:                          # TREND-011 / ENTRY-003 (LOCKED): h = max(0.10*ATR14, 2*spread, 2*tick)
@@ -149,9 +149,3 @@ trendline_strategy:                          # Trendline Strategy V2 (DEC-STRAT-
     spread_mult: 2
     tick_mult: 2
   atr_period: 14                             # SWING-016 / RISK-013 (LOCKED)
-  targets:                                   # TL2-025...028 (LOCKED, DEC-STRAT-004) - M15 take profit; replaces RISK-004 2.0 / RISK-005 / RISK-006 / RISK-011 / RISK-012 for M15
-    min_net_rr: 3.0                          # TL2-025: net R:R at the target >= 3; below -> no signal
-    max_net_rr: 4.0                          # TL2-028: a zone beyond net 4R -> TP at 4R
-    no_zone: max_net_rr                      # TL2-028: no zone beyond the leg top -> TP at net 4R
-    zone: nearest_confirmed_extreme_beyond_leg_top   # TL2-026: nearest old sequence high (BUY) above the leg top since the stop HL, RISK-009 window
-    offset_atr_mult: 0.10                    # TL2-027: TP = body edge of that old high - 0.10 * ATR14 (BUY; SELL symmetric)

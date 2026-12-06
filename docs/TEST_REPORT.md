@@ -5,6 +5,34 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – DEC-STRAT-006: nguyên bản TL2 (R:R 1:2), backtest 1 năm M15 BTCUSDT
+
+Môi trường: Windows 11, `.venv`. Code y hệt `885399b`. Không chạy bot, không gửi Telegram, không gọi API Binance.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test TL / Risk / backtest / cấu trúc | `pytest tests/test_tl_live.py tests/test_tl_strategy.py tests/test_backtest_m15.py tests/test_risk_engine.py tests/test_risk_review.py tests/test_project_structure.py` | 0 | 272 passed |
+| Backtest 1 năm | `python scripts/15_backtest.py --start 2025-12-05 --end 2026-12-05 --symbols BTCUSDT` | 0 | Bảng dưới. Pipeline 170 s. Báo cáo: `artifacts/reports/backtest/btcusdt_m15_tl2_20251205_20261205.json` |
+
+Dữ liệu: BTCUSDT M15, 35 040 nến, chỉ archive data.binance.vision, phí 0,05 %/chiều, mô hình nến OHLC (không phải entry realtime).
+
+| | Cả năm | IS (70 %) | OOS (30 %) |
+|---|---|---|---|
+| Lệnh | **127** (57 BUY / 70 SELL, 2,4/tuần) | 92 | 35 |
+| WR | **29,1 %** (37 / 90) | 27,2 % | 34,3 % |
+| PF | **0,90** | 0,85 | 1,04 |
+| Kỳ vọng | −0,07R/lệnh | −0,11R | +0,03R |
+| Net | −8,9R (−44,6 USDT) | −9,9R | +1,0R |
+| Max DD | 21,3R (106 USDT) | 21,3R | 11,0R |
+
+- Đường: 1 311 (634 tăng / 677 giảm). Chạm: 1 071. Risk loại 944: cản trước 2R 931, SL/TP chạm trước entry 60, SL > 4 ATR 30.
+- Dow: NEUTRAL 23,9 %, UP 36,6 %, DOWN 39,6 %. Tín hiệu đều qua các tháng (3–16/tháng).
+- So với 3 tháng cũ (25 lệnh, WR 32 %, PF 0,94): trên 1 năm WR 29 %, PF 0,90, gần hòa vốn nhưng vẫn âm sau phí.
+
+Chưa kiểm chứng: entry realtime, coin khác. Không có kết luận về lợi nhuận (BT-008).
+
+---
+
 ## 2026-12-06 – DEC-STRAT-005: cấu trúc TL2 bản đầu + luật RR mới, backtest 1 năm M15 BTCUSDT
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance.

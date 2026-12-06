@@ -44,7 +44,6 @@ from gold_forecast.strategy.tl.machine import TlMachine
 from gold_forecast.strategy.tl.models import (
     Approach,
     BarState,
-    BodySwing,
     DowTrend,
     LineDirection,
     LineStatus,
@@ -122,7 +121,6 @@ class TlRunResult:
     approaches_by_id: Mapping[str, Approach]
     events: tuple[dict, ...]
     problems: tuple[str, ...] = ()
-    swings: tuple[BodySwing, ...] = ()  # every 3-bar body swing, each from its confirmed_at
     _lines: dict[str, Trendline] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -175,9 +173,8 @@ class TlRunResult:
         return self.state_at(self.observed_until)
 
     def structure_at(self, t: pd.Timestamp) -> RiskStructureView:
-        """Risk view at ``t``: sequence swings labeled by the Dow (TL2-004/005), available from
-        their 3-bar confirmation, **wick** prices (owner), and the Protected HL / LH while the
-        Dow defends it."""
+        """Risk view at ``t``: sequence swings labeled by the Dow, **wick** prices (owner),
+        and the Protected HL / LH while the Dow defends it."""
         i = self.last_index_at(t)
         bar = self.states[i] if 0 <= i < len(self.states) else None
         as_of = self.close_time(i) if bar is not None else t
@@ -194,8 +191,8 @@ class TlRunResult:
                         price=s.wick_price,
                         pivot_time=s.pivot_time,
                         pivot_bar_index=s.bar_index,
-                        labeled_at=x.confirmed_at,
-                        confirmation_bar_index=x.confirmed_index,
+                        labeled_at=s.confirmed_at,
+                        confirmation_bar_index=s.confirmed_index,
                         sequence=x.sequence,
                         compared_to=x.compared_to,
                         difference=None,
@@ -361,18 +358,6 @@ class TlRunResult:
                 "protected": None
                 if bar is None or bar.protected is None
                 else bar.protected.to_dict(),
-                "structure": []
-                if bar is None
-                else [
-                    {
-                        "label": x.label.value,
-                        "kind": x.kind.value,
-                        "body_price": x.swing.body_price,
-                        "pivot_time": x.swing.pivot_time.isoformat(),
-                        "confirmed_at": x.confirmed_at.isoformat(),
-                    }
-                    for x in bar.sequence[-10:]
-                ],
             },
             "armed_approaches": live,
             "lines_total": len(self.trendlines),
@@ -467,7 +452,6 @@ def _result(
         approaches_by_id={ap.approach_id: ap for ap in machine.approaches()},
         events=tuple(machine.events),
         problems=problems,
-        swings=tuple(machine.swings),
     )
 
 

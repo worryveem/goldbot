@@ -53,13 +53,7 @@ from gold_forecast.strategy.risk.levels import (
     plan_targets,
     resolve_stop_reference,
 )
-from gold_forecast.strategy.risk.models import (
-    RejectReason,
-    RiskPlan,
-    RiskStatus,
-    StopReference,
-    plan_id,
-)
+from gold_forecast.strategy.risk.models import RejectReason, RiskPlan, RiskStatus, plan_id
 from gold_forecast.strategy.risk.pre_entry import reached_before_entry
 from gold_forecast.strategy.risk.pricing import (
     CostModel,
@@ -417,65 +411,6 @@ class _Assessment:
         if basis.risk(entry, sl) <= 0:
             self.reject(RejectReason.NON_POSITIVE_RISK)
             return
-        tp = self._targets(ref, entry, sl, basis, atr, idx, stop)
-        if tp is None:
-            return
-        on_side = (
-            strictly_below(t.entry_high, tp, tick)
-            if side is Side.BUY
-            else strictly_below(tp, t.entry_low, tick)
-        )
-        if not on_side:
-            self.reject(RejectReason.TP_WRONG_SIDE)
-            return
-        f["reward_gross"] = tp - entry if side is Side.BUY else entry - tp
-        f["rr_gross"] = gross_rr(side, entry, sl, tp)
-        risk_x, reward_x = excl.risk(entry, sl), excl.reward(entry, tp)
-        f.update(
-            risk_net_excl_fees=risk_x,
-            reward_net_excl_fees=reward_x,
-            rr_net_excl_fees=reward_x / risk_x,
-        )
-        if costs.complete:
-            risk_n, reward_n = costs.risk(entry, sl), costs.reward(entry, tp)
-            f.update(risk_net=risk_n, reward_net=reward_n, rr_net=reward_n / risk_n)
-            if not meets_ratio(reward_n, risk_n, self._min_net_rr(), tick):
-                self.reject(RejectReason.RR_BELOW_MIN)
-        else:
-            self.reject(RejectReason.COST_MODEL_INCOMPLETE, "fees_not_configured")
-        reach = reached_before_entry(
-            side,
-            sl,
-            tp,
-            e._open_times,
-            e._highs,
-            e._lows,
-            e._spreads,
-            ref.created_bar_index + 1,
-            idx,
-            tick,
-        )
-        if reach is not None:
-            f.update(pre_entry_hit=reach.hit, pre_entry_hit_bar_time=reach.bar_time)
-            self.reject(RejectReason.SL_TP_REACHED_BEFORE_ENTRY)
-
-    def _min_net_rr(self) -> float:
-        """Minimum net R:R of a VALID plan (RISK-004: 2.0)."""
-        return self.s.min_net_rr
-
-    def _targets(
-        self,
-        ref: EntryCandidate,
-        entry: float,
-        sl: float,
-        basis: CostModel,
-        atr: float,
-        idx: int,  # read by the M15 override (TL2-025...027)
-        stop: StopReference,  # read by the M15 override
-    ) -> float | None:
-        """Take profit (RISK-005/006/009/011/012/016); ``None`` = no target, stop here."""
-        e, t, s, tick, f = self.e, self.t, self.s, self.tick, self.f
-        side = t.side
         creation = e._dow.structure_at(ref.created_at)
         levels = opposing_levels(
             side,
@@ -513,7 +448,45 @@ class _Assessment:
             self.reject(RejectReason.OBSTACLE_BEFORE_2R)
         if plan.extension is not None and plan.tp == plan.tp_2r:
             self.notes.append("tp_extension_below_min_net_r")
-        return plan.tp
+        tp = plan.tp
+        on_side = (
+            strictly_below(t.entry_high, tp, tick)
+            if side is Side.BUY
+            else strictly_below(tp, t.entry_low, tick)
+        )
+        if not on_side:
+            self.reject(RejectReason.TP_WRONG_SIDE)
+            return
+        f["reward_gross"] = tp - entry if side is Side.BUY else entry - tp
+        f["rr_gross"] = gross_rr(side, entry, sl, tp)
+        risk_x, reward_x = excl.risk(entry, sl), excl.reward(entry, tp)
+        f.update(
+            risk_net_excl_fees=risk_x,
+            reward_net_excl_fees=reward_x,
+            rr_net_excl_fees=reward_x / risk_x,
+        )
+        if costs.complete:
+            risk_n, reward_n = costs.risk(entry, sl), costs.reward(entry, tp)
+            f.update(risk_net=risk_n, reward_net=reward_n, rr_net=reward_n / risk_n)
+            if not meets_ratio(reward_n, risk_n, s.min_net_rr, tick):
+                self.reject(RejectReason.RR_BELOW_MIN)
+        else:
+            self.reject(RejectReason.COST_MODEL_INCOMPLETE, "fees_not_configured")
+        reach = reached_before_entry(
+            side,
+            sl,
+            tp,
+            e._open_times,
+            e._highs,
+            e._lows,
+            e._spreads,
+            ref.created_bar_index + 1,
+            idx,
+            tick,
+        )
+        if reach is not None:
+            f.update(pre_entry_hit=reach.hit, pre_entry_hit_bar_time=reach.bar_time)
+            self.reject(RejectReason.SL_TP_REACHED_BEFORE_ENTRY)
 
     # -- result --------------------------------------------------------------------------
     def finish(self) -> RiskPlan:
