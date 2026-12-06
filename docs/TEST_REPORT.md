@@ -5,6 +5,38 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Backtest 1 năm M15 BTCUSDT: entry trendline vs entry Dow 0,382 (luật DEC-STRAT-003/004)
+
+Môi trường: Windows 11, `.venv`. Dữ liệu: chỉ archive data.binance.vision (không gọi API Binance), BTCUSDT M15, 2025-12-05 → 2026-12-05 (35 040 nến, warm-up ATR 7 ngày). Phí 0,05 %/chiều (`risk.fees`). Không chạy bot, không gửi Telegram, không ghi ledger.
+
+Lệnh: `python scripts/17_m15_entry_compare.py --end 2026-12-05 --days 365` → `artifacts/reports/backtest/btcusdt_m15_entry_compare_20251205_20261205.json`.
+
+Hai phương pháp chỉ khác **entry**. Phần còn lại là code production: cấu trúc TL2-021…024, dải h, `TlRiskEngine` (SL dưới râu HL/LH đã xác nhận + buffer, giới hạn 4 ATR, TP vùng cũ tối đa 4R, R:R net ≥ 3), Signal Engine, mô phỏng thoát BT-001…008, mô hình nến OHLC.
+- Trendline = chạm đường A-C (`replay_tl_bar_touches`).
+- Dow 0,382 (diễn giải của agent, chỉ để nghiên cứu): Dow UP, mức = thân E − 0,382 × (thân E − thân Z), với Z = HL đã xác nhận (Protected) và E = cực trị sóng sau Z. Setup được arm khi thân nến nằm hẳn trên dải, mỗi cặp (Z, E) một tín hiệu. DOWN đối xứng.
+
+| | Trendline | Dow 0,382 |
+|---|---|---|
+| Setup / đường | 5 đường (2 tăng, 3 giảm) | 18 setup được arm |
+| Chạm | 9 | 5 |
+| Bị Risk loại | 6 (`sl_exceeds_max_atr`) | 5 (`sl_exceeds_max_atr`) |
+| Lệnh | 3 (SELL, đều trong 12/2025) | 0 |
+| WR / PF / exp | 0 % / 0 / −1R | – |
+| Net | −3R / −15 USDT, DD 3R | 0 |
+| IS / OOS | 3 lệnh / 0 lệnh | 0 / 0 |
+| TP | 3 × `TP_4R_NO_ZONE` | – |
+
+Chẩn đoán (script chẩn đoán tạm trong scratchpad, không vào repo):
+- Cả năm cấu trúc chỉ xác nhận **18 pivot**. Dow NEUTRAL 66,2 %, DOWN 31,9 %, UP 1,9 %; chỉ có 4 lần vào trend (DOWN 12/2025 hai lần, UP 01/2026, DOWN 06–09/2026).
+- Nguyên nhân là chính luật TL2-023: một pivot chỉ được xác nhận khi giá đóng cửa vượt thân cực trị E, hoặc vượt Z (turn). Ví dụ: sau cú giảm về 60 199 (06/02/2026), giá đi ngang 68–82k suốt 4 tháng. Không có đáy mới, cũng không vượt 97 516, nên Z và E đứng yên cho tới 06/2026. Code chạy đúng như luật.
+- Vì sóng cấu trúc rất lớn, SL đặt dưới Z thường cách entry 6–73 ATR, vượt giới hạn 4 ATR. Đây là lý do của 11/14 lần chạm bị loại. Với entry 0,382, SL cách khoảng 0,618 sóng nên gần như luôn bị loại (chỉ một lần 4,0 ATR, vẫn bị loại).
+
+Kết luận: với luật hiện tại, M15 gần như không có tín hiệu (3 lệnh/năm với trendline, 0 với Dow 0,382), nên phép so sánh **không có ý nghĩa thống kê**. Bản TL2 cũ (`885399b`, 3 tháng 25 lệnh) cho nhiều lệnh hơn vì Dow dùng dãy swing 3 nến xen kẽ. Hướng tiếp theo do chủ dự án quyết định; agent không đổi rule.
+
+Chưa kiểm chứng: realtime entry (mô hình nến), các coin khác, mô hình khớp lệnh trên M1.
+
+---
+
 ## 2026-12-06 – TL2-028: TP M15 tối đa 4R, không có vùng → 4R
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gọi API Binance, không gửi Telegram, không backtest.

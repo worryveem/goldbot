@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-06 | Backtest M15 | 1 năm BTCUSDT (data.binance.vision), luật DEC-STRAT-003/004: entry trendline 3 lệnh (−3R), entry Dow 0,382 có 0 lệnh. Cấu trúc chỉ xác nhận 18 pivot/năm, SL > 4 ATR. Chờ chủ dự án quyết định. |
 | 2026-12-06 | DEC-STRAT-004 TL2-028 | TP M15 tối đa net 4R; không có vùng kháng cự cũ → TP 4R (chủ dự án chọn cách 1). Chưa backtest. |
 | 2026-12-06 | DEC-STRAT-004 | Luật lệnh M15 (TL2-025…027): R:R net ≥ 3 không giới hạn trên, TP tại đỉnh/đáy cũ đã xác nhận gần nhất vượt đỉnh sóng (thân − 0,10 ATR), bỏ rule cản trước 2R cho M15; sửa lỗi turn → DOWN. 2671 passed. Chưa backtest. |
 | 2026-12-06 | DEC-STRAT-003 | Cấu trúc Dow M15 đã xác nhận (TL2-021…024): pullback ≥ 0,382, HL chỉ có khi đóng cửa vượt thân đỉnh, Dow/Protected theo pivot đã xác nhận. 2667 passed. Chưa backtest. Tiếp theo: chủ dự án chỉnh phương pháp TP. |
