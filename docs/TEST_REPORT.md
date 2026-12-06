@@ -5,6 +5,28 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Nghiên cứu: RANGE_RETEST với RR 1:4 (chủ dự án yêu cầu, 1 năm)
+
+Luật RANGE_RETEST giữ nguyên, chỉ đổi TP thành entry ± 4 × rủi ro. Cùng mô hình M1, cùng phí; dữ liệu là archive data.binance.vision.
+
+Lệnh: `python scripts/20_range_retest_backtest.py --rr 4 --start 2025-12-05 --end 2026-12-05` (exit 0). Test: 29 passed.
+
+| Mã | Lệnh | Lệnh/tháng | WR | PF | Exp | Net R | Trước phí | Max DD | Chuỗi thua dài nhất |
+|---|---|---|---|---|---|---|---|---|---|
+| BTCUSDT | 526 | 40,5 | 20,0 % | 0,77 | −0,22 | −117,9 | −1 | 137 | 23 |
+| ETHUSDT | 610 | 46,9 | 19,7 % | 0,80 | −0,19 | −112,7 | −10 | 156 | 26 |
+| SOLUSDT | 606 | 46,6 | 19,1 % | 0,78 | −0,21 | −127,6 | −26 | 138 | 19 |
+| XRPUSDT | 581 | 44,7 | 19,6 % | 0,79 | −0,19 | −112,9 | −11 | 126 | 21 |
+| BNBUSDT | 494 | 38,0 | 20,2 % | 0,79 | −0,21 | −102,7 | +6 | 103 | 32 |
+
+Tổng: 2 817 lệnh, WR 19,7 %, −574R (−0,20R/lệnh). Trước phí −42R, tức đúng mức hòa vốn (WR hòa vốn ở 1:4 là 20 %).
+
+BUY âm ở cả 5 mã, WR 16,6–19,7 %. SELL WR 18,5–22,6 %, nhưng sau phí vẫn âm. Các biến thể range chồng / hết hạn 4 giờ / hết hạn 24 giờ cho WR 19,4–19,8 %, đều âm.
+
+Kết luận: không có edge; đổi RR từ 1:2 sang 1:4 không thay đổi kết quả. Báo cáo: `artifacts/reports/backtest/range_retest_20251205_20261205_rr4.json`.
+
+---
+
 ## 2026-12-06 – Nghiên cứu: backtest chiến lược RANGE_RETEST (spec của chủ dự án, chưa tích hợp bot)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance.

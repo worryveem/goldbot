@@ -39,7 +39,7 @@ Execution model (M1, never the M15 bar):
 
 Simulation only: no order, no Telegram, no Binance API request (data.binance.vision only).
 
-usage: python scripts/20_range_retest_backtest.py [--symbols BTCUSDT,ETHUSDT]
+usage: python scripts/20_range_retest_backtest.py [--symbols BTCUSDT,ETHUSDT] [--rr 2]
                                                   [--start 2024-12-05] [--end 2026-12-05]
 """
 
@@ -305,6 +305,7 @@ def run_variant(
     *,
     exclude_breakout_bars: bool,
     expiry_bars: int | None,
+    rr: float = RR,
 ) -> tuple[list[Breakout], list[Signal], list[Trade]]:
     m1_t, m1_o, m1_h, m1_l = m1_arrays(m1)
     bos = detect_breakouts(m15, exclude_breakout_bars=exclude_breakout_bars)
@@ -315,7 +316,7 @@ def run_variant(
         if sig is None:
             continue
         sigs.append(sig)
-        tr = simulate_exit(sig, m1_t, m1_o, m1_h, m1_l, costs)
+        tr = simulate_exit(sig, m1_t, m1_o, m1_h, m1_l, costs, rr)
         if tr is not None:
             trades.append(tr)
     return bos, sigs, trades
@@ -412,6 +413,7 @@ def main() -> int:
     ap.add_argument("--symbols", default=",".join(SYMBOLS))
     ap.add_argument("--start", default="2024-12-05")
     ap.add_argument("--end", default="2026-12-05")
+    ap.add_argument("--rr", type=float, default=RR, help="R:R on price (spec: 2)")
     args = ap.parse_args()
     start, end = pd.Timestamp(args.start, tz="UTC"), pd.Timestamp(args.end, tz="UTC")
     cfg = load_strategy_config()
@@ -420,7 +422,7 @@ def main() -> int:
     usdt_per_r = float(cfg["futures_leverage"]["target_loss_usdt"])
     report: dict = {
         "strategy": STRATEGY_ID,
-        "rules": {"range_bars": RANGE_BARS, "max_height_atr": MAX_HEIGHT_ATR, "rr": RR},
+        "rules": {"range_bars": RANGE_BARS, "max_height_atr": MAX_HEIGHT_ATR, "rr": args.rr},
         "costs": {
             "fee_entry": fees["entry_rate"],
             "fee_exit": fees["exit_rate"],
@@ -449,7 +451,7 @@ def main() -> int:
         )
         out: dict = {"data_check": check}
         for name, v in VARIANTS.items():
-            bos, sigs, trades = run_variant(m15, m1, costs, **v)
+            bos, sigs, trades = run_variant(m15, m1, costs, rr=args.rr, **v)
             bos = [x for x in bos if x.confirmed_at >= start]
             out[name] = {
                 p: metrics(bos, sigs, trades, a, b, usdt_per_r)
@@ -483,8 +485,9 @@ def main() -> int:
         report["symbols"][sym] = out
         print(sym, json.dumps(check), f"{time.perf_counter() - t0:.1f} s", flush=True)
     out_dir = get_path(load_config(), "reports_dir") / "backtest"
+    suffix = "" if args.rr == RR else f"_rr{args.rr:g}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"range_retest_{start:%Y%m%d}_{end:%Y%m%d}.json"
+    path = out_dir / f"range_retest_{start:%Y%m%d}_{end:%Y%m%d}{suffix}.json"
     path.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     print(f"report: {path}")
     return 0

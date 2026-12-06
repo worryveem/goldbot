@@ -211,6 +211,12 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – RANGE_RETEST với RR 1:4
+
+- Chủ dự án yêu cầu đổi sang RR 1:4 và backtest 1 năm. Script nhận thêm tham số `--rr`; mặc định vẫn là 2 theo spec.
+- Kết quả 5 mã, 12/2025 → 12/2026: 2 817 lệnh, WR 19,7 %, −574R; trước phí đúng hòa vốn. Không có edge. Chi tiết ở TEST_REPORT.
+- Bot không chạy, Telegram tắt. Commit, không push.
+
 ### 2026-12-06 – Backtest RANGE_RETEST (chưa tích hợp bot)
 
 - Chủ dự án gửi spec RANGE_RETEST (range 16 nến M15 theo thân, ≤ 2 ATR, breakout bằng giá đóng cửa, retest realtime vào biên, SL ở râu range, TP 1:2), rồi nói: "backtest trước nhé, chưa code triển khai bot". Chưa tích hợp vào bot, không đụng Trendline / runtime / Telegram.
