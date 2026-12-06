@@ -369,6 +369,26 @@ class BinanceFuturesMarketDataSource:
         self._symbols[symbol] = entry
         return entry
 
+    def tradable_symbols(self) -> list[dict[str, str]]:
+        """Symbols of the configured contract type with status TRADING (one exchangeInfo read;
+        used by the management dashboard symbol picker, DEC-OPS-003)."""
+        info = self._get("/fapi/v1/exchangeInfo")
+        symbols = info.get("symbols") if isinstance(info, Mapping) else None
+        if not isinstance(symbols, list):
+            raise BinanceDataError("exchangeInfo without a symbols list")
+        return [
+            {
+                "symbol": str(s.get("symbol")),
+                "base_asset": str(s.get("baseAsset") or ""),
+                "quote_asset": str(s.get("quoteAsset") or ""),
+            }
+            for s in symbols
+            if isinstance(s, Mapping)
+            and isinstance(s.get("symbol"), str)
+            and s.get("contractType") == self.contract_type
+            and s.get("status") == "TRADING"
+        ]
+
     def resolve_symbol(self, symbol: str) -> str:
         """Exact symbol of the configured contract type (never auto-picked)."""
         self._require()

@@ -91,11 +91,14 @@ from gold_forecast.runtime.management_settings import (
 from gold_forecast.runtime.provisioning import manifests_ready, symbol_signals_dir
 from gold_forecast.runtime.registry import RegistryStore
 from gold_forecast.runtime.supervisor import SymbolSupervisor, SymbolWorker
+from gold_forecast.runtime.tl_live import TlLiveAnalyzer
+from gold_forecast.runtime.trendline_store import TrendlineStore
 from gold_forecast.signals import SignalStore, SignalStoreError, load_signal_settings
 from gold_forecast.strategy.dow import load_dow_settings
 from gold_forecast.strategy.entry import load_entry_settings
 from gold_forecast.strategy.risk import load_leverage_settings, load_risk_settings
 from gold_forecast.strategy.swing import GapPolicy, load_swing_settings, provision_swing_manifest
+from gold_forecast.strategy.tl import load_tl_settings
 from gold_forecast.strategy.trendline import load_trendline_settings
 from gold_forecast.utils.logger import get_logger
 
@@ -265,6 +268,16 @@ def build_runner(
         flags = " / ".join(f"--provision-{tf.value.lower()}" for tf in needed)
         raise MarketDataError(f"{symbol}: manifests missing: run {flags} first (DOW-20)")
     spec = service.get_symbol_info()
+    if exe is Timeframe.M15:
+        return build_tl_runner(
+            service,
+            settings,
+            manifests[exe],
+            spec,
+            signals_dir=signals_dir,
+            runtime_dir=per_timeframe_dir(base, "runtime_dir", exe),
+            notifier_factory=notifier_factory,
+        )
     swing = load_swing_settings()
     config = LivePipelineConfig(
         spec=spec,
@@ -298,6 +311,50 @@ def build_runner(
             settings.max_clock_skew_seconds if settings.source == SOURCE_BINANCE_USDM else 0.0
         ),
     )
+
+
+def build_tl_runner(
+    service: MarketDataService,
+    settings: MarketDataSettings,
+    manifest,  # noqa: ANN001 - AnalysisManifest of M15
+    spec,  # noqa: ANN001 - SymbolSpecification
+    *,
+    signals_dir: Path,
+    runtime_dir: Path,
+    notifier_factory,  # noqa: ANN001
+) -> PaperRunner:
+    """M15 run of the Trendline Strategy V2 (DEC-STRAT-002): closed bars for Swing / Dow /
+    Trendline, realtime quote for the entry, unchanged Risk / Signal / Telegram."""
+    exe = Timeframe.M15
+    analyzer = TlLiveAnalyzer(
+        spec=spec,
+        manifest=manifest,
+        settings=load_tl_settings().for_timeframe(exe),
+        store=TrendlineStore(runtime_dir),
+    )
+    fetch_series, fetch_quote = market_data_fetchers(
+        service,
+        h1_start=manifest.analysis_start_utc,
+        h4_start=manifest.analysis_start_utc,
+        timeframe=exe,
+    )
+    runner = PaperRunner(
+        symbol=settings.symbol,
+        fetch_series=fetch_series,
+        fetch_quote=fetch_quote,
+        analyze=analyzer,
+        missing_hours=missing_hours_checker(settings, exe),
+        risk_settings=load_risk_settings(),
+        signal_settings=load_signal_settings().for_timeframe(exe),
+        leverage_settings=load_leverage_settings(),
+        signal_store=SignalStore(signals_dir),
+        notifier=notifier_factory(spec, signals_dir),
+        quote_clock_tolerance_seconds=(
+            settings.max_clock_skew_seconds if settings.source == SOURCE_BINANCE_USDM else 0.0
+        ),
+    )
+    analyzer.ledger_source = lambda: runner.ledger  # touches already decided (SIGNAL-002)
+    return runner
 
 
 def notifier_factory_for(args, log):  # noqa: ANN001, ANN201

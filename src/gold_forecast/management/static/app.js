@@ -4,7 +4,7 @@
 
 const state = {
   revision: null, timer: null, refreshMs: 5000, editing: null, busy: false,
-  send: {}, logOpen: {},
+  send: {}, logOpen: {}, registered: new Set(), catalog: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -69,13 +69,26 @@ function duration(seconds) {
   return d ? `${d}n ${h}g ${m}p` : h ? `${h}g ${m}p` : `${m}p ${seconds % 60}s`;
 }
 
-function utc(iso) {
-  if (!iso) return "–";
-  return iso.replace("T", " ").replace(/(\.\d+)?(\+00:00|Z)$/, " UTC");
+// Display only: every time is shown in Vietnam time (Asia/Ho_Chi_Minh). The API, logs, files
+// and anchors stay in UTC.
+const VN_TIME = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+});
+
+function vnTime(value) {
+  if (!value) return "–";
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : VN_TIME.format(date);
+}
+
+// Leading UTC timestamp of a log line ("2026-12-05T08:30:20Z | ...") shown in Vietnam time.
+function vnLogLine(line) {
+  return line.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/, (ts) => vnTime(ts));
 }
 
 function when(iso) {
-  return iso ? `${utc(iso)} (${age(iso)})` : "–";
+  return iso ? `${vnTime(iso)} (${age(iso)})` : "–";
 }
 
 const BADGE = {
@@ -122,7 +135,7 @@ function botCard(bot) {
     stat("Chu kỳ gần nhất", rt.last_cycle_status
       ? `${rt.last_cycle_status}${reasons ? ` (${reasons})` : ""}` : "–"),
     stat("Số chu kỳ / tín hiệu mới", rt.cycles !== undefined ? `${rt.cycles} / ${rt.new_decisions ?? 0}` : "–"),
-    stat("Nến đóng gần nhất", utc(rt.last_h1_close)),
+    stat("Nến đóng gần nhất", vnTime(rt.last_h1_close)),
     stat("Dữ liệu thị trường OK", when(bot.last_market_data_at)),
     stat("Telegram", telegram),
     stat("PID", bot.pid),
@@ -168,7 +181,7 @@ function botCard(bot) {
   if (state.logOpen[name]) log.open = true;
   log.addEventListener("toggle", () => { state.logOpen[name] = log.open; });
   log.append(el("summary", {}, `Log${ctl.log_file ? ` (${ctl.log_file})` : ""}`),
-    el("pre", {}, (ctl.log_tail || []).join("\n") || "Chưa có log."));
+    el("pre", {}, (ctl.log_tail || []).map(vnLogLine).join("\n") || "Chưa có log."));
 
   const cls = bot.state === "RUNNING" ? "running" : bot.state === "ERROR" ? "error" : "";
   return el("article", { class: `card bot-card ${cls}` }, head,
@@ -185,33 +198,25 @@ function renderBots(data) {
 
 function renderBanner(data) {
   const banner = $("banner");
-  const bot = data.bot;
-  let text = "";
-  if (bot.process_alive && bot.hot_reload_active && !data.registry.applied_by_bot) {
-    text = "Bot chưa áp dụng thay đổi mới nhất của danh sách mã (sẽ áp dụng ở chu kỳ tiếp theo).";
-  } else if (bot.process_alive && !bot.hot_reload_active) {
-    text = "Bot chạy chế độ một mã: thay đổi danh sách mã được lưu nhưng chỉ có hiệu lực khi "
-      + "đặt management.bot.apply_registry: true rồi bật lại bot H1.";
-  }
+  const extra = data.symbols.filter((s) => !s.primary).map((s) => s.symbol);
+  const text = extra.length
+    ? `Bot hiện chỉ phân tích mã chính (${data.config.primary_symbol}). Các mã khác (${extra.join(", ")}) `
+      + "đã được lưu trong danh sách và sẽ chạy khi nâng cấp bot nhiều mã."
+    : "";
   banner.textContent = text;
   banner.classList.toggle("hidden", !text);
 }
 
 function manifestCell(manifests) {
-  const parts = [];
-  for (const tf of ["H1", "H4", "M15"]) {
-    const m = (manifests || {})[tf] || {};
-    if (tf === "M15" && !m.exists) continue;
-    let text = `${tf}: chưa có`;
-    let cls = "warn";
-    if (m.exists && m.error) { text = `${tf}: lỗi`; cls = "err"; }
-    else if (m.exists) {
-      text = `${tf}: ${m.live_alerts_allowed ? "ATR đạt" : `ATR ${m.atr_status || "?"}`}`;
-      cls = m.live_alerts_allowed ? "ok" : "warn";
-    }
-    parts.push(badge(text, "small " + cls));
+  const m = (manifests || {}).M15 || {};
+  let text = "chưa có";
+  let cls = "warn";
+  if (m.exists && m.error) { text = "lỗi"; cls = "err"; }
+  else if (m.exists) {
+    text = m.live_alerts_allowed ? "ATR đạt" : `ATR ${m.atr_status || "?"}`;
+    cls = m.live_alerts_allowed ? "ok" : "warn";
   }
-  return el("div", { class: "actions" }, ...parts);
+  return badge(text, "small " + cls);
 }
 
 function symbolRow(sym) {
@@ -219,7 +224,7 @@ function symbolRow(sym) {
   const actions = el("div", { class: "actions" },
     el("button", { class: "btn small", type: "button", onclick: () => togglePause(sym) },
       sym.paused ? "Tiếp tục" : "Tạm dừng"),
-    el("button", { class: "btn small", type: "button", onclick: () => openEdit(sym) }, "Sửa / manifest"),
+    el("button", { class: "btn small", type: "button", onclick: () => openEdit(sym) }, "Ghi chú"),
     el("button", { class: "btn small", type: "button", onclick: () => revalidate(sym) }, "Kiểm tra lại"),
     el("button", { class: "btn small btn-danger", type: "button", onclick: () => removeSymbol(sym) }, "Xóa"),
   );
@@ -233,7 +238,6 @@ function symbolRow(sym) {
       el("span", { class: "sub" }, validation)),
     el("td", { dataLabel: "Trạng thái" },
       badge(sym.effective_state),
-      sym.bot_timeframe ? el("span", { class: "sub" }, `bot ${sym.bot_timeframe}`) : null,
       sym.paused ? el("span", { class: "sub" }, "đã tạm dừng trong registry") : null,
       sym.hint ? el("span", { class: "sub" }, sym.hint) : null),
     el("td", { dataLabel: "Manifest" }, manifestCell(sym.manifests)),
@@ -250,6 +254,7 @@ function symbolRow(sym) {
 
 function render(data) {
   state.revision = data.registry.revision;
+  state.registered = new Set(data.symbols.map((s) => s.symbol));
   state.refreshMs = Math.max(1000, (data.config.refresh_seconds || 5) * 1000);
   renderBots(data);
   renderBanner(data);
@@ -263,7 +268,7 @@ function render(data) {
   extra.textContent = data.running_not_registered.length
     ? `Bot đang chạy mã không có trong danh sách: ${data.running_not_registered.join(", ")}` : "";
   extra.classList.toggle("hidden", !data.running_not_registered.length);
-  $("refreshed").textContent = `Cập nhật ${new Date().toLocaleTimeString()}`;
+  $("refreshed").textContent = `Cập nhật ${vnTime(new Date()).slice(11)}`;
 }
 
 async function refresh() {
@@ -295,13 +300,6 @@ async function run(action, okMessage) {
     document.body.classList.remove("busy");
     refresh();
   }
-}
-
-function provisionText(result) {
-  const p = result && result.provision;
-  if (!p) return "";
-  if (!p.ok) return ` · Tạo manifest thất bại: ${p.error}`;
-  return ` · Manifest: ${Object.entries(p.timeframes).map(([k, v]) => `${k} ${v}`).join(", ")}`;
 }
 
 function startBot(name) {
@@ -343,96 +341,74 @@ function removeSymbol(sym) {
 
 function openEdit(sym) {
   state.editing = sym;
-  $("edit-title").textContent = `Sửa ${sym.symbol}`;
+  $("edit-title").textContent = `Ghi chú ${sym.symbol}`;
   $("edit-note").value = sym.note || "";
-  const m = sym.manifests || {};
-  for (const tf of ["H1", "H4"]) {
-    const input = $(`edit-${tf.toLowerCase()}`);
-    const exists = m[tf] && m[tf].exists;
-    input.value = exists ? (m[tf].analysis_start_utc || "") : (sym[`${tf.toLowerCase()}_anchor`] || "");
-    input.disabled = Boolean(exists);
-  }
-  const locked = ["H1", "H4"].filter((tf) => m[tf] && m[tf].exists);
-  $("edit-hint").textContent = locked.length
-    ? `Manifest ${locked.join(", ")} đã tồn tại: mốc cố định, không ghi đè (DOW-20).`
-    : "Mốc là giờ mở của một nến (UTC); cần ít nhất số nến warm-up sau mốc.";
-  $("edit-provision").disabled = locked.length === 2;
   $("edit-dialog").showModal();
 }
 
-function editPayload() {
+async function saveEdit() {
   const sym = state.editing;
-  const payload = { expected_revision: state.revision };
   const note = $("edit-note").value.trim();
-  if (note !== (sym.note || "")) payload.note = note;
-  for (const tf of ["h1", "h4"]) {
-    const input = $(`edit-${tf}`);
-    if (!input.disabled && input.value.trim() !== (sym[`${tf}_anchor`] || "")) {
-      payload[`${tf}_anchor`] = input.value.trim() || null;
-    }
-  }
-  return payload;
-}
-
-async function saveEdit(withProvision) {
-  const sym = state.editing;
-  const payload = editPayload();
   $("edit-dialog").close();
-  if (withProvision) {
-    if (payload.note !== undefined) {
-      const saved = await run(() => api("PATCH", `/api/symbols/${encodeURIComponent(sym.symbol)}`,
-        { note: payload.note, expected_revision: payload.expected_revision }));
-      if (!saved) return;
-      payload.expected_revision = saved.revision;
-      delete payload.note;
-    }
-    await run(() => api("POST", `/api/symbols/${encodeURIComponent(sym.symbol)}/provision`, payload),
-      (r) => `${sym.symbol}${provisionText(r)}`);
-    return;
-  }
-  if (Object.keys(payload).length === 1) { toast("Không có thay đổi"); return; }
-  await run(() => api("PATCH", `/api/symbols/${encodeURIComponent(sym.symbol)}`, payload), `${sym.symbol}: đã lưu`);
+  if (note === (sym.note || "")) { toast("Không có thay đổi"); return; }
+  await run(() => api("PATCH", `/api/symbols/${encodeURIComponent(sym.symbol)}`,
+    { note, expected_revision: state.revision }), `${sym.symbol}: đã lưu`);
 }
 
-async function validateSymbol() {
-  const symbol = $("add-symbol").value.trim();
-  const out = $("validate-result");
-  if (!symbol) { out.textContent = "Nhập mã trước"; return; }
-  out.textContent = "Đang kiểm tra…";
-  const result = await run(() => api("POST", "/api/symbols/validate", { symbol }));
-  if (!result) { out.textContent = ""; return; }
-  const c = result.check;
-  out.textContent = c.ok
-    ? `✓ ${c.symbol}: ${c.details.contract_type}, ${c.details.base_asset}/${c.details.quote_asset}, tick ${c.details.tick_size}, step ${c.details.step_size}`
-    : `✗ ${c.reason}`;
+// -- symbol picker ----------------------------------------------------------------------------
+
+function renderCatalog() {
+  const list = $("add-list");
+  const symbols = state.catalog || [];
+  const query = $("add-search").value.trim().toUpperCase();
+  const shown = query ? symbols.filter((s) => s.symbol.includes(query) || s.base_asset.includes(query)) : symbols;
+  const limit = 300;
+  const items = shown.slice(0, limit).map((s) => {
+    const added = state.registered.has(s.symbol);
+    return el("li", {},
+      el("span", {}, el("span", { class: "sym" }, s.symbol), el("span", { class: "sub" }, s.base_asset)),
+      el("button", {
+        class: added ? "btn small" : "btn small btn-primary", type: "button",
+        onclick: () => addSymbol(s.symbol), ...(added ? { disabled: "" } : {}),
+      }, added ? "Đã có" : "Thêm"));
+  });
+  if (!items.length) items.push(el("li", { class: "empty" }, "Không tìm thấy mã."));
+  list.replaceChildren(...items);
+  $("add-status").textContent = `${shown.length} / ${symbols.length} mã USDT perpetual đang giao dịch trên Binance`
+    + (shown.length > limit ? ` · hiện ${limit} mã đầu, gõ để lọc thêm` : "");
 }
 
-async function addSymbol(event) {
-  event.preventDefault();
-  const payload = {
-    symbol: $("add-symbol").value.trim(),
-    note: $("add-note").value.trim(),
-    paused: $("add-paused").checked,
-    expected_revision: state.revision,
-  };
-  for (const tf of ["h1", "h4"]) {
-    const value = $(`add-${tf}`).value.trim();
-    if (value) payload[`${tf}_anchor`] = value;
+async function openAdd() {
+  $("add-search").value = "";
+  $("add-dialog").showModal();
+  $("add-search").focus();
+  if (state.catalog) { renderCatalog(); return; }
+  $("add-list").replaceChildren();
+  $("add-status").textContent = "Đang tải danh sách mã từ Binance…";
+  try {
+    const data = await api("GET", "/api/symbols/catalog");
+    state.catalog = data.symbols;
+    renderCatalog();
+  } catch (error) {
+    $("add-status").textContent = `Không tải được danh sách: ${error.message}`;
   }
-  const result = await run(() => api("POST", "/api/symbols", payload),
-    (r) => `${r.symbol}: đã thêm${provisionText(r)}`);
+}
+
+async function addSymbol(symbol) {
+  const result = await run(() => api("POST", "/api/symbols", { symbol, expected_revision: state.revision }),
+    (r) => `${r.symbol}: đã thêm vào danh sách`);
   if (result) {
-    $("add-form").reset();
-    $("validate-result").textContent = "";
+    state.registered.add(result.symbol);
+    renderCatalog();
   }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
   $("refresh-btn").addEventListener("click", refresh);
-  $("validate-btn").addEventListener("click", validateSymbol);
-  $("add-form").addEventListener("submit", addSymbol);
-  $("edit-save").addEventListener("click", () => saveEdit(false));
-  $("edit-provision").addEventListener("click", () => saveEdit(true));
+  $("add-open").addEventListener("click", openAdd);
+  $("add-close").addEventListener("click", () => $("add-dialog").close());
+  $("add-search").addEventListener("input", renderCatalog);
+  $("edit-save").addEventListener("click", saveEdit);
   $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
   refresh();
 });

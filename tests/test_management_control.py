@@ -28,6 +28,11 @@ from gold_forecast.management.control import (
     terminate_pid,
 )
 from gold_forecast.management.status import BotStatusReader, pid_alive
+from gold_forecast.management.validation import SymbolCatalog, list_symbols
+from gold_forecast.market_data.binance import (
+    BinanceFuturesMarketDataSource,
+    BinanceRateLimitError,
+)
 from gold_forecast.market_data.models import Timeframe
 from gold_forecast.runtime.control import (
     CONTROL_PROTOCOL,
@@ -329,7 +334,7 @@ def test_tail_lines_truncates_and_redacts(tmp_path, monkeypatch):
 # -- API ---------------------------------------------------------------------------------------
 
 
-def make_api(rig: Rig) -> ManagementApi:
+def make_api(rig: Rig, catalog=None) -> ManagementApi:  # noqa: ANN001
     return ManagementApi(
         settings=rig.settings,
         registry=RegistryStore(rig.tmp / "runtime", default_symbol="BTCUSDT"),
@@ -338,15 +343,16 @@ def make_api(rig: Rig) -> ManagementApi:
         provisioner=lambda s, a, b: {},
         manifest_info=lambda s: {"H1": {"exists": True}, "H4": {"exists": True}},
         primary_symbol="BTCUSDT",
-        clock=lambda: T0,
+        clock=lambda: rig.now,
         controller=rig.controller,
+        catalog=catalog,
     )
 
 
-def test_api_overview_lists_both_bots_and_uses_the_running_one(rig):
+def test_api_overview_shows_only_the_visible_bots(rig):
     rig.run_bot("M15")
     body = make_api(rig).handle("GET", "/api/overview", headers=HOST).body
-    assert [b["bot"] for b in body["bots"]] == ["H1", "M15"]
+    assert [b["bot"] for b in body["bots"]] == ["M15"]  # H1 / H4 hidden (management.ui.bots)
     assert body["bot"]["bot"] == "M15" and body["bot"]["state"] == "RUNNING"
     row = body["symbols"][0]
     assert row["effective_state"] == "RUNNING" and row["bot_timeframe"] == "M15"
@@ -363,9 +369,153 @@ def test_api_start_and_stop_routes(rig):
     assert again.status == 409 and "đang chạy" in again.body["error"]
     bad = api.handle("POST", "/api/bots/M15/stop", headers=WRITE, body=b'{"now": 1}')
     assert bad.status == 400
+    hidden = api.handle("POST", "/api/bots/H1/start", headers=WRITE, body=body)
+    assert hidden.status == 404 and "management.ui.bots" in hidden.body["error"]
+
+
+def test_hidden_bot_still_blocks_a_second_start_and_can_be_shown_again(tmp_path):
+    rig = Rig(tmp_path, visible_bots=("H1", "M15"))
+    api = make_api(rig)
+    body = api.handle("GET", "/api/overview", headers=HOST).body
+    assert [b["bot"] for b in body["bots"]] == ["H1", "M15"]
     rig.run_bot("H1", pid=31)
     stop = api.handle("POST", "/api/bots/H1/stop", headers=WRITE, body=b"{}")
     assert stop.status == 200 and stop.body["stop_requested"]
+    only_m15 = Rig(tmp_path / "b")
+    only_m15.run_bot("H1", pid=32)  # a hidden bot running from the command line
+    refused = make_api(only_m15).handle(
+        "POST", "/api/bots/M15/start", headers=WRITE, body=b'{"send": false}'
+    )
+    assert refused.status == 409 and "H1" in refused.body["error"]
+
+
+def test_symbol_catalog_is_cached_and_reports_failures(rig):
+    calls = []
+
+    def catalog() -> SymbolCatalog:
+        calls.append(1)
+        return SymbolCatalog(
+            True, ({"symbol": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT"},)
+        )
+
+    api = make_api(rig, catalog)
+    first = api.handle("GET", "/api/symbols/catalog", headers=HOST)
+    assert first.status == 200 and first.body["symbols"][0]["symbol"] == "BTCUSDT"
+    assert first.body["cached"] is False
+    assert api.handle("GET", "/api/symbols/catalog", headers=HOST).body["cached"] is True
+    assert len(calls) == 1  # one exchangeInfo read per catalog_cache_seconds
+    rig.now = T0 + pd.Timedelta(seconds=rig.settings.catalog_cache_seconds + 1)
+    api.handle("GET", "/api/symbols/catalog", headers=HOST)
+    assert len(calls) == 2
+    down = make_api(rig, lambda: SymbolCatalog(False, reason="Binance refused", transient=True))
+    failed = down.handle("GET", "/api/symbols/catalog", headers=HOST)
+    assert failed.status == 502 and failed.body["error"] == "Binance refused"
+    assert make_api(rig).handle("GET", "/api/symbols/catalog", headers=HOST).status == 404
+
+
+def test_list_symbols_keeps_trading_usdt_perpetuals():
+    info = {
+        "symbols": [
+            {
+                "symbol": "ETHUSDT",
+                "contractType": "PERPETUAL",
+                "status": "TRADING",
+                "baseAsset": "ETH",
+                "quoteAsset": "USDT",
+            },
+            {
+                "symbol": "BTCUSDT",
+                "contractType": "PERPETUAL",
+                "status": "TRADING",
+                "baseAsset": "BTC",
+                "quoteAsset": "USDT",
+            },
+            {
+                "symbol": "BTCUSDC",
+                "contractType": "PERPETUAL",
+                "status": "TRADING",
+                "baseAsset": "BTC",
+                "quoteAsset": "USDC",
+            },
+            {
+                "symbol": "BTCUSDT_261225",
+                "contractType": "CURRENT_QUARTER",
+                "status": "TRADING",
+                "baseAsset": "BTC",
+                "quoteAsset": "USDT",
+            },
+            {
+                "symbol": "OLDUSDT",
+                "contractType": "PERPETUAL",
+                "status": "SETTLING",
+                "baseAsset": "OLD",
+                "quoteAsset": "USDT",
+            },
+        ]
+    }
+
+    class Source:
+        contract_type = "PERPETUAL"
+
+        def connect(self) -> None:
+            pass
+
+        def disconnect(self) -> None:
+            pass
+
+        def tradable_symbols(self):  # noqa: ANN202
+            return [
+                {
+                    "symbol": e["symbol"],
+                    "base_asset": e["baseAsset"],
+                    "quote_asset": e["quoteAsset"],
+                }
+                for e in info["symbols"]
+                if e["contractType"] == "PERPETUAL" and e["status"] == "TRADING"
+            ]
+
+    result = list_symbols(source_factory=Source)
+    assert result.ok and [r["symbol"] for r in result.symbols] == ["BTCUSDT", "ETHUSDT"]
+
+    class Down(Source):
+        def connect(self) -> None:
+            raise BinanceRateLimitError("HTTP 418")
+
+    down = list_symbols(source_factory=Down)
+    assert not down.ok and down.transient and "rate limit" in down.reason
+
+
+def test_binance_source_tradable_symbols_filters_exchange_info():
+    info = {
+        "symbols": [
+            {
+                "symbol": "BTCUSDT",
+                "contractType": "PERPETUAL",
+                "status": "TRADING",
+                "baseAsset": "BTC",
+                "quoteAsset": "USDT",
+            },
+            {
+                "symbol": "BTCUSDT_261225",
+                "contractType": "CURRENT_QUARTER",
+                "status": "TRADING",
+                "baseAsset": "BTC",
+                "quoteAsset": "USDT",
+            },
+            {
+                "symbol": "OLDUSDT",
+                "contractType": "PERPETUAL",
+                "status": "SETTLING",
+                "baseAsset": "OLD",
+                "quoteAsset": "USDT",
+            },
+        ]
+    }
+    source = BinanceFuturesMarketDataSource(http_get=lambda url, timeout: None)
+    source._get = lambda path, params=None: info  # noqa: SLF001 - no network
+    assert source.tradable_symbols() == [
+        {"symbol": "BTCUSDT", "base_asset": "BTC", "quote_asset": "USDT"}
+    ]
 
 
 # -- settings / dashboard script -----------------------------------------------------------------

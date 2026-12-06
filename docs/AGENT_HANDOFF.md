@@ -23,7 +23,47 @@ cập nhật mục "Trạng thái hiện tại". Không xóa nhật ký cũ.
   - Docker: `Dockerfile`, `docker-compose.yml` (container `bot_trade`, cổng 127.0.0.1:8765, mount data/logs/configs, `.env` qua `env_file`, `GOLDBOT_AUTOSTART`), `.dockerignore`. Image đã build và thử trên bản sao dữ liệu: thấy bot host là "chạy ở nơi khác", chặn bật trùng.
   - Không chạy thêm bot nào, không động vào bot M15 đang chạy (PID 19932, code cũ → chỉ Buộc dừng được). Dashboard đang mở của chủ dự án (PID 17020) chạy code cũ: phải khởi động lại mới thấy giao diện mới.
   - Hướng dẫn: [docker.md](docker.md), [management_dashboard.md](management_dashboard.md). Chưa commit.
-- **Next:** sau tín hiệu đầu tiên → báo kết quả, trả `enabled` về `false`, chạy toàn bộ `pytest`. Git (2026-12-05, theo yêu cầu chủ dự án): Prompt 25 và Prompt 26 đã commit cục bộ (2 commit, `notify.yaml` commit với `enabled: false`), **chưa push**. Q-081 vẫn mở.
+- **2026-12-05 – Dashboard chỉ M15 + chọn mã (DEC-OPS-003 §5):**
+  - `management.ui.bots: [M15]`: H1/H4 bị ẩn, không bật được từ dashboard (code giữ nguyên).
+  - Nút **+ Thêm mã** mở danh sách mã USDT perpetual có tìm kiếm (`GET /api/symbols/catalog`, `BinanceFuturesMarketDataSource.tradable_symbols`, cache 30 phút). Bỏ ô mốc H1/H4.
+  - Giờ trên giao diện là giờ Việt Nam (chỉ hiển thị). Bot M15 vẫn chỉ chạy BTCUSDT; mã thêm vào chỉ được lưu.
+- **2026-12-05 – Backtest M15 (DEC-M15-001 M15-005):**
+  - `run_backtest_pipeline` nhận chuỗi M15 ở cả hai vị trí; độ dài nến lấy theo timeframe.
+  - `backtest/vision.py`: kho `data.binance.vision`, không tốn API weight. `LocalBinanceHttp` cho nến đi qua đường market data của bot.
+  - Script: `scripts/15_backtest.py`. Test: `tests/test_backtest_m15.py` (7).
+  - Kết quả 3 tháng (2026-09-05 → 2026-12-05): 8736 nến, 51 chạm. 50 bị Risk loại (`obstacle_before_2r` 50, `sl_exceeds_max_atr` 21). 1 lệnh, thoát SL → win rate 0 %, −1R.
+  - Không động vào bot đang chạy. Chưa commit.
+- **2026-12-05 14:04Z – Dừng bot M15 (chủ dự án yêu cầu: rule quá chặt):**
+  - Đã buộc dừng PID 19932/20720. Bot chưa gửi tín hiệu nào. `telegram.enabled` đã trả về `false` (bằng HEAD).
+  - Chủ dự án yêu cầu thiết kế lại Swing/Dow/Trendline/Entry (Q-114). Đã chốt một phần; phần còn lại chờ prompt của chủ dự án.
+  - **Chưa triển khai, không chạy bot** cho tới khi Q-114 được chốt.
+- **2026-12-05 – Trendline Strategy V2 cho M15 (Prompt 21 + Prompt 22, DEC-STRAT-002, đóng Q-114):**
+  - Thay Swing/Dow/Trendline/Entry **chỉ cho M15**: swing 3 nến theo thân, Dow UP/DOWN/NEUTRAL, Protected ± 0,1 %, trendline A-B-C-D, vòng đời ACTIVE/WEAKENED/INVALIDATED/SUPERSEDED, chạm realtime. Rule TL2-001…020 ([STRATEGY_RULES §8.5](STRATEGY_RULES.md)). H1/H4 không đổi.
+  - Risk / Signal / Telegram / Binance feed / dashboard giữ nguyên code. `TlRiskEngine` dùng lại `risk.engine._Assessment`.
+  - Code mới: `strategy/tl/`, `runtime/tl_live.py`, `runtime/trendline_store.py` (`data/runtime/m15/trendlines.json`, phát hiện repaint → chặn), `backtest/trendline.py`.
+  - Code sửa: `backtest/engine.py` (`run_touches`), `runtime/paper.py` (hook), `scripts/12_paper_run.py` (M15 → `build_tl_runner`), `scripts/15_backtest.py`, `configs/strategy.yaml` (`trendline_strategy`).
+  - Test mới: `tests/test_tl_strategy.py` (21), `tests/test_tl_live.py` (7), `tests/tl_fixtures.py`. Bao phủ 10 trường hợp bắt buộc của Prompt 22.
+  - Kiểm tra: `pytest` 2659 passed / 6 skipped; ruff check / format PASS; `git diff --check` PASS.
+  - Backtest 3 tháng BTCUSDT M15 (mô hình nến OHLC, **không phải** realtime): 342 đường, 262 chạm, 25 lệnh (8 TP / 17 SL), win rate 32 %, PF 0,94, expectancy −0,04R, max DD 9R. Risk loại 233 lần vì `obstacle_before_2r`.
+  - Diễn giải của agent: PROPOSED (Q-115). **Bot không chạy**, chưa commit.
+- **2026-12-05 – Nghiên cứu M15 (7 vòng, ủy quyền):** không biến thể nào có lợi thế (PF gộp 5 coin khoảng 0,8–0,93; vào lệnh ở nến D: win rate đúng mức ngẫu nhiên). Chi tiết: TEST_REPORT. Code / rule không đổi.
+- **2026-12-06 – Nghiên cứu tiếp (TEST_REPORT dòng 8–11, code / rule production không đổi):**
+  - Dòng 8: TP dưới kháng cự + dời SL về hòa vốn (BE). Không giúp.
+  - Dòng 9: 24 kiểu điểm vào M15 (chạm trendline, chạm rồi bật lại, xác nhận HL, hồi về EMA). Cả 24 âm sau phí taker; trước phí khoảng 0.
+  - Dòng 10: H4, 2 năm, 5 coin. Engine TL2 thật PF 0,91. Biến thể tốt nhất của bộ mô phỏng nhanh không đạt khi kiểm tra trên holdout 12/2023 → 12/2024. **Holdout này đã dùng hết**: lần kiểm tra khách quan sau cần dữ liệu mới (coin khác hoặc thời gian sau).
+  - Dòng 11: **Dow Pullback** theo yêu cầu của chủ dự án (chỉ Dow M15, LIMIT ở mức hồi 1/3 / 1/2 / 2/3, SL tại Protected, TP production, khớp lệnh trên M1, maker 0,02 % / taker 0,05 %). BTCUSDT 12/2025 → 12/2026: PF 0,85 / 0,74 / 0,70, trước phí khoảng 0.
+    - Script: `scripts/16_dow_pullback_backtest.py`.
+    - Báo cáo: [TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md](TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md).
+  - Kết luận chung: trên M15 chưa tìm được điểm vào nào có lợi thế trước phí. Phí taker (khoảng 0,1–0,25R/lệnh) quyết định kết quả.
+  - Script thử nhanh (`fastsim.py`, `exp2.py` có cờ bỏ qua kiểm tra H4) nằm trong scratchpad của phiên trước và có thể đã mất. Chỉ `16_dow_pullback_backtest.py` nằm trong repo.
+- **Next (2026-12-06):**
+  - Chủ dự án quyết định hướng tiếp theo. Agent đề xuất **không bật tín hiệu M15**.
+  - Các lựa chọn đã nêu:
+    - (a) khung lớn hơn (H4 / ngày) và chạy nhiều coin, kiểm tra trên các coin chưa dùng;
+    - (b) để bot ở chế độ quan sát (ghi tín hiệu, không gửi Telegram);
+    - (c) một nguồn lợi thế khác.
+  - Q-115 (diễn giải TL2, RISK-011 với M15) vẫn chờ duyệt. Bot dừng, `telegram.enabled: false`.
+  - Git: các thay đổi từ Prompt 21 + 22 (TL2), các dashboard M15 / Docker / backtest M15 và phần nghiên cứu **chưa commit** (xem `git status`). Theo yêu cầu chủ dự án: commit nhưng **không push**, không commit `.env`. Q-081 vẫn mở.
 - Context 09: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-112), LIVE UNVERIFIED; không đổi ở #19.
 - Context 08: OFFLINE VERIFIED – READY FOR OWNER ACCEPTANCE (Q-109), không đổi ở Prompt #17.
 - Code:
@@ -148,6 +188,29 @@ python scripts/11_telegram.py --preview
 **Rủi ro còn mở:** cửa sổ trùng at-least-once (TG-11, có chủ đích); một tiến trình ghi mỗi store (không khóa file); một 429 ở một đích không làm chậm đích khác (Telegram giới hạn ~1 tin/giây/chat – mỗi tín hiệu một tin nên chưa cần điều tiết); smoke test live chưa chạy; SWING-017, Q-074, Q-097, Q-096, Q-098, Q-108; phí chưa nhập; store tăng tuyến tính (không TTL – chưa có rule).
 
 ## Nhật ký
+
+### 2026-12-06 – Nghiên cứu điểm vào M15 / H4 và Dow Pullback
+
+- Chủ dự án ủy quyền vòng lặp nghiên cứu (giới hạn hạn mức tuần 75–80 %). Dữ liệu chỉ lấy từ data.binance.vision, không gọi API Binance, không chạy bot.
+- Kết quả: TEST_REPORT dòng 8–11. Không biến thể nào có lợi thế sau phí. Holdout 12/2023 → 12/2024 đã dùng một lần (H4).
+- Dow Pullback (yêu cầu có cấu trúc của chủ dự án): `scripts/16_dow_pullback_backtest.py` + [TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md](TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md).
+  - Dữ liệu dừng ở 2026-12-05 00:00 UTC vì archive ngày 05/12 chưa công bố (404).
+  - Dùng lại TlMachine, `CostModel` và `plan_targets`. RISK-011 không áp dụng được (đỉnh HH luôn là vật cản).
+  - Toàn bộ 1 552 lệnh đã được dò lại trên M1: 0 lệnh sai.
+- Kiểm tra: ruff check / format PASS cho script mới; `tests/test_project_structure.py` 183 passed. Chưa chạy lại toàn bộ `pytest` (code `src/` không đổi trong phiên này).
+- Không đổi code `src/`, config, rule LOCKED. Không chạy bot, không gửi Telegram. Chưa commit.
+
+### 2026-12-05 – Prompt 21 + Prompt 22 – Trendline Strategy V2 cho M15 (DEC-STRAT-002)
+
+- Chủ dự án yêu cầu thiết kế lại chiến lược M15 (Prompt 21), vòng đời đường và phá Dow (Prompt 22), và trả lời 4 vòng câu hỏi. Rule TL2-001…020: LOCKED (chủ dự án). Diễn giải của agent: PROPOSED (Q-115).
+- Code mới:
+  - `src/gold_forecast/strategy/tl/` (`settings`, `models`, `machine`, `engine`, `risk`);
+  - `runtime/tl_live.py`, `runtime/trendline_store.py`, `backtest/trendline.py`.
+- Code sửa: `backtest/engine.py` (tách `run_touches`), `runtime/paper.py`, `scripts/12_paper_run.py`, `scripts/15_backtest.py`, `configs/strategy.yaml`.
+- Test: 28 mới, `pytest` 2659 passed / 6 skipped, ruff PASS.
+- Backtest 3 tháng M15 (mô hình nến): 25 lệnh, win rate 32 %, PF 0,94. So với engine cũ: 1 lệnh.
+- Không chạy bot, không gửi Telegram, không xóa dữ liệu hay báo cáo cũ (`btcusdt_m15_20260905_20261205.json` vẫn giữ).
+
 
 ### 2026-11-25 – Context 10, Prompt #19 – Backtest Engine V1.1 (triển khai)
 

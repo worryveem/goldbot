@@ -4,6 +4,7 @@ Endpoints (JSON in / out):
 
 - ``GET  /api/overview``                   bot status + registry + per-symbol view (UI poll)
 - ``GET  /api/status``                     bot status only
+- ``GET  /api/symbols/catalog``            tradable USDT perpetual symbols (cached exchangeInfo)
 - ``POST /api/symbols/validate``           ``{symbol}`` -> Binance exchangeInfo check
 - ``POST /api/symbols``                    ``{symbol, note?, paused?, h1_anchor?, h4_anchor?,
   expected_revision}`` -> validate, register, provision when both anchors are given
@@ -38,7 +39,7 @@ import pandas as pd
 
 from gold_forecast.management.control import BotControlError, BotController
 from gold_forecast.management.status import STOPPED, BotStatusReader
-from gold_forecast.management.validation import SymbolCheck
+from gold_forecast.management.validation import SymbolCatalog, SymbolCheck
 from gold_forecast.runtime.heartbeat import describe_error
 from gold_forecast.runtime.management_settings import ManagementSettings
 from gold_forecast.runtime.registry import (
@@ -108,11 +109,15 @@ class ManagementApi:
         primary_symbol: str,
         clock: Callable[[], pd.Timestamp] | None = None,
         controller: BotController | None = None,
+        catalog: Callable[[], SymbolCatalog] | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
         self.status_reader = status_reader
         self.controller = controller
+        self.catalog = catalog
+        self._catalog_cache: tuple[pd.Timestamp, dict[str, Any]] | None = None
+        self._catalog_lock = threading.Lock()
         self.validator = validator
         self.provisioner = provisioner
         self.manifest_info = manifest_info
@@ -181,6 +186,8 @@ class ManagementApi:
             return ApiResponse(200, {"bot": self.status_reader.read()})
         if len(rest) == 3 and rest[0] == "bots" and method == "POST":
             return ApiResponse(200, self.bot_action(rest[1], rest[2], data))
+        if rest == ["symbols", "catalog"] and method == "GET":
+            return ApiResponse(200, self.symbol_catalog())
         if rest == ["symbols", "validate"] and method == "POST":
             return ApiResponse(200, self.validate(data))
         if rest == ["symbols"] and method == "POST":
@@ -259,10 +266,28 @@ class ManagementApi:
             for name, status in statuses.items()
         ]
 
+    def symbol_catalog(self) -> dict[str, Any]:
+        """USDT perpetual symbols of Binance (exchangeInfo, cached ``catalog_cache_seconds``)."""
+        if self.catalog is None:
+            raise ApiError(404, "symbol catalog is not available")
+        with self._catalog_lock:
+            now = self._clock()
+            ttl = pd.Timedelta(seconds=self.settings.catalog_cache_seconds)
+            if self._catalog_cache is not None and now - self._catalog_cache[0] < ttl:
+                return {**self._catalog_cache[1], "cached": True}
+            result = self.catalog()
+            if not result.ok:
+                raise ApiError(502 if result.transient else 500, result.reason or "catalog failed")
+            payload = {"symbols": list(result.symbols), "fetched_at": now.isoformat()}
+            self._catalog_cache = (now, payload)
+            return {**payload, "cached": False}
+
     def bot_action(self, name: str, action: str, data: Mapping[str, Any]) -> dict[str, Any]:
         """``start`` / ``stop`` of one bot (DEC-OPS-003)."""
         if self.controller is None:
             raise ApiError(404, "bot control is not available")
+        if str(name).upper() not in self.settings.visible_bots:
+            raise ApiError(404, f"bot {name} chưa được bật trên dashboard (management.ui.bots)")
         if action == "start":
             unknown = set(data) - {"send"}
             if unknown:
@@ -279,8 +304,12 @@ class ManagementApi:
         """Bot status + registry + merged per-symbol state (one consistent read).
 
         ``bot`` is the first running bot (H1 first), else the H1 bot: the symbol rows show it."""
-        bots = self.bots()
-        bot = next((b for b in bots if b.get("process_alive")), bots[0])
+        every = self.bots()
+        bot = next((b for b in every if b.get("process_alive")), every[0])
+        shown = [b for b in every if b["bot"] in self.settings.visible_bots]
+        bots = shown if self.controller is not None else every
+        if not bot.get("process_alive") and shown:
+            bot = shown[0]
         registry = self._read_registry()
         runtime = bot.get("symbols") or {}
         hot = bool(bot.get("hot_reload_active"))
@@ -346,7 +375,7 @@ class ManagementApi:
             return str(rt.get("state") or "RUNNING"), hint
         return (
             "NOT_LOADED",
-            "bot runs one symbol: set management.bot.apply_registry: true and restart once",
+            "saved: the running bot analyses only its configured symbol (multi-symbol later)",
         )
 
     # -- operations ---------------------------------------------------------------------------

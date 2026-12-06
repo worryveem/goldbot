@@ -13,7 +13,7 @@ việc sau:
 
   Dashboard kiểm tra thêm PID, đọc vài dòng log cuối, và với bot H1 bản cũ thì đọc log
   `logs/paper_run_*.log`.
-- **Bật / tắt bot** (DEC-OPS-003), xem mục bên dưới.
+- **Bật / tắt bot** (DEC-OPS-003), xem mục bên dưới. Giao diện hiện chỉ hiển thị bot **M15** (`management.ui.bots: [M15]`). Bot H1/H4 vẫn giữ nguyên code nhưng bị ẩn và không bật được từ dashboard cho tới khi được thêm vào danh sách này.
 - **Sửa danh sách mã** `data/runtime/symbols.json`: thêm, sửa ghi chú hoặc mốc, tạm dừng / tiếp
   tục, xóa.
 - **Kiểm tra mã** trên Binance USDⓈ-M `exchangeInfo` và tạo manifest H1/H4 từ nến công khai.
@@ -95,13 +95,21 @@ hiển thị 15 dòng log cuối, với token và chat ID đã được che.
 
 ## Thêm mã
 
-1. Nhập mã (vd. `SOLUSDT`) → **Kiểm tra trên Binance**: phải là PERPETUAL, TRADING, quote USDT.
-2. Nhập mốc H1/H4 (UTC, giờ mở của một nến, đủ nến warm-up sau mốc) → dashboard tạo manifest
-   (DOW-20: ghi một lần, không bao giờ ghi đè; mốc đã có manifest bị khóa trên giao diện).
-3. Mỗi mã có kiểm định ATR riêng trong manifest trước khi được phát tín hiệu.
+Bấm nút **+ Thêm mã** ở góc bảng "Danh sách mã". Một hộp thoại mở ra, liệt kê mọi mã USDT
+perpetual đang giao dịch trên Binance USDⓈ-M (`exchangeInfo`, khoảng 520 mã).
 
-Khi Binance cấm IP (HTTP 418/429), nút kiểm tra/tạo manifest báo "Binance refused / rate
-limited" và không ghi gì; đợi hết lệnh cấm rồi thử lại.
+- Ô tìm kiếm lọc ngay theo tên mã hoặc tài sản (ví dụ `SOL`, `ETH`).
+- Bấm **Thêm** để đưa mã vào danh sách; server kiểm tra lại mã trên Binance trước khi lưu.
+- Mã đã có trong danh sách hiện "Đã có".
+- Danh sách được giữ trong bộ nhớ `catalog_cache_seconds` (30 phút), nên mỗi lần mở chỉ tốn tối
+  đa một lần đọc `exchangeInfo` (weight 1).
+
+Hiện bot M15 chỉ phân tích mã chính trong config (BTCUSDT). Các mã thêm vào được lưu sẵn cho bản
+nâng cấp nhiều mã, và giao diện có ghi chú điều này. Giao diện không còn ô nhập mốc H1/H4. API tạo
+manifest H1/H4 (`/provision`) vẫn được giữ cho bản nâng cấp sau.
+
+Khi Binance cấm IP (HTTP 418/429), việc tải danh sách và thêm mã báo "Binance refused" và không ghi
+gì. Đợi hết lệnh cấm rồi thử lại.
 
 ## An toàn request
 

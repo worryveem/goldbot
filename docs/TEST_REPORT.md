@@ -5,6 +5,101 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-05 – Vòng nghiên cứu M15 do chủ dự án ủy quyền (7 vòng, chỉ scratchpad)
+
+Script thí nghiệm nằm ngoài repo; code, config và bot không đổi. Dữ liệu chỉ lấy từ data.binance.vision, không gọi API Binance. Năm phát triển: 12/2025 → 12/2026. Ngưỡng chốt trước: PF ≥ 1,2 ở cả năm phát triển và năm kiểm định, mỗi năm ≥ 40 lệnh, DD ≤ 15R. Mô hình nến OHLC.
+
+| Vòng | Biến thể | Kết quả |
+|---|---|---|
+| 0 | Rule hiện tại, BTC | 12/2025 → 12/2026: 127 lệnh, PF 0,90. 12/2024 → 12/2025: 98 lệnh, PF 0,55 |
+| 1–2 | Swing 3 / 5 / 7 / 9 / 11 / 13 nến, BTC | PF 0,90 / 1,08 / 1,17 / 0,74 / 0,57 / 0,67: không đơn điệu, là nhiễu. Khung H1 quá ít lệnh. Lọc Dow H1 không giúp |
+| 3 | Swing 3 / 5 / 7, gộp BTC, ETH, SOL, BNB, XRP | PF gộp 0,87 / 0,92 / 0,93 (363–542 lệnh) |
+| 4 | Lọc xu hướng ngày (SMA20 / SMA50) | PF gộp 1,05 / 1,08, nửa đầu vẫn < 1 |
+| 5 | Khung H1, gộp 5 coin | PF 0,84 / 0,78 |
+| 6 | TP 1,5R / 3R (M15, swing 5, gộp) | PF 0,92 / 0,90: PF không đổi theo TP, tức điểm vào lệnh không có lợi thế |
+| 8 | Đề xuất của chủ dự án: TP dưới kháng cự gần nhất (thân hoặc râu nến), chỉ báo khi RR net ≥ 1:2, kéo SL về hòa vốn ở +0,2R / +1R (M15, 5 coin, swing 3 / 5) | Mô phỏng TP cố định 2R khớp với engine (542 lệnh, PF 0,85 so với 0,87). Hòa vốn ở +0,2R: 65 % lệnh về hòa vốn, PF 0,55–0,65, tệ hơn. Hòa vốn ở +1R cũng tệ hơn. TP dưới kháng cự: chỉ còn 57–120 lệnh, RR trung bình khoảng 4,5, PF 0,53–1,11, không ổn định giữa swing 3 và 5 |
+| 9 | Bộ mô phỏng nhanh (TlMachine của repo + điểm vào trong scratchpad, 5 coin): chạm trendline / chạm rồi bật lại / xác nhận HL theo Dow / hồi về EMA20, có hoặc không rule cản, SL tối thiểu 0 / 1 / 1,5 ATR (24 biến thể) | Phí 0,05 %/chiều: cả 24 biến thể âm (tốt nhất −0,08R, 0,2–23 lệnh/ngày trên 5 coin). Không phí: tốt nhất +0,03 đến +0,11R, IS khoảng 0, chỉ 3/5 coin dương, tức gần ngẫu nhiên. Phí maker 0,02 %/chiều: khoảng hòa vốn. Kết luận: điểm vào không có lợi thế trước phí, và phí taker khoảng 0,2R/lệnh quyết định kết quả trên M15 |
+| 10 | Khung H4, 2 năm 12/2024 → 12/2026, 5 coin, phí 0,05 %/chiều. Engine TL2 thật (chỉ trong scratchpad: bỏ qua kiểm tra "H4 không phải khung thực thi") và bộ mô phỏng nhanh (24 biến thể) | Engine TL2 thật: 64 lệnh, WR 31 %, PF 0,91, −4R, DD 17R (năm 1 PF 0,95, năm 2 PF 0,88). Bộ mô phỏng nhanh: các biến thể có rule cản dương (tốt nhất: xác nhận HL theo Dow + rule cản + SL tối thiểu 1,5 ATR, 83 lệnh, PF 1,39, +19R, dương cả hai năm, 4/5 coin). Biến thể đó được khai báo trước rồi kiểm tra một lần trên holdout 12/2023 → 12/2024 (tiêu chí: PF ≥ 1,2, exp > 0, ít nhất 30 lệnh): 28 lệnh, PF 1,11, +2R, **không đạt**. Kết luận: H4 tốt hơn M15 (quanh hòa vốn thay vì âm rõ) nhưng chưa chứng minh được lợi thế, và chỉ có khoảng 0,5–1 lệnh/tuần trên 5 coin. Holdout đã dùng một lần |
+| 11 | Dow Pullback theo yêu cầu của chủ dự án: chỉ Dow M15 (bỏ trendline), lệnh LIMIT ở mức hồi 1/3 / 1/2 / 2/3 của sóng Protected → HH/LL, SL tại Protected, TP production, khớp lệnh mô phỏng trên M1, phí maker 0,02 % / taker 0,05 %. BTCUSDT, 12/2025 → 12/2026 (`scripts/16_dow_pullback_backtest.py`, chi tiết trong `docs/TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md`) | A / B / C: 382 / 538 / 632 lệnh, WR 26,7 / 22,9 / 20,4 %, PF 0,85 / 0,74 / 0,70, −0,10 / −0,18 / −0,21R/lệnh. Trước phí khoảng 0 (PF 0,98–1,05). Phí 0,11–0,24R/lệnh. Không phiên bản nào có lợi thế |
+| 7 | Vào ngay ở nến D (phá B), SL dưới râu C | Win rate 33–35 % ở 2R (đúng mức ngẫu nhiên). Sau phí: PF 0,68 / 0,79 |
+
+Kết luận: không biến thể nào đạt ngưỡng ở năm phát triển, nên chưa chạy năm kiểm định hay năm khóa (12/2023 → 12/2024 vẫn chưa ai xem). Trên M15, giá tại các điểm cấu trúc Dow/trendline hành xử gần như ngẫu nhiên. Chưa có căn cứ để bật tín hiệu giao dịch.
+
+---
+
+## 2026-12-05 – Trendline Strategy V2 cho M15 (Prompt 21 + Prompt 22, DEC-STRAT-002)
+
+Môi trường: Windows 11, `.venv`. Không có bot nào chạy (bot M15 đã dừng lúc 14:04Z). Không gửi request API Binance hay Telegram. Backtest đọc kho `data.binance.vision` đã có sẵn trong cache.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test chiến lược | `pytest tests/test_tl_strategy.py` | 0 | 21 passed. Swing thân 3 nến (bỏ râu, thân bằng nhau, nến cuối chưa xác nhận); dãy xen kẽ; Dow UP/DOWN/NEUTRAL; các trường hợp bắt buộc 1–8 và 10 của Prompt 22 (râu xuyên đường không đổi gì, thân vượt đường → WEAKENED mà Dow không đổi, phá Protected → INVALIDATED + NEUTRAL, cùng nến → INVALIDATED trước WEAKENED, không nhảy thẳng sang chiều ngược, ngưỡng 0,1 % theo close, DOWN đối xứng, Entry chỉ khi ACTIVE + cùng chiều); ngưỡng cấu hình được; A-B-C-D; đường mới thay đường cũ; dựng lại C → HL mới; chạm realtime; reset; settings LOCKED |
+| Test tích hợp | `pytest tests/test_tl_live.py` | 0 | 7 passed. Risk giữ nguyên (SL dưới râu HL gần nhất + buffer cũ, `obstacle_before_2r`); paper run READY một lần, không trùng sau khi khởi động lại (trường hợp bắt buộc 9); lượt đã tiêu thụ giữ nguyên sau khi khởi động lại; `trendlines.json` bị sửa → ANALYSIS_BLOCKED; đường INVALIDATED không sống lại; mô hình nến của backtest (trạng thái lúc đóng nến trước, không nhìn trước) |
+| Toàn bộ test | `pytest` | 0 | **PASS – 2659 passed / 6 skipped** (MT5) |
+| Lint | `ruff check .` / `ruff format --check .` / `git diff --check` | 0 | PASS |
+| Backtest 3 tháng | `15_backtest.py --start 2026-09-05 --end 2026-12-05` | 0 | Xem bảng dưới. Dữ liệu 0.3 s, pipeline 23.7 s. Báo cáo `artifacts/reports/backtest/btcusdt_m15_tl2_20260905_20261205.json` (báo cáo engine cũ vẫn giữ) |
+
+| Chỉ số (BTCUSDT, M15, mô hình nến OHLC) | Giá trị |
+|---|---|
+| Nến | 8736. Dow: UP 32.6 %, DOWN 43.1 %, NEUTRAL 24.3 % |
+| Đường | 342 (BULLISH 152, BEARISH 190): 189 SUPERSEDED, 152 INVALIDATED, 1 ACTIVE |
+| Chạm | 262 (BUY 119, SELL 143) |
+| Quyết định | 237 REJECTED. 25 có plan VALID: Signal ghi BLOCKED theo cổng live, cổng này không áp dụng khi mô phỏng |
+| Lý do Risk | `obstacle_before_2r` 233, `sl_tp_reached_before_entry` 13, `sl_exceeds_max_atr` 8 |
+| Tín hiệu / lệnh | 25 (BUY 11, SELL 14), 1.92 / tuần. Theo tháng: 09: 6, 10: 8, 11: 8, 12 (5 ngày): 3 |
+| Kết quả | 8 TP / 17 SL, win rate 32 %, PF 0.94, expectancy −0.04R, net −1R (−5 USDT), max DD 9R (45 USDT) |
+| IS / OOS (70/30) | IS 16 lệnh, win rate 18.8 %, PF 0.46. OOS 9 lệnh, win rate 55.6 %, PF 2.50 |
+| Engine cũ, cùng giai đoạn | 51 chạm, 1 lệnh (SL) |
+
+Chưa kiểm chứng:
+- Entry realtime trên thị trường thật (bot chưa chạy với chiến lược mới).
+- Mẫu nhỏ (25 lệnh) và IS/OOS chênh lệch lớn, nên không kết luận được gì (GEN-05, BT-008).
+- Chỉ có spec của BTCUSDT.
+- Mô hình nến khác chạm realtime (DEC-STRAT-002 §8).
+
+`15_backtest.py` nay chạy engine V2. Báo cáo engine cũ (`btcusdt_m15_20260905_20261205.json`) chỉ còn để so sánh.
+
+---
+
+## 2026-12-05 – Backtest M15 BTCUSDT 3 tháng (DEC-M15-001 M15-005)
+
+Môi trường: Windows 11, `.venv`. Bot M15 đang chạy (PID 19932) giữ nguyên. Backtest không gửi
+request API Binance nào: chỉ tải file từ `data.binance.vision`, và mọi request đều được trả lời
+cục bộ.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test backtest | `pytest tests/test_backtest_*.py` | 0 | 41 passed. Mới (`test_backtest_m15.py`, 7): M15 quyết định giống H1 trên cùng hình nến; lệnh M15 mô phỏng giống H1 và giờ thoát tính theo nến 15 phút; pipeline từ chối settings H1 hoặc hai chuỗi khác nhau; danh sách file archive; đọc zip (header, micro giây, trùng); cache tải một lần; archive cục bộ đi qua đúng đường market data của bot |
+| Toàn bộ test | `pytest` | 1 | 1349 passed + 1 failed rồi dừng (`-x`) tại `test_tg_11_repository_config_sends_nothing`. Lỗi này do `notify.yaml` đang tạm `enabled: true` cho lần chạy live, đã biết |
+| Lint | `ruff check .` / `ruff format --check .` | 0 | PASS |
+| Backtest 3 tháng | `15_backtest.py --start 2026-09-05 --end 2026-12-05` | 0 | Xem bảng dưới. Dữ liệu 2.6 s, pipeline 10.7 s |
+
+| Chỉ số | Giá trị |
+|---|---|
+| Nến M15 | 8736 |
+| Chạm vùng (mô hình nến) | 51 |
+| Quyết định | 50 REJECTED. 1 có plan VALID: Signal ghi BLOCKED theo cổng live, cổng này không áp dụng khi mô phỏng |
+| Lý do Risk (một chạm có thể có nhiều lý do) | `obstacle_before_2r` 50, `sl_exceeds_max_atr` 21 |
+| Lệnh mô phỏng | 1: BUY 2026-10-05, TRENDLINE_INTERACTION, R:R kế hoạch 2.0, thoát **SL** |
+| Win rate | 0/1 = 0 %, net −1R (−5 USDT); OOS 0 lệnh |
+
+Chưa kiểm chứng: mẫu quá nhỏ (1 lệnh) để kết luận gì (GEN-05). Chưa chạy 2 năm.
+
+---
+
+## 2026-12-05 – Dashboard chỉ M15, chọn mã có tìm kiếm, giờ Việt Nam (DEC-OPS-003 §5)
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Test dashboard + Binance | `pytest tests/test_management_*.py tests/test_market_data_binance.py` | 0 | 157 passed. Mới: chỉ hiện bot M15, bot ẩn bị từ chối (404), bot ẩn đang chạy vẫn chặn bật bot thứ hai, danh sách mã có cache và báo lỗi 502, lọc `exchangeInfo` (TRADING + PERPETUAL + USDT) |
+| Lint | `ruff check` / `ruff format`; `node --check app.js` | 0 | PASS; mọi id dùng trong JS đều có trong HTML |
+| Dữ liệu thật (chỉ đọc) | `14_management_dashboard.py --check-only` | 0 | `bots` chỉ có M15 RUNNING (PID 19932); BTCUSDT RUNNING, manifest M15 có |
+| Danh sách mã live (1 lần, weight 2) | `list_symbols` | 0 | 522 mã USDT perpetual đang giao dịch |
+
+Chưa kiểm chứng: giao diện trên trình duyệt.
+
+---
+
 ## 2026-12-05 – Bật/tắt bot từ dashboard + Docker `bot_trade` (DEC-OPS-003)
 
 Môi trường: Windows 11, `.venv`, Docker Desktop 29.8. Toàn bộ test chạy offline. Không khởi động bot

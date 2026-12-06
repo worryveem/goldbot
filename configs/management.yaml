@@ -43,3 +43,8 @@ management:
 
   ui:
     refresh_seconds: 5
+    # Bots shown on the dashboard (owner 2026-12-05: only M15 for now; the H1 / H4 bot keeps
+    # its code, is hidden and cannot be started from the dashboard until it is listed here).
+    bots: [M15]
+    # Binance symbol list (exchangeInfo) kept in memory this long by the "Thêm mã" picker.
+    catalog_cache_seconds: 1800

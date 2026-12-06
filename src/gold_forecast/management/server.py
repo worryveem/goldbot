@@ -25,7 +25,7 @@ from gold_forecast.config import PROJECT_ROOT, get_path
 from gold_forecast.management.api import ManagementApi, ProvisioningUnavailableError
 from gold_forecast.management.control import BotController, BotTarget, bot_targets
 from gold_forecast.management.status import BotStatusReader, LegacyLogTracker
-from gold_forecast.management.validation import validate_symbol
+from gold_forecast.management.validation import list_symbols, validate_symbol
 from gold_forecast.market_data.binance import BinanceConnectionError, BinanceFuturesMarketDataSource
 from gold_forecast.market_data.service import MarketDataService, build_market_data_source
 from gold_forecast.market_data.settings import MarketDataSettings
@@ -124,6 +124,7 @@ def build_management_api(
         ),
         status_reader=readers["H1"],
         controller=controller,
+        catalog=lambda: list_symbols(source_factory=source_factory),
         validator=lambda symbol: validate_symbol(symbol, source_factory=source_factory),
         provisioner=provisioner,
         manifest_info=lambda symbol: manifest_summary(base, symbol),

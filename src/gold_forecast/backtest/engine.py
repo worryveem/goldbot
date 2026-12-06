@@ -2,7 +2,10 @@
 
 Pipeline (ENG-33 - the same code as live, no backtest-only branch that could look ahead):
 Market Data (``CandleSeries`` H1 / H4 from ``MarketDataService``) -> Swing -> Dow ->
-Trendline (H1) and Swing -> Dow (H4) -> Entry -> closed-bar touch replay
+Trendline (H1) and Swing -> Dow (H4) -> Entry -> closed-bar touch replay. M15 (DEC-M15-001,
+M15-005): the same pipeline on the M15 series alone, exactly as the live M15 run
+(``runtime.paper.analyze_live``): the direction Dow is the M15 Dow, no H1 / H4 filter, bar
+lengths are the series' own (15 min)
 (``replay_bar_touches``, conservative bar model, ENTRY-007) -> Risk (``RiskEngine``) ->
 Signal (``SignalEngine``: first touch consumes the zone, SIGNAL-001/002) -> exit simulation
 (``simulate_exit``) -> metrics.
@@ -37,7 +40,11 @@ from gold_forecast.backtest.simulator import (
     simulate_exit,
 )
 from gold_forecast.market_data.manifest import AnalysisManifest
-from gold_forecast.market_data.models import CandleSeries, SymbolSpecification, Timeframe
+from gold_forecast.market_data.models import (
+    EXECUTION_TIMEFRAMES,
+    CandleSeries,
+    SymbolSpecification,
+)
 from gold_forecast.signals.engine import SignalEngine
 from gold_forecast.signals.models import SignalOutcome
 from gold_forecast.signals.settings import SignalSettings
@@ -57,7 +64,7 @@ from gold_forecast.strategy.trendline.filters import Side
 from gold_forecast.strategy.trendline.settings import TrendlineSettings
 
 SEGMENTS = ("ALL", "IN_SAMPLE", "OUT_OF_SAMPLE")
-_H1 = pd.Timedelta(hours=1)
+_H1 = pd.Timedelta(hours=1)  # default bar length (H1 run); M15 runs pass their own
 
 
 def _iso(t: pd.Timestamp | None) -> str | None:
@@ -215,7 +222,7 @@ class BacktestResult:
 class _PlanRecorder:
     """Pass-through to ``RiskEngine`` that keeps every plan by id (no recomputation)."""
 
-    def __init__(self, risk: RiskEngine) -> None:
+    def __init__(self, risk: Any) -> None:  # noqa: ANN401 - RiskEngine / TlRiskEngine
         self._risk = risk
         self.plans: dict[str, RiskPlan] = {}
 
@@ -240,12 +247,14 @@ def _bars(series: CandleSeries, start: pd.Timestamp, spec: SymbolSpecification) 
     )
 
 
-def _entry_position(bars: BarArrays, touch: TouchEvent) -> tuple[int | None, int]:
+def _entry_position(
+    bars: BarArrays, touch: TouchEvent, bar: pd.Timedelta = _H1
+) -> tuple[int | None, int]:
     """(bar containing the touch or ``None``, first bar opening after the touch)."""
     start = touch.window_start
     later = int(bars.open_times.searchsorted(start, side="right"))
     k = later - 1
-    if k >= 0 and bars.open_times[k] <= start < bars.open_times[k] + _H1:
+    if k >= 0 and bars.open_times[k] <= start < bars.open_times[k] + bar:
         return k, later
     return None, later
 
@@ -349,9 +358,41 @@ def run_backtest(
         return _blocked(
             symbol, problems, settings, risk_settings, signal_settings, leverage_settings
         )
-    bars = _bars(h1_series, entry_run.analysis_start_utc, spec)
     if touches is None:
         touches = replay_bar_touches(entry_run, h1_series, spec).events
+    return run_touches(
+        risk=risk,
+        entry_run=entry_run,
+        series=h1_series,
+        spec=spec,
+        touches=touches,
+        risk_settings=risk_settings,
+        signal_settings=signal_settings,
+        leverage_settings=leverage_settings,
+        settings=settings,
+    )
+
+
+def run_touches(
+    *,
+    risk: Any,
+    entry_run: Any,
+    series: CandleSeries,
+    spec: SymbolSpecification,
+    touches: tuple[TouchEvent, ...] | list[TouchEvent],
+    risk_settings: RiskSettings,
+    signal_settings: SignalSettings,
+    leverage_settings: LeverageSettings,
+    settings: BacktestSettings,
+) -> BacktestResult:
+    """Signal decisions + exit simulation of chronological touches on verified runs (the loop
+    of ``run_backtest``; also used by the trendline strategy backtest, DEC-STRAT-002).
+
+    ``risk``: a Risk engine (``assess`` / ``is_blocked``); ``entry_run``: the run the Signal
+    Engine reads (``symbol``, ``timeframe``, ``state_at``, ``analysis_start_utc``)."""
+    symbol = entry_run.symbol
+    bars = _bars(series, entry_run.analysis_start_utc, spec)
+    bar = series.timeframe.duration  # H1 or M15 (execution timeframe of the run)
     _check_touch_order(touches)
     recorder = _PlanRecorder(risk)
     engine = SignalEngine(
@@ -384,7 +425,13 @@ def run_backtest(
             continue
         trades.append(
             _simulate(
-                decision.signal, recorder.plans[decision.plan_id], touch, bars, is_end, usdt_per_r
+                decision.signal,
+                recorder.plans[decision.plan_id],
+                touch,
+                bars,
+                is_end,
+                usdt_per_r,
+                bar,
             )
         )
     closed = [t for t in trades if t.status is TradeStatus.CLOSED]
@@ -409,7 +456,7 @@ def run_backtest(
         blocked=False,
         problems=(),
         analysis_start_utc=entry_run.analysis_start_utc,
-        analysis_end_utc=bars.open_times[-1] + _H1 if n else None,
+        analysis_end_utc=bars.open_times[-1] + bar if n else None,
         bars_analysed=n,
         in_sample_bars=is_end,
         oos_start_utc=bars.open_times[is_end] if is_end < n else None,
@@ -436,6 +483,7 @@ def _simulate(
     bars: BarArrays,
     is_end: int,
     usdt_per_r: float,
+    bar: pd.Timedelta = _H1,
 ) -> SimulatedTrade:
     """Fill (BT-001) and exit (BT-002, BT-003) of one VALID signal."""
     if plan.risk_net is None or plan.sl_price is None or plan.tp_price is None:
@@ -453,7 +501,7 @@ def _simulate(
         tick_size=plan.tick_size,
         risk_net=plan.risk_net,
     )
-    entry_bar, later = _entry_position(bars, touch)
+    entry_bar, later = _entry_position(bars, touch, bar)
     result = simulate_exit(setup, bars, entry_bar=entry_bar, first_later_bar=later)
     segment_bar = entry_bar if entry_bar is not None else later
     exit_bar_time = exit_at = None
@@ -462,7 +510,7 @@ def _simulate(
         assert result.bar_index is not None and result.exit_price is not None
         exit_bar_time = bars.open_times[result.bar_index]
         gap = result.reason in (ExitReason.SL_GAP, ExitReason.TP_GAP)
-        exit_at = exit_bar_time if gap else exit_bar_time + _H1  # known at the open / the close
+        exit_at = exit_bar_time if gap else exit_bar_time + bar  # known at the open / the close
         pnl_price = setup.gross_per_unit(result.exit_price)
         pnl_net = setup.net_per_unit(result.exit_price)
         r_mult = pnl_net / setup.risk_net
@@ -522,9 +570,20 @@ def run_backtest_pipeline(
     ``h1_series`` / ``h4_series`` are validated closed-bar series of the broker (Market Data
     layer; H4 is never built from H1). Swing runs in ``InputMode.HISTORICAL`` (a backtest is a
     historical replay). Same engines and code paths as live (ENG-33).
+
+    M15 (DEC-M15-001): pass the M15 series in both slots (and the M15 manifest / swing settings
+    twice); ``entry_settings`` / ``signal_settings`` must be ``for_timeframe(M15)``. The M15
+    Dow is then the direction Dow, as in the live M15 run.
     """
-    if h1_series.timeframe is not Timeframe.H1 or h4_series.timeframe is not Timeframe.H4:
-        raise ValueError("run_backtest_pipeline needs an H1 and an H4 series")
+    exe = h1_series.timeframe
+    if exe not in EXECUTION_TIMEFRAMES or h4_series.timeframe is not EXECUTION_TIMEFRAMES[exe]:
+        raise ValueError(
+            "run_backtest_pipeline needs an H1 and an H4 series (or the M15 series twice)"
+        )
+    if entry_settings.timeframe is not exe or signal_settings.timeframe is not exe:
+        raise ValueError(f"entry / signal settings must be for the {exe.value} timeframe")
+    if h4_series.timeframe is exe and h4_series is not h1_series:
+        raise ValueError("an M15 backtest uses one series for both slots (DEC-M15-001)")
     mode = InputMode.HISTORICAL
     w1 = detect_swings(
         h1_series,
@@ -534,16 +593,19 @@ def run_backtest_pipeline(
         gap_policy=gap_policy,
         mode=mode,
     )
-    w4 = detect_swings(
-        h4_series,
-        manifest=h4_manifest,
-        settings=h4_swing_settings,
-        spec=spec,
-        gap_policy=gap_policy,
-        mode=mode,
-    )
     d1 = analyze_dow(h1_series, w1, settings=dow_settings, swing_settings=h1_swing_settings)
-    d4 = analyze_dow(h4_series, w4, settings=dow_settings, swing_settings=h4_swing_settings)
+    if h4_series is h1_series:
+        d4 = d1  # M15: no higher-timeframe filter, the direction Dow is the M15 Dow itself
+    else:
+        w4 = detect_swings(
+            h4_series,
+            manifest=h4_manifest,
+            settings=h4_swing_settings,
+            spec=spec,
+            gap_policy=gap_policy,
+            mode=mode,
+        )
+        d4 = analyze_dow(h4_series, w4, settings=dow_settings, swing_settings=h4_swing_settings)
     tl = analyze_trendlines(h1_series, w1, d1, settings=trendline_settings)
     entries = analyze_entries(h1_series, w1, d1, tl, d4, spec, settings=entry_settings)
     return run_backtest(

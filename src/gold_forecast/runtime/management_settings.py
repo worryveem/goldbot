@@ -29,6 +29,12 @@ def _number(section: dict[str, Any], key: str, *, minimum: float, integer: bool 
     return value
 
 
+def _bots(value: Any) -> tuple[str, ...]:  # noqa: ANN401
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ManagementConfigError("management.ui.bots must be a list such as [M15]")
+    return tuple(dict.fromkeys(v.strip().upper() for v in value))
+
+
 def is_loopback_host(host: str) -> bool:
     """True for ``localhost`` and loopback IP literals (the dashboard has no login)."""
     if host == "localhost":
@@ -61,6 +67,10 @@ class ManagementSettings:
     # Inside the bot_trade container only (GOLDBOT_CONTAINER=1): the server binds the
     # container interface; the port is published on the host loopback by docker-compose.
     container: bool = False
+    # Bots shown (and startable) on the dashboard; the others keep their code but stay hidden
+    # (owner 2026-12-05: M15 only for now, H1 / H4 later).
+    visible_bots: tuple[str, ...] = ("M15",)
+    catalog_cache_seconds: float = 1800.0
 
     def __post_init__(self) -> None:
         if not is_loopback_host(self.host) and not self.container:
@@ -76,6 +86,12 @@ class ManagementSettings:
             isinstance(self.max_running_bots, int) and self.max_running_bots >= 1
         ):
             raise ManagementConfigError("management.bot.max_running_bots must be an integer >= 1")
+        if (
+            not isinstance(self.visible_bots, tuple)
+            or not self.visible_bots
+            or not set(self.visible_bots) <= {"H1", "M15"}
+        ):
+            raise ManagementConfigError("management.ui.bots must be a non-empty list of H1 / M15")
         if not self.legacy_log_glob or Path(self.legacy_log_glob).is_absolute():
             raise ManagementConfigError("management.bot.legacy_log_glob must be a relative glob")
 
@@ -114,6 +130,10 @@ class ManagementSettings:
             ),
             stop_timeout_seconds=float(
                 _number({"stop_timeout_seconds": 60, **bot}, "stop_timeout_seconds", minimum=5)
+            ),
+            visible_bots=_bots(ui.get("bots", ["M15"])),
+            catalog_cache_seconds=float(
+                _number({"catalog_cache_seconds": 1800, **ui}, "catalog_cache_seconds", minimum=60)
             ),
             start_check_seconds=float(
                 _number({"start_check_seconds": 3, **bot}, "start_check_seconds", minimum=0)

@@ -97,3 +97,37 @@ def validate_symbol(
             details=details,
         )
     return SymbolCheck(name, True, None, details=details)
+
+
+@dataclass(frozen=True)
+class SymbolCatalog:
+    """USDT perpetual symbols tradable now (``ok`` False with a reason on failure)."""
+
+    ok: bool
+    symbols: tuple[dict[str, str], ...] = ()
+    reason: str | None = None
+    transient: bool = False
+
+
+def list_symbols(*, source_factory: SourceFactory) -> SymbolCatalog:
+    """Every TRADING USDT contract of the configured type (exchangeInfo); never raises."""
+    source = source_factory()
+    try:
+        source.connect()
+        rows = source.tradable_symbols()
+    except BinanceRateLimitError as exc:
+        return SymbolCatalog(
+            False,
+            reason=f"Binance refused the request (rate limit / IP ban): {exc}",
+            transient=True,
+        )
+    except (BinanceConnectionError, BinanceRequestError) as exc:
+        return SymbolCatalog(False, reason=f"Binance unreachable / refused: {exc}", transient=True)
+    except BinanceError as exc:
+        return SymbolCatalog(False, reason=f"unusable exchangeInfo: {exc}", transient=True)
+    finally:
+        source.disconnect()
+    usdt = sorted(
+        (r for r in rows if r["quote_asset"] == REQUIRED_QUOTE_ASSET), key=lambda r: r["symbol"]
+    )
+    return SymbolCatalog(True, tuple(usdt))

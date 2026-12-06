@@ -79,6 +79,9 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-06 | Nghiên cứu (không đổi rule) | M15: 24 kiểu điểm vào và Dow Pullback (1/3, 1/2, 2/3, LIMIT, khớp trên M1) đều âm sau phí, trước phí khoảng 0. H4 2 năm: TL2 PF 0,91, holdout không đạt. Chờ chủ dự án chọn hướng; không bật tín hiệu M15. Chi tiết: TEST_REPORT dòng 8–11, `TEST_REPORT_DOW_RETRACEMENT_BTCUSDT_M15.md`. |
+| 2026-12-05 | DEC-STRAT-002 (Prompt 21 + 22) | Trendline Strategy V2 cho M15: swing thân 3 nến, Dow UP/DOWN/NEUTRAL + Protected ± 0,1 %, trendline A-B-C-D với vòng đời ACTIVE/WEAKENED/INVALIDATED/SUPERSEDED, chạm realtime, Risk giữ nguyên; H1/H4 không đổi. 2659 passed. Backtest 3 tháng (mô hình nến): 25 lệnh, win rate 32 %, PF 0.94. Chờ chủ dự án duyệt Q-115 trước khi bật lại bot M15. |
+| 2026-12-05 | DEC-M15-001 M15-005 | Backtest M15 (`scripts/15_backtest.py`, dữ liệu `data.binance.vision`, không tốn API weight); BTCUSDT 3 tháng: 51 chạm, 50 bị Risk loại, 1 lệnh thoát SL (win rate 0 %, mẫu quá nhỏ). |
 | 2026-12-05 | DEC-OPS-003 | Dashboard hiển thị bot H1/M15, nút Bật/Tắt/Buộc dừng (tối đa 1 bot), container Docker `bot_trade` (BE + FE); 2612 passed (8 lỗi do `notify.yaml` bật tạm, đạt với HEAD). |
 | 2026-12-05 | DEC-M15-001 | Khung M15 độc lập (không lọc H1/H4, giữ số nến, tin có timeframe, chống trùng theo timeframe): `--timeframe M15`, store riêng; 2594 passed; chạy live M15 tới tin đầu tiên. |
 | 2026-12-05 | DEC-OPS-002 | Dashboard quản lý bot (`scripts/14_management_dashboard.py`): trạng thái thật + danh sách mã, heartbeat trong `12_paper_run.py`, áp dụng nhiều mã khi chạy sau cờ `management.bot.apply_registry` (mặc định tắt). OFFLINE VERIFIED; live chưa kiểm chứng (IP Binance bị cấm). |

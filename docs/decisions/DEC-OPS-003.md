@@ -62,3 +62,19 @@ dashboard đọc riêng từng bot H1 và M15, mỗi bot một thẻ.
 - Khóa file của Windows và của Linux trong container không nhìn thấy nhau. Vì vậy không chạy song
   song bot trên Windows và bot trong container (xem docker.md). Heartbeat còn mới chặn việc bật
   bot thứ hai.
+
+## 5. Bổ sung 2026-12-05 (chủ dự án)
+
+Lời chủ dự án: *"tạm thời thì tôi chỉ cần chạy M15 trước đã, H1 vs H4 vẫn giữ nguyên nhưng để
+đấy không thêm giao diện và chưa chạy ... Mục thêm mã nên để thành 1 nút button sau khi ấn thì
+sổ ra tất cả các mã và có thể tìm kiếm ngay trên đó. giao diện bỏ mấy cái H1 H4 đi nhé cả lúc
+thêm cũng vậy"*.
+
+- **Chỉ M15 trên giao diện:** `management.ui.bots: [M15]`. Bot H1/H4 giữ nguyên code nhưng bị
+  ẩn; API từ chối bật/tắt bot bị ẩn (404). Bot ẩn mà vẫn đang chạy (khởi động từ dòng lệnh) vẫn
+  được tính vào `max_running_bots`.
+- **Thêm mã:** nút **+ Thêm mã** mở danh sách mọi mã USDT perpetual đang giao dịch
+  (`GET /api/symbols/catalog`, cache 30 phút), có ô tìm kiếm. Không còn ô nhập mốc H1/H4, không
+  còn nút "Sửa / manifest" (chỉ còn sửa ghi chú). Bảng mã chỉ hiển thị manifest M15.
+- **Giờ hiển thị:** mọi giờ trên giao diện là giờ Việt Nam (Asia/Ho_Chi_Minh), không ghi múi giờ.
+  API, log và file vẫn dùng UTC.

@@ -405,3 +405,19 @@ Mẫu một mục mới:
   - `scripts/12_paper_run.py` (yêu cầu dừng, SIGTERM), `scripts/14_management_dashboard.py`;
   - `configs/management.yaml`; `Dockerfile`, `docker-compose.yml`, `.dockerignore`.
 - Không đổi rule chiến lược.
+
+## DEC-STRAT-002 – Trendline Strategy V2 cho M15 (đóng Q-114)
+
+- Ngày 2026-12-05. Chủ dự án quyết định qua Prompt 21, Prompt 22 và trả lời trực tiếp: **LOCKED (chủ dự án)**. Diễn giải của agent (§9): **PROPOSED** (Q-115). Chi tiết: [decisions/DEC-STRAT-002.md](decisions/DEC-STRAT-002.md); rule TL2-001…020 ([STRATEGY_RULES §8.5](STRATEGY_RULES.md)).
+- Nội dung (chỉ M15):
+  - swing 3 nến theo thân, dãy xen kẽ;
+  - Dow UP / DOWN / NEUTRAL; Protected HL/LH = swing dẫn tới HH/LL mới nhất; bị phá khi Close vượt Protected ± 0,1 % → NEUTRAL;
+  - trendline A-B-C-D (đóng cửa qua B → đường A-C);
+  - vòng đời ACTIVE / WEAKENED (thân vượt đường) / INVALIDATED (Dow bị phá) / SUPERSEDED (đường mới cùng chiều);
+  - Entry = chạm realtime (Ask/Bid) khi Dow cùng chiều và đường ACTIVE; một tín hiệu mỗi lần arming; reset = nến đóng có thân ngoài dải.
+- Giữ nguyên: Risk (code cũ, ánh xạ TL2-020), Signal, Telegram, Binance feed, dashboard. Với H1/H4, SWING/DOW/TREND/ENTRY V1.1 không đổi.
+- Ảnh hưởng code:
+  - mới: `strategy/tl/`, `runtime/tl_live.py`, `runtime/trendline_store.py`, `backtest/trendline.py`;
+  - sửa: `backtest/engine.py` (`run_touches`), `runtime/paper.py` (hook `make_risk_engine` / `detect_touches`), `scripts/12_paper_run.py` (M15 → `build_tl_runner`), `scripts/15_backtest.py`;
+  - config: `configs/strategy.yaml` mục `trendline_strategy`.
+- Hướng dẫn: [trendline_strategy.md](trendline_strategy.md).

@@ -381,6 +381,37 @@ Nguồn: [DEC-M15-001](decisions/DEC-M15-001.md), chủ dự án quyết định
 | M15-004 | LOCKED (chủ dự án) | Chống trùng theo symbol + timeframe + định danh setup: setup M15 và setup H1 cùng chạm là hai tín hiệu. | Q-113 (d) |
 | M15-005 | LOCKED (chủ dự án) | Chưa yêu cầu backtest M15 trước khi bật báo; GEN-05 vẫn áp dụng (không kết luận lợi nhuận). | Q-113 (e) |
 
+### 8.5. Trendline Strategy V2 cho M15 (TL2) — LOCKED (chủ dự án), diễn giải PROPOSED
+
+Nguồn: [DEC-STRAT-002](decisions/DEC-STRAT-002.md) (Prompt 21, Prompt 22, trả lời của chủ dự án ngày 2026-12-05, đóng Q-114). **Chỉ áp dụng cho khung M15.**
+
+Với M15, các rule sau được thay bằng TL2: SWING-001…023, DOW-11…22, TREND-001…011, ENTRY-001…013. Với H1/H4, những rule đó vẫn LOCKED và văn bản không đổi.
+
+RISK, LEV, SIGNAL, TG, M15-001…004 giữ nguyên (cách ánh xạ: TL2-020). Các diễn giải của agent nằm trong DEC-STRAT-002 §9, trạng thái PROPOSED (Q-115). Hướng dẫn: [trendline_strategy.md](trendline_strategy.md).
+
+| ID | Quy tắc |
+|---|---|
+| TL2-001 | Body High = max(O, C), Body Low = min(O, C). Không dùng ATR, không dùng râu để tìm swing. |
+| TL2-002 | Swing 3 nến: thân nến giữa cao (thấp) hơn **hẳn** hai nến bên cạnh, so strict ở độ chính xác tick. Thân bằng nhau → không có swing. |
+| TL2-003 | Swing được xác nhận khi nến bên phải đóng. Nến cuối không bao giờ là swing. Swing lưu cả giá thân và giá râu. |
+| TL2-004 | Dãy swing xen kẽ đỉnh/đáy. Hai swing cùng loại liên tiếp: giữ swing cực trị hơn, bằng nhau thì giữ swing sau. |
+| TL2-005 | Nhãn HH/HL/LH/LL so với swing cùng loại liền trước. UP = HH + HL, DOWN = LH + LL, còn lại NEUTRAL. Không có TRANSITION. |
+| TL2-006 | Protected HL = đáy dẫn tới HH mới nhất. Protected LH = đỉnh dẫn tới LL mới nhất. |
+| TL2-007 | Dow bị phá chỉ theo giá đóng cửa: UP khi Close < Protected_HL × (1 − p), DOWN khi Close > Protected_LH × (1 + p). p = `trendline_strategy.dow_break_pct` = 0,001, cấu hình được. |
+| TL2-008 | Dow bị phá → NEUTRAL, không bao giờ nhảy thẳng sang chiều ngược. Trend mới cần cấu trúc xác nhận sau nến phá. |
+| TL2-009 | A-B-C-D: bull A (đáy) < C (đáy), B là đỉnh ở giữa. D = nến đầu tiên đóng cửa trên thân B → đường A-C. Bear đối xứng. |
+| TL2-010 | Đường đi qua thân A và thân C, trên trục chỉ số nến thực, kéo dài về phía trước. Realtime dùng x lẻ trong nến đang hình thành. |
+| TL2-011 | Đường mới cùng chiều thay đường cũ (SUPERSEDED). Mỗi cặp (A, C) chỉ tạo đường một lần. |
+| TL2-012 | Trạng thái đường: ACTIVE / WEAKENED / INVALIDATED / SUPERSEDED. INVALIDATED và SUPERSEDED là trạng thái cuối. Mỗi đường lưu id, chiều, A/B/C/D, phương trình, thời điểm tạo, trạng thái, lịch sử, thời điểm và lý do vô hiệu. |
+| TL2-013 | WEAKENED: một nến đã đóng có toàn bộ thân nằm bên kia đường. Râu xuyên qua không tính. Dừng Entry, Dow không đổi. |
+| TL2-014 | INVALIDATED: Dow bị phá (TL2-007), xử lý trước WEAKENED trên cùng nến. Đường cũng INVALIDATED khi Dow chuyển hẳn sang chiều ngược. |
+| TL2-015 | Dựng lại sau WEAKENED: đường từ C tới HL (LH) mới, khi giá phá đỉnh (đáy). Dựng lại sau INVALIDATED: cần A-B-C-D đầy đủ. |
+| TL2-016 | Entry chỉ khi Dow cùng chiều đường **và** đường ACTIVE. Không sinh đường ngược chiều Dow. |
+| TL2-017 | Thứ tự mỗi nến: phá Dow → swing / Dow / Protected → đường hiện có → đường mới → arming. |
+| TL2-018 | Không repaint, không nhìn trước. Trạng thái lưu ở `trendlines.json`. Lịch sử bị đổi → phân tích bị chặn. |
+| TL2-019 | Dải h = max(0,10 × ATR14, 2 × spread, 2 × tick), cố định lúc arming. BUY chạm khi Ask realtime ≤ L + h (xuyên qua vẫn tính); SELL chạm khi Bid ≥ L − h. Một tín hiệu mỗi lần arming. Reset = nến đã đóng, mở cửa từ lúc chạm trở đi, có toàn bộ thân ngoài dải về phía giao dịch. |
+| TL2-020 | Risk giữ nguyên code. Pivot Structural = swing của dãy, dùng giá râu. Protected dự phòng = TL2-006. Setup creation = lúc arming. |
+
 ### 8.3. Backtest V1.1 (BT) — LOCKED (chủ dự án)
 
 Nguồn: [DEC-BT-001](decisions/DEC-BT-001.md), chủ dự án quyết định ngày 2026-11-25 trước khi code Prompt #19 (đóng phần còn mở của Q-080). Chỉ mô phỏng (ARCH-007); không tối ưu theo kết quả (TP-06); không kết luận lợi nhuận (GEN-05).
@@ -415,6 +446,7 @@ Nguồn: [DEC-BT-001](decisions/DEC-BT-001.md), chủ dự án quyết định n
 | 2026-11-17 | V1 + Swing V1.0 + ARCH | Thêm mục 1.1 (ARCH-001…ARCH-008 LOCKED, signal-only). Không đổi rule khác. | DEC-ARCH-002 |
 | 2026-11-17 | **V1.1** | Thêm 3.1 (DOW-11…22), 4.1 (TREND-001…006), 5.1 (ENTRY-001…008), 7.1 (RISK-001…010), TG-08, TG-09 – LOCKED (approved by delegation). SUPERSEDED: GEN-06, DOW-07…10, TL-07, ENT-07, ENT-09, SL-01…03, SL-05, TP-05; TG-07 thu hẹp. Rule LOCKED cũ giữ nguyên văn. | DEC-PACK-DOW-TREND-RISK-2026-11-17 |
 | 2026-12-05 | V1.1 + M15 | Thêm §8.4 M15-001…005 – LOCKED, quyết định trực tiếp của chủ dự án (Q-113): M15 độc lập không lọc khung lớn, giữ số nến, TG-03 sửa để hiện timeframe, chống trùng theo symbol + timeframe. ENTRY-006/TG-08/GEN-02 giữ văn bản, ghi chú phạm vi. | DEC-M15-001 |
+| 2026-12-05 | V1.1 + M15 TL2 | Thêm §8.5 TL2-001…020 cho M15 – LOCKED (chủ dự án, Prompt 21/22, Q-114); diễn giải agent PROPOSED (Q-115). Với M15, SWING/DOW-11…22/TREND/ENTRY V1.1 được thay; với H1/H4 giữ nguyên văn. RISK/LEV/SIGNAL/TG không đổi. | DEC-STRAT-002 |
 | 2026-11-17 | V1.1 + Swing bổ sung | Thêm mục 2.2 (SWING-015…SWING-020 LOCKED), giải quyết SWING-OPEN-01…05. Không đổi rule khác. | DEC-SWING-002 |
 | 2026-11-17 | V1.1 + delegation | Thêm SWING-021…023 (2.3), TREND-007, RISK-011…013 – LOCKED by delegation; ghi chú giá trị mặc định V1.1. | DEC-AGENT-001 |
 | 2026-11-17 | V1.1 + LEV | Thêm 7.2 (LEV-001…004) và TG-10 – LOCKED (yêu cầu chủ dự án): đòn bẩy lý thuyết Binance Futures XAUUSDT, hiển thị cùng R:R trong tin. Không đổi rule LOCKED khác; TG-02/TG-03 giữ nguyên văn. | DEC-LEV-001 |

@@ -26,8 +26,32 @@ Mô phỏng tuần tự bằng đúng các engine live (ENG-33). **Chỉ mô ph�
 
 `BacktestResult.to_dict()` là JSON xác định (`result_id` = hash nội dung). Đầu vào không xác minh được → `blocked`, không lệnh.
 
+## Backtest M15 (DEC-M15-001 M15-005)
+
+- `run_backtest_pipeline(m15, m15, ...)`: một chuỗi M15 ở cả hai vị trí. Settings Entry / Signal
+  phải là `for_timeframe(Timeframe.M15)`, nếu không sẽ báo `ValueError`. Hai chuỗi khác nhau cũng
+  báo `ValueError`.
+- Độ dài nến lấy từ `h1_series.timeframe`: nến vào, giờ thoát (cuối nến M15) và `analysis_end_utc`.
+  Luồng H1 không đổi.
+- Lệnh:
+
+  ```powershell
+  python scripts/15_backtest.py --start 2026-09-05 --end 2026-12-05 [--symbol BTCUSDT]
+  ```
+
+  - Nến lấy từ `data.binance.vision` (monthly + daily zip), cache tại
+    `data/raw/binance_vision/<SYM>/15m`. **Không** request API, không tốn IP weight.
+  - `LocalBinanceHttp` trả lời `ping/time/exchangeInfo/klines` từ file, nên nến đi qua đúng
+    `BinanceFuturesMarketDataSource` → `MarketDataService` như bot. Spec mã lấy từ
+    `data/paper/manifests/<sym>.symbol.json`.
+  - Manifest Swing được tạo trong bộ nhớ, không ghi đè manifest live. Không ghi ledger, không gửi
+    Telegram.
+  - Báo cáo ở `artifacts/reports/backtest/<sym>_m15_<start>_<end>.json`; tóm tắt JSON in ra
+    console.
+- `--start` là mốc phân tích; phần warm-up (250 nến) cũng lấy sau mốc này.
+
 ## Giới hạn
 
-- `risk.fees: null` → mọi setup bị loại (RISK-014) → dữ liệu thật cho 0 lệnh cho tới khi nhập phí.
+- `risk.fees: null` → mọi setup bị loại (RISK-014). Cấu hình Binance hiện tại có phí 0.05 %/chiều.
 - Mô hình nến không biết thứ tự giá trong nến; chọn giả định bảo thủ (BT-002).
 - Parity ATR (SWING-017) chưa kiểm chứng; giá là giá broker MT5 (Q-105).

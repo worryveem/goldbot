@@ -206,3 +206,13 @@ dialog h3 { grid-column: 1 / -1; margin: 0; }
   .symbols td { display: grid; grid-template-columns: 120px 1fr; gap: 8px; border: 0; padding: 4px 0; }
   .symbols td::before { content: attr(data-label); color: var(--muted); font-size: 12px; }
 }
+
+dialog.picker { width: min(520px, 94vw); padding: 16px; }
+.picker-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.picker-head h3 { margin: 0; }
+#add-search { width: 100%; }
+.small-text { font-size: 12px; margin: 8px 0; }
+.picker-list { list-style: none; margin: 0; padding: 0; max-height: 55vh; overflow-y: auto; border-top: 1px solid var(--line); }
+.picker-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--line); }
+.picker-list .sym { font-weight: 700; }
+.picker-list .sub { color: var(--muted); font-size: 12px; margin-left: 8px; }

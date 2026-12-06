@@ -345,13 +345,17 @@ class PaperRunner:
         if self._engines is not None and self._engines.key == key:
             return self._engines, False
         layers = self._analyze(h1, h4)
-        risk = RiskEngine(
-            entry_run=layers.entry_run,
-            dow_run=layers.dow_run,
-            h1_series=layers.h1_series,
-            spec=layers.spec,
-            settings=self._risk_settings,
-        )
+        make_risk = getattr(layers, "make_risk_engine", None)  # trendline strategy (DEC-STRAT-002)
+        if make_risk is not None:
+            risk = make_risk(self._risk_settings)
+        else:
+            risk = RiskEngine(
+                entry_run=layers.entry_run,
+                dow_run=layers.dow_run,
+                h1_series=layers.h1_series,
+                spec=layers.spec,
+                settings=self._risk_settings,
+            )
         signal = SignalEngine(
             risk_engine=risk,
             entry_run=layers.entry_run,
@@ -416,7 +420,11 @@ class PaperRunner:
             return self._finish(
                 CycleStatus.STATE_NOT_CURRENT, ("quote_after_processing_clock",), **base
             )
-        detection = detect_touches(state, obs, self.ledger.touch_ledger())
+        detector = getattr(engines.layers, "detect_touches", None)
+        if detector is not None:  # trendline strategy: realtime line touch (DEC-STRAT-002)
+            detection = detector(state, obs, self.ledger)
+        else:
+            detection = detect_touches(state, obs, self.ledger.touch_ledger())
         base["touches"] = len(detection.events)
         summaries: list[DecisionSummary] = []
         for event in detection.events:

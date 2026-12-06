@@ -29,7 +29,10 @@
     <section class="card" aria-labelledby="sym-title">
       <div class="card-head">
         <h2 id="sym-title">Danh sách mã</h2>
-        <span id="registry-info" class="muted"></span>
+        <div class="topbar-right">
+          <span id="registry-info" class="muted"></span>
+          <button id="add-open" type="button" class="btn btn-primary">+ Thêm mã</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="symbols">
@@ -37,7 +40,7 @@
             <tr>
               <th>Mã</th>
               <th>Trạng thái</th>
-              <th>Manifest</th>
+              <th>Manifest M15</th>
               <th>Chu kỳ gần nhất</th>
               <th>Dữ liệu TT</th>
               <th>Ghi chú</th>
@@ -50,48 +53,27 @@
       <p id="extra-running" class="muted hidden"></p>
     </section>
 
-    <section class="card" aria-labelledby="add-title">
-      <div class="card-head"><h2 id="add-title">Thêm mã</h2></div>
-      <form id="add-form" class="form-grid" autocomplete="off">
-        <label>Mã Binance USDⓈ-M
-          <input id="add-symbol" name="symbol" required maxlength="30" placeholder="SOLUSDT">
-        </label>
-        <div class="form-inline">
-          <button id="validate-btn" type="button" class="btn">Kiểm tra trên Binance</button>
-          <span id="validate-result" class="muted"></span>
-        </div>
-        <label>Mốc H1 (UTC, tùy chọn)
-          <input id="add-h1" name="h1_anchor" placeholder="2026-10-01T00:00Z">
-        </label>
-        <label>Mốc H4 (UTC, tùy chọn)
-          <input id="add-h4" name="h4_anchor" placeholder="2026-06-01T00:00Z">
-        </label>
-        <label class="wide">Ghi chú
-          <input id="add-note" name="note" maxlength="200">
-        </label>
-        <label class="check"><input id="add-paused" type="checkbox"> Thêm ở trạng thái tạm dừng</label>
-        <div class="form-actions wide">
-          <button type="submit" class="btn btn-primary">Thêm mã</button>
-          <span class="muted">Chỉ đọc dữ liệu công khai của Binance; không đặt lệnh, không gửi Telegram.
-            Có đủ hai mốc thì dashboard tạo manifest ngay (DOW-20, không ghi đè).</span>
-        </div>
-      </form>
-    </section>
   </main>
 
   <dialog id="edit-dialog">
     <form id="edit-form" method="dialog" class="form-grid">
-      <h3 id="edit-title">Sửa mã</h3>
+      <h3 id="edit-title">Sửa ghi chú</h3>
       <label class="wide">Ghi chú <input id="edit-note" maxlength="200"></label>
-      <label>Mốc H1 (UTC) <input id="edit-h1" placeholder="2026-10-01T00:00Z"></label>
-      <label>Mốc H4 (UTC) <input id="edit-h4" placeholder="2026-06-01T00:00Z"></label>
-      <p id="edit-hint" class="muted wide"></p>
       <div class="form-actions wide">
         <button id="edit-save" type="button" class="btn btn-primary">Lưu</button>
-        <button id="edit-provision" type="button" class="btn">Lưu + tạo manifest</button>
         <button id="edit-cancel" type="button" class="btn btn-ghost">Đóng</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="add-dialog" class="picker">
+    <div class="picker-head">
+      <h3>Thêm mã</h3>
+      <button id="add-close" type="button" class="btn btn-ghost small">Đóng</button>
+    </div>
+    <input id="add-search" type="search" placeholder="Tìm mã, ví dụ SOL, ETH…" autocomplete="off">
+    <p id="add-status" class="muted small-text"></p>
+    <ul id="add-list" class="picker-list"></ul>
   </dialog>
 
   <div id="toast" class="toast hidden" role="alert"></div>
