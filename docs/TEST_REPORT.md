@@ -5,6 +5,33 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Nghiên cứu ủy quyền: mục tiêu WR ≥ 34 % ở R:R 1:4 (khung lab, không đổi production)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram, không gọi API Binance. Dữ liệu chỉ từ data.binance.vision: BTCUSDT có sẵn; ETH, SOL, XRP, BNB tải thêm archive 15m từ 12/2024. Chi tiết: [TEST_REPORT_M15_LAB.md](TEST_REPORT_M15_LAB.md).
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Lab khớp production | `python scripts/18_m15_lab.py --check` | 0 | 634 / 677 đường, 1 071 lần chạm, tỷ lệ Dow 23,9 / 36,6 / 39,6 %: trùng khớp `15_backtest.py` |
+| Bảng ứng viên | `python scripts/18_m15_lab.py` | 0 | 5 coin × 2 năm, khoảng 10 s/mã. Báo cáo: `artifacts/reports/backtest/m15_lab_candidate_20250105_20261205.json` |
+| Lint | `ruff check scripts/18_m15_lab.py`, `ruff format` | 0 | PASS |
+
+**6 vòng, khoảng 4 000 cấu hình.** Chọn trên năm 2025-12 → 2026-12, kiểm tra holdout trên năm 2025, rồi kiểm tra chéo trên 4 coin khác.
+
+| | Lệnh | WR | Net R | Ghi chú |
+|---|---|---|---|---|
+| TL2 M15 gốc ở RR 1:4 (10 mã-năm) | 10 648 | 15,8 % | −2 258R | WR hòa vốn 20 % |
+| Ứng viên tốt nhất ở RR 1:4 (10 mã-năm) | 1 606 | 25,5 % | +439R | khoảng 13 lệnh/tháng/mã, 7/10 mã-năm dương |
+| Ứng viên, BTCUSDT 2025 | 155 | 25,8 % | +45R | PF 1,39, DD 32R |
+| Ứng viên, BTCUSDT 2026 | 157 | 31,8 % | +93R | PF 1,87, DD 50R, chuỗi thua dài nhất 29 |
+
+Ứng viên: TL2 trên nến 30m, Dow H1 cùng chiều, ATR14 ≥ trung vị 30 ngày, SL 2,5 ATR, TP net 4R.
+
+**Mục tiêu WR ≥ 34 % không đạt** ở bất kỳ mã-năm nào; cao nhất 32,8 %. Lọc thêm chỉ đẩy WR bằng cách cắt số lệnh xuống 2–7/tháng, và không giữ được ở holdout. Biến thể đứng đầu tụt từ 39 % xuống 21 %; tương quan thứ hạng giữa 2 năm là 0,18. Vì vậy agent dừng tối ưu.
+
+Chưa kiểm chứng: entry realtime, phí maker, giới hạn số lệnh mở cùng lúc, dữ liệu trước 2025. Production không đổi (DEC-STRAT-006). Không có kết luận về lợi nhuận (BT-008).
+
+---
+
 ## 2026-12-06 – DEC-STRAT-006: nguyên bản TL2 (R:R 1:2), backtest 1 năm M15 BTCUSDT
 
 Môi trường: Windows 11, `.venv`. Code y hệt `885399b`. Không chạy bot, không gửi Telegram, không gọi API Binance.

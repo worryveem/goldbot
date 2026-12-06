@@ -211,6 +211,12 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – Nghiên cứu ủy quyền: WR ≥ 34 % ở R:R 1:4
+
+- Chủ dự án giao toàn quyền tìm biến thể đạt WR ≥ 34 % ở R:R 1:4 với 10–20 lệnh/tháng/mã. Agent dựng `scripts/18_m15_lab.py`: tái hiện TL2, khớp production về số đường, số lần chạm và tỷ lệ Dow, chạy 0,7 s thay vì 170 s. Đã chạy 6 vòng.
+- Kết quả tốt nhất: TL2 trên nến 30m + Dow H1 + lọc biến động + SL 2,5 ATR. 10 mã-năm đạt WR 25,5 %, +439R; BTC đạt 25,8 % / 31,8 %. **Mục tiêu không đạt**, nên agent dừng vì lọc thêm chỉ là khớp dữ liệu. Báo cáo: [TEST_REPORT_M15_LAB.md](TEST_REPORT_M15_LAB.md).
+- Production không đổi (DEC-STRAT-006). Q-118 mở: chủ dự án quyết định có triển khai ứng viên không. Commit, không push.
+
 ### 2026-12-06 – DEC-STRAT-006: nguyên bản TL2 R:R 1:2
 
 - Chủ dự án: "quay lại bản trendline RR 1:2 ... bản mà 32% winrate ấy, chạy backtest 1 năm". Khôi phục file từ `885399b`, chạy backtest 1 năm. Kết quả ở TEST_REPORT. Commit, không push.
