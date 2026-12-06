@@ -79,6 +79,7 @@ Chạy thật với Telegram (không đặt lệnh), giám sát, tài liệu v�
 
 | Ngày | Prompt | Thay đổi |
 |---|---|---|
+| 2026-12-06 | Nghiên cứu (không đổi rule) | Entry Fibo 0,5 của sóng A-B trên M15 (`scripts/19_m15_fib50_backtest.py`), SL dưới râu A, TP net 4R. BTCUSDT 1 năm: 748 lệnh, WR 12 %, PF 0,55, −298R; không phí WR 18 %. Không có edge. |
 | 2026-12-06 | DEC-STRAT-007 | Biến thể TL2-30m-H1-Vol được lưu với tên **Trendline V1**, đặc tả đóng băng (`TRENDLINE_V1` trong `scripts/18_m15_lab.py`, tag cục bộ `trendline-v1`). Chạy lại cho số liệu trùng báo cáo. Bot không đổi; triển khai vẫn là Q-118. |
 | 2026-12-06 | Nghiên cứu ủy quyền (không đổi rule) | Mục tiêu WR ≥ 34 % ở R:R 1:4: lab `scripts/18_m15_lab.py`, 6 vòng, 5 coin × 2 năm. Tốt nhất TL2-30m-H1-Vol: WR 25,5 %, +439R / 1 606 lệnh, khoảng 13 lệnh/tháng/mã. Mục tiêu không đạt. Q-118 chờ chủ dự án quyết định. |
 | 2026-12-06 | DEC-STRAT-006 | M15 về nguyên bản TL2 (R:R 1:2, `885399b`). Backtest 1 năm BTCUSDT: 127 lệnh, WR 29,1 %, PF 0,90, −8,9R. Chờ chủ dự án quyết định. |

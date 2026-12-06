@@ -211,6 +211,12 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-06 – Nghiên cứu: entry Fibo 0,5 của sóng A-B trên M15
+
+- Chủ dự án yêu cầu: giá hồi về 0,5 sóng đẩy A→B thì vào lệnh, SL dưới râu nến A, TP 1:4, backtest M15 1 năm. Agent viết `scripts/19_m15_fib50_backtest.py`, dùng lại cấu trúc TL2 của lab 18. Chi tiết luật và các cách hiểu nằm trong docstring của script.
+- Kết quả BTCUSDT 1 năm, lọc Dow, RR 1:4: 748 lệnh, WR 12,0 %, PF 0,55, −298R. Không tính phí, WR chỉ 18 % (dưới mức hòa vốn 20 %). Năm trước đó cũng âm.
+- Không có edge, production không đổi. Bot không chạy, Telegram tắt. Commit, không push.
+
 ### 2026-12-06 – DEC-STRAT-007: lưu "Trendline V1"
 
 - Chủ dự án: "hãy lưu lại bản trendline này commit lại và từ giờ gọi đó là bản trendline v1". "Bản này" là ứng viên TL2-30m-H1-Vol của đợt nghiên cứu ủy quyền.

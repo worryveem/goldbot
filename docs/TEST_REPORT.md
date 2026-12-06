@@ -5,6 +5,42 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-06 – Nghiên cứu: entry Fibo 0,5 của sóng đẩy A-B trên M15 (ý tưởng của chủ dự án, không đổi production)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram. Dữ liệu là archive data.binance.vision, không gọi API.
+
+Luật đã test:
+- A → B là đáy swing rồi đỉnh swing kế tiếp trong dãy TL2 (SELL thì ngược lại).
+- Khi B được xác nhận, đặt lệnh limit ở mức 0,5 của khoảng râu A → B.
+- SL cách râu nến A 2 tick; TP net 4R.
+- Hủy lệnh khi C hình thành, khi giá vượt B, hoặc khi Dow đổi chiều. B cao hơn (vẫn A cũ) thì đặt lại lệnh.
+- Phí taker 0,05 %/chiều + 1 tick trượt giá.
+
+Lệnh: `python scripts/19_m15_fib50_backtest.py` (exit 0, khoảng 14 s), và thêm `--end 2025-12-05` cho năm trước.
+
+BTCUSDT, 05/12/2025 → 05/12/2026:
+
+| Biến thể | Lệnh | Lệnh/tháng | WR | PF | Net | DD | Chuỗi thua dài nhất |
+|---|---|---|---|---|---|---|---|
+| Lọc Dow, RR 1:4 | 748 | 57,5 | 12,0 % | 0,55 | −298R | 318R | 35 |
+| Không lọc Dow, RR 1:4 | 2 593 | 199,5 | 12,8 % | 0,59 | −933R | 943R | 54 |
+| Lọc Dow, RR 1:4, entry phí maker | 748 | 57,5 | 13,4 % | 0,62 | −248R | 273R | 35 |
+| Lọc Dow, RR 1:4, không phí | 748 | 57,5 | 18,0 % | 0,88 | −73R | 106R | 27 |
+| Lọc Dow, RR 1:3 | 748 | 57,5 | 14,6 % | 0,51 | −312R | 330R | 31 |
+| Lọc Dow, RR 1:2 | 748 | 57,5 | 21,3 % | 0,54 | −271R | 286R | 25 |
+
+SL trung vị là 0,28 % giá, nên phí chiếm khoảng 0,36R mỗi lệnh.
+
+Năm 12/2024 → 12/2025, lọc Dow, RR 1:4: 828 lệnh, WR 11,0 %, PF 0,49, −373R.
+
+Kết luận:
+- Âm ở mọi biến thể và cả hai năm.
+- Ngay cả khi không tính phí, WR 18 % vẫn dưới mức hòa vốn 20 %, tức phương pháp này không có edge trên M15 ở dạng đơn giản.
+
+Báo cáo: `artifacts/reports/backtest/btcusdt_m15_fib50_*.json`.
+
+---
+
 ## 2026-12-06 – DEC-STRAT-007: lưu Trendline V1 (đổi tên, không đổi production)
 
 Môi trường: Windows 11, `.venv`. Không chạy bot, không gửi Telegram. Dữ liệu là archive data.binance.vision đã tải, không gọi API.
