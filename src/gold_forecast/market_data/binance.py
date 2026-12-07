@@ -35,6 +35,11 @@ client's own requests (``request_weight`` of each one, sliding 60 s window) by s
 before a request that would exceed the budget, and waits out a weight cool-down instead of
 refusing; HTTP 429 / 418 are still never retried. ``exchange_info_ttl_seconds`` reuses one
 ``exchangeInfo`` answer (several MB) for every symbol instead of one read per symbol.
+
+Restarts and other local processes: ``ip_guard`` (``BinanceIpGuard``, the file
+``paths.runtime_dir/binance_ip_guard.json`` in production) records every 429 / 418 ban on disk;
+every client built from the settings reads it before each request, so a restarted bot, the
+dashboard or a provisioning run never sends a request during a ban another process received.
 """
 
 from __future__ import annotations
@@ -42,6 +47,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import time
 import urllib.error
 import urllib.parse
@@ -51,6 +57,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -264,6 +271,71 @@ def _used_weight(response: HttpResponse) -> int | None:
         return None
 
 
+class BinanceIpGuard:
+    """IP-wide REST ban shared by every process of this machine through one JSON file.
+
+    The in-memory cool-down of one client dies with its process: a bot restarted by the
+    dashboard / Docker, a provisioning run or the dashboard symbol checks would send their first
+    request in the middle of a 429 / 418 ban, and Binance lengthens bans of IPs that do not back
+    off (2 min ... 3 days). Every client given the same path reads it before each request
+    (local refusal while active) and extends it on 429 / 418. Wall-clock epoch seconds, written
+    atomically (temporary file + replace); an unreadable file blocks (fail closed) until an
+    operator checks and deletes it.
+    """
+
+    def __init__(self, path: Path, *, wall: Callable[[], float] = time.time) -> None:
+        self.path = Path(path)
+        self._wall = wall
+
+    def _read(self) -> dict[str, Any] | None:
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise BinanceRateLimitError(f"IP guard {self.path} unreadable: {exc}") from exc
+        try:
+            data = json.loads(text)
+            until = float(data["until_epoch"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise BinanceRateLimitError(
+                f"IP guard {self.path} is malformed: check it, then delete it"
+            ) from exc
+        if not math.isfinite(until):
+            raise BinanceRateLimitError(f"IP guard {self.path}: until_epoch is not finite")
+        data["until_epoch"] = until
+        return data
+
+    def remaining(self) -> float:
+        """Seconds left of the shared ban (0 when none)."""
+        data = self._read()
+        if data is None:
+            return 0.0
+        return max(0.0, min(data["until_epoch"] - self._wall(), MAX_RETRY_AFTER_SECONDS))
+
+    def record(self, seconds: float, status: int, path: str) -> None:
+        """Extend the shared ban to ``now + seconds`` (never shortens an active one)."""
+        now = self._wall()
+        until = now + min(max(float(seconds), 0.0), MAX_RETRY_AFTER_SECONDS)
+        try:
+            current = self._read()
+        except BinanceRateLimitError:
+            current = None  # a malformed file is replaced by a valid, at least as long, ban
+        if current is not None and current["until_epoch"] >= until:
+            return
+        payload = {
+            "until_epoch": until,
+            "until_utc": pd.Timestamp(until, unit="s", tz="UTC").isoformat(),
+            "recorded_utc": pd.Timestamp(now, unit="s", tz="UTC").isoformat(),
+            "http_status": int(status),
+            "endpoint": path,
+        }
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+
 class BinanceFuturesMarketDataSource:
     """``MarketDataSource`` over Binance USDⓈ-M public REST market data (read-only)."""
 
@@ -280,6 +352,7 @@ class BinanceFuturesMarketDataSource:
         weight_budget_per_minute: int | None = None,
         exchange_info_ttl_seconds: float = 0.0,
         sleep: Callable[[float], None] = time.sleep,
+        ip_guard: BinanceIpGuard | Path | None = None,
     ) -> None:
         if not base_url.startswith("https://"):
             raise ValueError("base_url must be https://")
@@ -315,6 +388,9 @@ class BinanceFuturesMarketDataSource:
         self._http_get = http_get
         self._connected = False
         self._symbols: dict[str, Mapping[str, Any]] = {}
+        if ip_guard is not None and not isinstance(ip_guard, BinanceIpGuard):
+            ip_guard = BinanceIpGuard(ip_guard)
+        self.ip_guard: BinanceIpGuard | None = ip_guard  # ban shared by every local process
 
     # -- transport ------------------------------------------------------------
 
@@ -332,6 +408,15 @@ class BinanceFuturesMarketDataSource:
             raise BinanceRateLimitError(
                 f"{path}: rate limit cool-down, {remaining:.0f} s left (request not sent)"
             )
+        if self.ip_guard is not None:
+            shared = self.ip_guard.remaining()
+            if shared > 0:
+                self._cool_down(shared)
+                self._blocked_by_weight = False
+                raise BinanceRateLimitError(
+                    f"{path}: IP ban recorded in {self.ip_guard.path}, {shared:.0f} s left "
+                    "(request not sent)"
+                )
         weight = request_weight(path, params)
         self._pace(weight)
         response = self._http_get(url, self.timeout_seconds)
@@ -341,6 +426,11 @@ class BinanceFuturesMarketDataSource:
             wait = _retry_after_seconds(response)
             self._cool_down(wait)
             self._blocked_by_weight = False
+            if self.ip_guard is not None:
+                try:
+                    self.ip_guard.record(wait, response.status, path)
+                except OSError as exc:  # the in-memory cool-down still holds this process
+                    logger.error("IP guard %s not written: %s", self.ip_guard.path, exc)
             logger.warning(
                 "Binance HTTP %d on %s: no request for %.0f s (Retry-After)",
                 response.status,

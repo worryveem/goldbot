@@ -211,6 +211,16 @@ python scripts/11_telegram.py --preview
 
 ## Nhật ký
 
+### 2026-12-07 – Khóa cấm IP dùng chung, chạy thử 10 mã, bot M30 gửi Telegram – Prompt 41
+
+- Chủ dự án: kiểm tra cách lấy giá WebSocket đã chuẩn chưa để chạy rất nhiều mã mà không bị chặn IP; thử 10 mã song song trước; xong thì chạy bot bắn Telegram.
+- Đánh giá: WebSocket không tính weight REST; REST chỉ để tải lịch sử / vá nến, có điều tiết 900/phút, 429/418 không retry. **Lỗ hổng đã sửa:** cool-down chỉ nằm trong bộ nhớ → bot khởi động lại, dashboard, provision không biết IP đang bị cấm. Nay `BinanceIpGuard` (`market_data/binance.py`) ghi lệnh cấm vào `data/runtime/binance_ip_guard.json`; mọi client tạo từ settings (`MarketDataSettings.binance_ip_guard_path`: `build_market_data_source`, `shared_rest_source`, dashboard) đọc file trước mỗi request, đang cấm → từ chối tại máy. File hỏng → chặn (fail closed), người vận hành xem rồi xóa. Test `tests/test_market_data_binance.py` (+4 hàm).
+- Sửa lỗi Risk Trendline V1: TP net 4R của lệnh SELL có thể âm (backtest ZECUSDT: −14,4, plan VALID) → nay `RejectReason.TP_NOT_POSITIVE` (`tp_not_positive`). Test `tests/test_trendline_v1.py` (+2).
+- 10 mã `data/runtime/m30/top10.txt`: BTC, ETH, SOL, XRP, BNB (đã backtest) + DOGE, ZEC, HYPE, 1000PEPE, NEAR (mới; DOGE PF 1,02, ZEC PF 1,10; HYPE / PEPE / NEAR chưa backtest xong). Manifest anchor 2026-11-01T00:00Z.
+- Kiểm tra: xem TEST_REPORT cùng ngày (provision 141 weight, chạy thử 300/300 chu kỳ OK, REST 0 sau khởi động).
+- **Bot đang chạy (chủ dự án yêu cầu chạy ngay):** từ 02:43Z, `12_paper_run.py --timeframe M30 --symbols-file data/runtime/m30/top10.txt --send`, chạy liên tục (không `--stop-after-sent`), log `logs/paper_run_m30_send10_20261207.log`. `configs/notify.yaml` `telegram.enabled: true` (không commit). **Khi dừng bot: trả `enabled` về `false`.** Nếu context kết thúc: kiểm tra tiến trình, log và `notify.yaml`.
+- Cho toàn bộ market (khuyến nghị, chưa làm): chia bookTicker thành nhiều kết nối ≤ 200 stream; khởi động khoảng 12 weight/mã (≈ 8 phút cho 600 mã ở 900/phút); chỉ 7 mã đã backtest.
+
 ### 2026-12-07 – DEC-OPS-004: WebSocket cho chế độ M30, thử 200 mã – Prompt 40
 
 - Chủ dự án: làm WebSocket, nếu khả thi thì làm cho 200 mã và xem có chạm giới hạn không.

@@ -54,6 +54,8 @@ Cùng lúc chỉ chạy **một** bot (H1, M15 hoặc M30), vì mọi bot dùng 
 
 Từ 2026-12-07 (DEC-OPS-004), dữ liệu live của M30 đến từ **WebSocket** Binance: giá Bid/Ask realtime qua `bookTicker`, nến 30m qua `kline_30m`. REST chỉ dùng để tải lịch sử lúc khởi động và vá nến thiếu, có điều tiết ≤ 900 weight/phút. `--rest-poll` dùng lại cách poll REST cũ.
 
+Khi Binance trả 429 / 418, thời điểm hết cấm được ghi vào `data/runtime/binance_ip_guard.json`. Mọi tiến trình (bot khởi động lại, provision, dashboard) đọc file này và không gửi request REST nào cho tới khi hết cấm. Đừng xóa file khi còn hạn.
+
 ```powershell
 # 1. Kiểm tra offline (không mạng): manifest, phí, quote, Telegram, store
 python scripts/12_paper_run.py --timeframe M30 --check-only

@@ -733,3 +733,76 @@ def test_e2e_btcusdt_paper_run_closed_bars_restart_and_no_duplicates(tmp_path, f
         for price in (s.sl_price, s.tp_price):
             assert abs(price / spec.trade_tick_size - round(price / spec.trade_tick_size)) < 1e-6
     assert [d.to_dict() for d in again.decisions] == [d.to_dict() for d in ledger.decisions]
+
+
+# -- shared IP guard (a restart / another process never sends during a ban) -------------------
+
+
+class Wall:
+    def __init__(self) -> None:
+        self.t = 1_800_000_000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def test_ip_ban_is_shared_through_the_guard_file_with_a_restarted_process(fake, tmp_path):
+    """A 418 received by one process is on disk: a new process (restart, dashboard,
+    provisioning) refuses locally without any request until the ban ends."""
+    wall = Wall()
+    guard_file = tmp_path / "runtime" / "binance_ip_guard.json"
+    first = binance_module.BinanceIpGuard(guard_file, wall=wall)
+    svc, _, _ = limited_service(fake, ip_guard=first)
+    fake.failures = [HttpResponse(418, b"{}", {"Retry-After": "1375"})]
+    with pytest.raises(BinanceRateLimitError, match="HTTP 418"):
+        svc.get_current_quote()
+    stored = json.loads(guard_file.read_text(encoding="utf-8"))
+    assert stored["http_status"] == 418 and stored["until_epoch"] == wall.t + 1375
+    calls = len(fake.calls)
+    wall.t += 1000
+    restarted = BinanceFuturesMarketDataSource(
+        http_get=fake, ip_guard=binance_module.BinanceIpGuard(guard_file, wall=wall)
+    )
+    with pytest.raises(BinanceRateLimitError, match="IP ban recorded"):
+        restarted.connect()
+    assert len(fake.calls) == calls  # nothing reached Binance
+    assert restarted.cooldown_remaining() == pytest.approx(375.0)
+    wall.t += 376
+    other = BinanceFuturesMarketDataSource(
+        http_get=fake, ip_guard=binance_module.BinanceIpGuard(guard_file, wall=wall)
+    )
+    other.connect()  # the ban is over: requests go out again
+    assert len(fake.calls) == calls + 1
+
+
+def test_ip_guard_never_shortens_an_active_ban(tmp_path):
+    wall = Wall()
+    guard = binance_module.BinanceIpGuard(tmp_path / "g.json", wall=wall)
+    guard.record(1375, 418, "/fapi/v1/klines")
+    guard.record(30, 429, "/fapi/v1/ping")
+    assert guard.remaining() == pytest.approx(1375.0)
+    guard.record(10**9, 418, "/fapi/v1/ping")
+    assert guard.remaining() == pytest.approx(3 * 24 * 3600.0)  # bounded like Retry-After
+
+
+@pytest.mark.parametrize("content", ["not json", "{}", '{"until_epoch": "x"}', "[1]"])
+def test_unreadable_ip_guard_blocks_without_a_request(fake, tmp_path, content):
+    """Fail closed: a damaged guard file refuses every request until an operator deletes it."""
+    path = tmp_path / "binance_ip_guard.json"
+    path.write_text(content, encoding="utf-8")
+    source = BinanceFuturesMarketDataSource(http_get=fake, ip_guard=path)
+    with pytest.raises(BinanceRateLimitError, match="IP guard"):
+        source.connect()
+    assert fake.calls == []
+
+
+def test_production_sources_share_the_runtime_ip_guard_file():
+    base, market = load_config(), load_market_data_config()
+    settings = MarketDataSettings.from_config(base, market)
+    expected = Path(base["paths"]["runtime_dir"]).name
+    assert settings.binance_ip_guard_path is not None
+    assert settings.binance_ip_guard_path.name == "binance_ip_guard.json"
+    assert settings.binance_ip_guard_path.parent.name == expected
+    source = build_market_data_source(settings)
+    assert source.ip_guard is not None
+    assert source.ip_guard.path == settings.binance_ip_guard_path

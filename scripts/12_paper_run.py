@@ -236,6 +236,7 @@ def shared_rest_source(
         max_clock_skew_seconds=settings.max_clock_skew_seconds,
         weight_budget_per_minute=cfg["rest_weight_budget_per_minute"],
         exchange_info_ttl_seconds=cfg["exchange_info_ttl_seconds"],
+        ip_guard=settings.binance_ip_guard_path,
     )
 
 

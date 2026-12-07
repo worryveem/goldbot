@@ -429,6 +429,9 @@ Mẫu một mục mới:
   - live sau 1,5 s; 200/200 mã có giá; 0 tin lỗi; 0 rớt kết nối trong 90 s.
   - Giới hạn của Binance: 200 stream mỗi kết nối (≤ 1 024), client gửi 2 tin/s lúc subscribe (≤ 10). REST lúc khởi động khoảng 13 weight mỗi mã, ở mức ≤ 900/phút; sau đó gần 0.
 - Không đổi rule chiến lược. Chế độ H1 / M15 vẫn dùng REST poll.
+- Bổ sung 2026-12-07 (Prompt 41, agent; chủ dự án yêu cầu "tuyệt đối đừng để chặn IP"):
+  - Lệnh cấm 429 / 418 được ghi vào `paths.runtime_dir/binance_ip_guard.json` (`BinanceIpGuard`). Mọi client REST tạo từ settings (bot H1 / M15 / M30, provision, dashboard) đọc file trước mỗi request và từ chối tại máy khi còn cấm, kể cả sau khi khởi động lại. File hỏng → chặn tới khi người vận hành xóa.
+  - Risk Trendline V1 loại plan có TP ≤ 0 (`tp_not_positive`), không phải rule mới mà là kiểm tra hình học fail closed (TLV1-006 không định nghĩa TP âm).
 
 ## DEC-STRAT-008 – Đưa Trendline V1 vào bot: chế độ M30 riêng
 

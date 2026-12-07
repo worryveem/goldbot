@@ -5,6 +5,26 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-07 – Khóa cấm IP dùng chung, chạy thử 10 mã M30, bật Telegram – Prompt 41
+
+Môi trường: Windows 11, `.venv`, mạng 4G. REST Binance không bị cấm (`/fapi/v1/time` HTTP 200, weight cả IP 2).
+
+| Lệnh | Kết quả |
+|---|---|
+| `pytest` (toàn bộ, sau khóa IP) | **PASS**: 2 773 passed, 6 skipped (MT5) |
+| `pytest` Risk / TLV1 / TL2 / Signal / cấu trúc (sau sửa TP âm) | PASS: 321 |
+| `ruff check .`, `ruff format --check .` | PASS |
+| `25_binance_stream_probe.py --measure 120/60`, 10 mã | 3 560 tin bookTicker/s, 22 tin kline/s, live sau 1,3 s, 10/10 có giá, 0 tin lỗi; 1 lần rớt 4G, tự nối lại sau 5 s |
+| `12_paper_run.py --provision-m30 2026-11-01T00:00Z --symbols-file data/runtime/m30/top10.txt` | 10/10 manifest (1 732 nến, không gap), **141 weight** |
+| `12_paper_run.py --timeframe M30 --symbols-file top10.txt --max-cycles 30` (không gửi) | 300/300 chu kỳ OK, qua mốc đóng nến 02:30Z; REST 133 weight lúc khởi động rồi 0 (nến đóng đến từ stream, không vá REST); 0 lần 429/418; 0 rớt stream; 1 chạm NEARUSDT → REJECTED `dow_not_aligned`, `volatility_below_median` |
+| `24_trendline_v1_backtest.py` 2025-01-05 → 2026-12-05 | DOGEUSDT 306 lệnh, WR 20,3 %, PF 1,02, +4,1R, DD 52R; ZECUSDT 391 lệnh, WR 21,5 %, PF 1,10, +29,1R, DD 78R (sau sửa TP âm) |
+
+Lỗi phát hiện và đã sửa: backtest ZECUSDT tạo plan VALID với **TP âm (−14,4)** (SELL, stop 2,5 ATR khi ATR lớn so với giá → net 4R dưới 0). Nay Risk Trendline V1 loại `tp_not_positive` (regression `tests/test_trendline_v1.py`, test fail khi bỏ bản sửa).
+
+Chưa kiểm chứng: backtest HYPEUSDT (kho thiếu tháng đầu, 404), 1000PEPEUSDT, NEARUSDT (bị dừng giữa chừng); khóa IP trên Binance thật (chưa gặp 429/418); nối lại sau 24 h.
+
+---
+
 ## 2026-12-07 – DEC-OPS-004: WebSocket cho chế độ M30, thử tải 200 mã
 
 Môi trường: Windows 11, `.venv`, mạng 4G. REST Binance của IP đang bị 418 (tới khoảng 19:51 / 20:01Z), WebSocket vẫn kết nối được.

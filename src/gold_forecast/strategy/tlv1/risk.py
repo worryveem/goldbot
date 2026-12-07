@@ -142,6 +142,11 @@ class _V1Assessment(_TlAssessment):
         rr = cfg.target_net_rr  # TLV1-006
         tp = round_for(side, PricePurpose.TARGET_MIN_R, basis.target_for_r(entry, sl, rr), tick)
         f.update(tp_4r_price=tp, tp_price=tp, tp_rule=TargetRule.TP_NET_FIXED)
+        if not (math.isfinite(tp) and tp >= tick):
+            # SELL with a 2.5 ATR stop when ATR is large against the price: net 4R lies at or
+            # below zero (seen in the ZECUSDT backtest) - never a signal (fail closed)
+            self.reject(RejectReason.TP_NOT_POSITIVE, f"tp={tp!r}")
+            return
         on_side = (
             strictly_below(t.entry_high, tp, tick)
             if side is Side.BUY

@@ -61,6 +61,7 @@ class RejectReason(StrEnum):
     NON_POSITIVE_RISK = "non_positive_risk"  # risk <= 0 cannot be a setup
     OBSTACLE_BEFORE_2R = "obstacle_before_2r"  # RISK-005, RISK-011
     TP_WRONG_SIDE = "tp_wrong_side"  # geometry BUY TP > entry_high, SELL TP < entry_low
+    TP_NOT_POSITIVE = "tp_not_positive"  # a SELL target at or below zero is not a price
     COST_MODEL_INCOMPLETE = "cost_model_incomplete"  # RISK-004, RISK-007, RISK-014
     RR_BELOW_MIN = "net_rr_below_min"  # RISK-004
     SL_TP_REACHED_BEFORE_ENTRY = "sl_tp_reached_before_entry"  # ENTRY-005, RISK-017

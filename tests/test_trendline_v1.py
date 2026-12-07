@@ -47,7 +47,7 @@ from gold_forecast.strategy.tlv1 import (
     replay_tlv1_bar_touches,
 )
 from gold_forecast.strategy.trendline.filters import Side
-from tl_fixtures import BASE, SYMBOL, T0, bars, make_spec, quote
+from tl_fixtures import BASE, SYMBOL, T0, bars, make_spec, mirror, quote
 
 pytestmark = pytest.mark.usefixtures("no_network")
 
@@ -449,3 +449,31 @@ def test_plan_round_trip_keeps_the_v1_fields():
     assert data["tp_rule"] == "TP_NET_FIXED" and data["stop"] is None
     assert data["algorithm_id"] == ATR_STOP_ALGORITHM and data["rule_version"] == "TLV1-1.0"
     assert isinstance(plan, RiskPlan)
+
+
+def test_sell_target_at_or_below_zero_is_rejected():
+    """ZECUSDT backtest 2025: a SELL with the 2.5 ATR stop where ATR is large against the price
+    put the net 4R target below zero (-14.4) and the plan was VALID. Now it is REJECTED."""
+    low_priced = mirror(bars(READY), axis=130.0)  # same structure, DOWN, prices ~5 ... 35
+    r, series = v1_run(low_priced, h1=DowTrend.DOWN)
+    state = r.state_at(close_time(43))
+    ((ap, line),) = r.structure.tradable(state)
+    assert ap.side is Side.SELL
+    q = quote(TOUCH_AT, line.value_at(44.5) - ap.half_width + 0.2)
+    (ev,) = r.detect_quote_touches(state, TouchObservation.from_quote(q)).events
+    entry = ev.entry_low
+    assert entry < 10 * ap.atr14  # 4R of a 2.5 ATR stop reaches below zero
+    plan = assess(r, series, ev)
+    assert plan.status is RiskStatus.REJECTED
+    assert "tp_not_positive" in plan.reject_reasons
+
+
+def test_sell_target_above_zero_stays_valid():
+    r, series = v1_run(mirror(bars(READY), axis=400.0), h1=DowTrend.DOWN)
+    state = r.state_at(close_time(43))
+    ((ap, line),) = r.structure.tradable(state)
+    q = quote(TOUCH_AT, line.value_at(44.5) - ap.half_width + 0.2)
+    (ev,) = r.detect_quote_touches(state, TouchObservation.from_quote(q)).events
+    plan = assess(r, series, ev)
+    assert plan.status is RiskStatus.VALID, plan.reject_reasons
+    assert plan.side is Side.SELL and plan.tp_price > 0

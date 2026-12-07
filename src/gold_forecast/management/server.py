@@ -71,6 +71,7 @@ def build_management_api(
             timeout_seconds=primary.binance_timeout_seconds,
             contract_type=primary.binance_contract_type,
             max_clock_skew_seconds=primary.max_clock_skew_seconds,
+            ip_guard=primary.binance_ip_guard_path,
         )
 
     def provisioner(symbol: str, h1: pd.Timestamp, h4: pd.Timestamp) -> dict[str, Any]:

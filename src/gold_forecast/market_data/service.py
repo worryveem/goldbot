@@ -106,6 +106,7 @@ def build_market_data_source(settings: MarketDataSettings) -> MarketDataSource:
         timeout_seconds=settings.binance_timeout_seconds,
         contract_type=settings.binance_contract_type,
         max_clock_skew_seconds=settings.max_clock_skew_seconds,
+        ip_guard=settings.binance_ip_guard_path,
     )
 
 

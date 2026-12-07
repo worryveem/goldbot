@@ -34,6 +34,16 @@ SOURCES = (SOURCE_BINANCE_USDM, SOURCE_MT5)
 BINANCE_USDM_BASE_URL = "https://fapi.binance.com"
 
 
+IP_GUARD_FILE = "binance_ip_guard.json"
+
+
+def ip_guard_path(base_config: dict[str, Any]) -> Path | None:
+    """``paths.runtime_dir/binance_ip_guard.json`` (None without ``paths.runtime_dir``)."""
+    if "runtime_dir" not in (base_config.get("paths") or {}):
+        return None
+    return get_path(base_config, "runtime_dir") / IP_GUARD_FILE
+
+
 class MarketDataConfigError(ValueError):
     """``configs/market_data.yaml`` (or the related base.yaml keys) is invalid."""
 
@@ -68,6 +78,7 @@ class MarketDataSettings:
     binance_timeout_seconds: float = 10.0
     binance_contract_type: str = "PERPETUAL"
     max_clock_skew_seconds: float = 5.0
+    binance_ip_guard_path: Path | None = None  # shared 429 / 418 ban file (all local processes)
     base_config: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -193,6 +204,7 @@ class MarketDataSettings:
             binance_timeout_seconds=float(binance.get("timeout_seconds", 10.0)),
             binance_contract_type=str(binance.get("contract_type", "PERPETUAL")),
             max_clock_skew_seconds=float(binance.get("max_clock_skew_seconds", 5.0)),
+            binance_ip_guard_path=ip_guard_path(base_config),
             base_config=base_config,
         )
 
