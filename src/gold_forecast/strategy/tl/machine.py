@@ -1,25 +1,52 @@
-"""Closed-bar state machine of the Trendline Strategy V2 (DEC-STRAT-002).
+"""Closed-bar Protected/Candidate Dow and Trendline state machine.
 
-One ``step`` = the close of one bar ``i``, in this fixed order (TL2-017):
+Redesigned Dow Theory and Trendline lifecycle on closed candles (no look-ahead, no repaint):
 
-1. Dow invalidation (TL2-007): UP and ``Close_i < Protected_HL * (1 - pct)`` (DOWN:
-   ``Close_i > Protected_LH * (1 + pct)``) -> NEUTRAL, the same-direction lines INVALIDATED
-   (processed first: a bar that both pierces the line and breaks the protection gives
-   INVALIDATED, never WEAKENED - TL2-014);
-2. body swings confirmed by this close (pivot ``i - 1``, TL2-001...003) -> alternating
-   sequence and labels (TL2-004, TL2-005) -> Dow state and Protected level (TL2-005/006);
-3. existing lines: Dow turned to the opposite direction -> INVALIDATED; ACTIVE line with the
-   whole body of bar ``i`` beyond it -> WEAKENED (TL2-013);
-4. new line: last two same-kind swings ``A``, ``C`` of the sequence with ``C`` beyond ``A``
-   and the first close beyond the swing ``B`` between them (owner: "phá được đỉnh là nối luôn
-   2 HL") -> line A-C, the previous live line of that direction SUPERSEDED (TL2-009...011);
-5. approaches: an ACTIVE line without a live approach is armed by a bar whose body lies
-   wholly outside the band on the trading side, opened after the last touch (TL2-019).
+1. **Data & 3-bar Body Swings**:
+   - ``Body High = max(Open, Close)``, ``Body Low = min(Open, Close)``.
+   - Structure uses body prices only; wicks are stored solely for Stop Loss placement.
+   - 3-bar body swings detect Candidate pivots after the right neighbour closes; they NEVER
+     auto-classify intermediate local pivots into HL / LH.
 
-Only bars closed at or before ``i`` are read; nothing published at bar ``i`` ever changes
-afterwards (no repaint, TL2-018). The machine knows touches only through ``consume`` (live:
-replayed from the Signal ledger; backtest: the bar model), so replaying the same bars with
-the same consumptions always gives the same states and ids.
+2. **Separate Protected and Candidate Swings**:
+   - At most one ``Protected`` (Protected HL in UP / Protected LH in DOWN) and at most one
+     ``Candidate`` (Candidate HL in UP / Candidate LH in DOWN) per cycle.
+   - ``Protected`` is the official structural protection level; changes ONLY when a Candidate
+     is confirmed by a closed candle breaking past the active extreme (HH / LL).
+   - ``Candidate`` awaits breakout confirmation and is NEVER used for Dow invalidation.
+
+3. **Cycle progression (owner A1)**:
+   - After a breakout promotes ``Candidate -> Protected``, the machine enters
+     ``seeking_extreme`` and waits for a new 3-bar Swing High strictly above the broken HH
+     (UP) / Swing Low strictly below the broken LL (DOWN) before accepting the next Candidate.
+   - Once the new extreme forms, higher Swing Highs (UP) / lower Swing Lows (DOWN) extend it
+     until a pullback Candidate forms.
+   - While tracking a Candidate HL in UP: higher or equal Swing Lows (e.g. ``C*``) are
+     ignored; strictly lower Swing Lows update the Candidate. Symmetric in DOWN.
+   - A closed candle breaking the active extreme promotes ``Candidate -> Protected``.
+
+4. **Dow Invalidation (0.1 % close break, owner A3)**:
+   - UP is invalidated ONLY when ``Close < Protected_HL * (1 - dow_break_pct)`` (strict at
+     tick precision). DOWN is symmetric: ``Close > Protected_LH * (1 + dow_break_pct)``.
+   - Breaking a Candidate without breaking Protected keeps Dow intact.
+   - Wicks piercing Protected without a qualifying Close do not invalidate Dow.
+   - Invalidation transitions to ``NEUTRAL`` (never directly UP <-> DOWN), clears old
+     Protected/Candidate, invalidates live trendlines of the broken direction, and resets
+     ``StructureBootstrap`` (seeding the opposite wave origin ``B`` if a post-protected
+     extreme formed, so wave ``B -> C`` sets up the reversal without skipping NEUTRAL).
+
+5. **Trendline lifecycle (owner A2, A5)**:
+   - Initial bootstrap cycle ``A-B-C``: NO line while ``C`` is a bootstrap Candidate; draw
+     ``A-C`` when Close breaks ``B`` (confirming ``C`` as Protected).
+   - Subsequent cycles ``C-D-E``: draw ``C-E`` IMMEDIATELY when Candidate ``E`` forms
+     (superseding ``A-C``) without waiting for Close > ``D``.
+   - If a deeper Candidate ``E2`` forms before breaking ``D``: update endpoint to ``E2``
+     (superseding ``C-E``). If ``E2 <= Protected`` (UP) / ``>= Protected`` (DOWN) without
+     breaking Dow, keep ``E2`` as Candidate but draw NO flat/reverse-sloped line (A2).
+   - When Close breaks ``D`` confirming ``E`` as Protected: keep ``C-E`` unchanged.
+   - Existing ACTIVE lines (created on an earlier bar) become ``WEAKENED`` if a closed bar
+     has its entire body beyond the line (wicks ignored; stops Entry, Dow unchanged).
+   - Approach arming follows TL2-019 unchanged.
 """
 
 from __future__ import annotations
@@ -34,10 +61,12 @@ import pandas as pd
 from gold_forecast.strategy.dow.models import StructureLabel
 from gold_forecast.strategy.swing.equality import normalized_difference
 from gold_forecast.strategy.swing.models import PivotKind
+from gold_forecast.strategy.tl.bootstrap import BootstrapConfirmation, StructureBootstrap
 from gold_forecast.strategy.tl.models import (
     Approach,
     BarState,
     BodySwing,
+    CandidateLevel,
     DowTrend,
     LineDirection,
     LineStatus,
@@ -80,12 +109,7 @@ class _Line:
 
 
 class TlMachine:
-    """Bar-by-bar strategy state of one closed-bar series (see module docstring).
-
-    ``frame``: closed bars from the analysis anchor (index = open time, UTC). ``atr`` /
-    ``spreads``: ATR14 (SWING-016, may use bars before the anchor) and the bar spread in price
-    units, aligned with ``frame``. ``consumed``: approach id -> touch time (Signal ledger).
-    """
+    """Bar-by-bar Dow + Trendline state machine on one closed-bar series."""
 
     def __init__(
         self,
@@ -120,10 +144,20 @@ class TlMachine:
         self.consumed: dict[str, pd.Timestamp] = dict(consumed or {})
         self.n = n
         self.next_index = 0
+
+        # Dow structure state (Protected and Candidate kept strictly separate)
         self.trend = DowTrend.NEUTRAL
         self.trend_since: pd.Timestamp | None = None
         self.protected: ProtectedLevel | None = None
+        self.candidate: CandidateLevel | None = None
+        self.extreme: BodySwing | None = None
+        self.break_target: BodySwing | None = None
+        self.seeking_extreme: bool = False
+        self.last_opposite_swing: BodySwing | None = None
         self.last_invalidation: int | None = None
+        self.bootstrap = StructureBootstrap()
+
+        # Audit / Risk / Trendline collections
         self.sequence: tuple[SequenceSwing, ...] = ()
         self.swings: list[BodySwing] = []
         self.lines: dict[str, _Line] = {}
@@ -157,9 +191,9 @@ class TlMachine:
         if i >= self.n:
             raise IndexError("no bar left")
         self._invalidation(i)
-        self._swings(i)
+        detected = self._detect_swings(i)
         self._existing_lines(i)
-        self._new_lines(i)
+        self._update_structure(i, detected)
         self._arm(i)
         state = BarState(
             index=i,
@@ -179,12 +213,15 @@ class TlMachine:
                 for ap in rec.approaches
                 if ap.live_at(self.close_times[i])
             ),
+            candidate=self.candidate,
+            extreme=self.extreme,
+            seeking_extreme=self.seeking_extreme,
         )
         self.states.append(state)
         self.next_index = i + 1
         return state
 
-    # -- 1. Dow invalidation ----------------------------------------------------------------
+    # -- 1. Dow invalidation (Protected Swing ONLY, 0.1 % close threshold) ----------------
     def _invalidation(self, i: int) -> None:
         p, pct, close = self.protected, self.settings.dow_break_pct, float(self.closes[i])
         if p is None or self.trend is DowTrend.NEUTRAL:
@@ -197,9 +234,21 @@ class TlMachine:
         if not broken:
             return
         old = self.trend
+        seed_down_a = self.last_opposite_swing if old is DowTrend.UP else None
+        seed_up_a = self.last_opposite_swing if old is DowTrend.DOWN else None
         self._set_trend(DowTrend.NEUTRAL, i)
         self.last_invalidation = i
         self.protected = None
+        self.candidate = None
+        self.extreme = None
+        self.break_target = None
+        self.seeking_extreme = False
+        self.last_opposite_swing = None
+        self.bootstrap.reset(
+            invalidation_bar=i,
+            seed_down_a=seed_down_a,
+            seed_up_a=seed_up_a,
+        )
         self.events.append(
             {"bar_index": i, "event": f"DOW_{old.value}_INVALIDATED", "protected": p.to_dict()}
         )
@@ -208,11 +257,11 @@ class TlMachine:
             if rec.line.direction is direction and not rec.status.terminal:
                 self._change(rec, LineStatus.INVALIDATED, i, "dow_protected_break")
 
-    # -- 2. swings, sequence, Dow ---------------------------------------------------------------
-    def _swings(self, i: int) -> None:
+    # -- 2. 3-bar body swing detection (Candidate input only) -----------------------------
+    def _detect_swings(self, i: int) -> list[BodySwing]:
         j = i - 1
         if j < 1:
-            return
+            return []
         found: list[BodySwing] = []
         t = self.tick
         bh, bl = self.body_high, self.body_low
@@ -220,12 +269,11 @@ class TlMachine:
             found.append(self._swing(PivotKind.HIGH, j, i))
         if above(bl[j - 1], bl[j], t) and above(bl[i], bl[j], t):
             found.append(self._swing(PivotKind.LOW, j, i))
-        if len(found) == 2 and self.sequence and self.sequence[-1].kind is PivotKind.HIGH:
-            found.reverse()  # outside bar: continue the alternation (LOW after a HIGH)
+        if len(found) == 2 and self.trend is DowTrend.DOWN:
+            found.reverse()  # deterministic order: LOW then HIGH in DOWN
         for s in found:
             self.swings.append(s)
-            self._add_to_sequence(s)
-            self._evaluate_trend(i)
+        return found
 
     def _swing(self, kind: PivotKind, j: int, i: int) -> BodySwing:
         high = kind is PivotKind.HIGH
@@ -241,88 +289,7 @@ class TlMachine:
             confirmed_at=self.close_times[i],
         )
 
-    def _label(self, s: BodySwing, previous: BodySwing | None) -> tuple[StructureLabel, str | None]:
-        if previous is None:
-            return StructureLabel.FIRST, None
-        diff = normalized_difference(s.body_price, previous.body_price, self.tick)
-        if diff > 0:
-            return _HIGHER[s.kind], previous.swing_id
-        if diff < 0:
-            return _LOWER[s.kind], previous.swing_id
-        return _EQUAL[s.kind], previous.swing_id
-
-    def _add_to_sequence(self, s: BodySwing) -> None:
-        seq = list(self.sequence)
-        if seq and seq[-1].kind is s.kind:
-            last = seq[-1].swing
-            diff = normalized_difference(s.body_price, last.body_price, self.tick)
-            more_extreme = diff >= 0 if s.kind is PivotKind.HIGH else diff <= 0
-            if not more_extreme:
-                return  # a less extreme same-kind swing does not enter the sequence
-            seq.pop()  # TL2-004: keep the more extreme, the later one on a tie
-        previous = next((x.swing for x in reversed(seq) if x.kind is s.kind), None)
-        label, ref = self._label(s, previous)
-        number = seq[-1].sequence + 1 if seq else 0
-        seq.append(SequenceSwing(s, label, ref, number))
-        self.sequence = tuple(seq)
-
-    def _latest(self, kind: PivotKind) -> tuple[int, SequenceSwing] | None:
-        for k in range(len(self.sequence) - 1, -1, -1):
-            if self.sequence[k].kind is kind:
-                return k, self.sequence[k]
-        return None
-
-    def _protection_for(self, trend: DowTrend, i: int) -> ProtectedLevel | None:
-        """UP: swing low directly preceding the latest HH; DOWN: high before the latest LL."""
-        kind = PivotKind.HIGH if trend is DowTrend.UP else PivotKind.LOW
-        found = self._latest(kind)
-        if found is None or found[0] == 0:
-            return None
-        k, extreme = found
-        before = self.sequence[k - 1].swing
-        return ProtectedLevel(
-            swing=before,
-            role="PROTECTED_HL" if trend is DowTrend.UP else "PROTECTED_LH",
-            led_to_swing_id=extreme.swing.swing_id,
-            designated_at=self.close_times[i],
-            designated_index=i,
-        )
-
-    def _evaluate_trend(self, i: int) -> None:
-        high, low = self._latest(PivotKind.HIGH), self._latest(PivotKind.LOW)
-        if high is None or low is None:
-            return
-        h, lo = high[1], low[1]
-        if self.trend is DowTrend.NEUTRAL:
-            completing = max(h.swing.confirmed_index, lo.swing.confirmed_index)
-            fresh = self.last_invalidation is None or completing > self.last_invalidation
-            if not fresh:
-                return  # TL2-008: a new trend needs structure confirmed after the break
-            if h.label is StructureLabel.HH and lo.label is StructureLabel.HL:
-                self._set_trend(DowTrend.UP, i)
-            elif h.label is StructureLabel.LH and lo.label is StructureLabel.LL:
-                self._set_trend(DowTrend.DOWN, i)
-            else:
-                return
-            self.protected = self._protection_for(self.trend, i)
-            self.events.append({"bar_index": i, "event": f"DOW_{self.trend.value}"})
-            return
-        extreme = h if self.trend is DowTrend.UP else lo
-        wanted = StructureLabel.HH if self.trend is DowTrend.UP else StructureLabel.LL
-        if extreme.label is wanted:
-            new = self._protection_for(self.trend, i)
-            if new is not None and (
-                self.protected is None
-                or new.swing.swing_id != self.protected.swing.swing_id
-                or new.led_to_swing_id != self.protected.led_to_swing_id
-            ):
-                self.protected = new
-
-    def _set_trend(self, trend: DowTrend, i: int) -> None:
-        self.trend = trend
-        self.trend_since = self.close_times[i]
-
-    # -- 3. existing lines ----------------------------------------------------------------------
+    # -- 3. Existing trendlines (WEAKENED check on bars after creation) -------------------
     def _existing_lines(self, i: int) -> None:
         t = self.tick
         for rec in self.lines.values():
@@ -342,31 +309,324 @@ class TlMachine:
             if pierced:
                 self._change(rec, LineStatus.WEAKENED, i, "close_body_beyond_line")
 
-    # -- 4. new lines ---------------------------------------------------------------------------
-    def _new_lines(self, i: int) -> None:
-        self._try_line(LineDirection.BULLISH, i)
-        self._try_line(LineDirection.BEARISH, i)
+    # -- 4. Protected / Candidate Dow structure and Trendline creation --------------------
+    def _update_structure(self, i: int, detected: list[BodySwing]) -> None:
+        if self.trend is DowTrend.NEUTRAL:
+            for s in detected:
+                self.bootstrap.on_swing(s, self.tick)
+            confirmed = self.bootstrap.check_breakout(i, float(self.closes[i]), self.tick)
+            if confirmed is not None:
+                self._enter_trend(confirmed, i)
+            return
+        if self.trend is DowTrend.UP:
+            self._step_up(i, detected)
+        else:
+            self._step_down(i, detected)
 
-    def _try_line(self, direction: LineDirection, i: int) -> None:
-        bull = direction is LineDirection.BULLISH
-        if self.trend is (DowTrend.DOWN if bull else DowTrend.UP):
-            return  # a line against the Dow is never born (TL2-016)
-        kind = PivotKind.LOW if bull else PivotKind.HIGH
-        idx = [k for k, x in enumerate(self.sequence) if x.kind is kind]
-        if len(idx) < 2:
-            return
-        ka, kc = idx[-2], idx[-1]
-        if kc - ka != 2:
-            return
-        a, b, c = (self.sequence[k].swing for k in (ka, ka + 1, kc))
-        if (a.swing_id, c.swing_id) in self.used_pairs or c.confirmed_index > i:
-            return
-        t, close = self.tick, float(self.closes[i])
-        if bull and not (above(c.body_price, a.body_price, t) and above(close, b.body_price, t)):
-            return
-        if not bull and not (
-            above(a.body_price, c.body_price, t) and above(b.body_price, close, t)
+    def _enter_trend(self, conf: BootstrapConfirmation, i: int) -> None:
+        """Transition NEUTRAL -> UP or DOWN on breakout past B; draw initial A-C line."""
+        bull = conf.trend is DowTrend.UP
+        self._set_trend(conf.trend, i)
+        # Defensive: invalidate any lingering opposite-direction line
+        opp_dir = LineDirection.BEARISH if bull else LineDirection.BULLISH
+        for rec in self.lines.values():
+            if rec.line.direction is opp_dir and not rec.status.terminal:
+                self._change(rec, LineStatus.INVALIDATED, i, "dow_opposite_direction")
+
+        role = "PROTECTED_HL" if bull else "PROTECTED_LH"
+        self.protected = ProtectedLevel(
+            swing=conf.protected_c,
+            role=role,
+            led_to_swing_id=conf.pivot_b.swing_id,
+            designated_at=self.close_times[i],
+            designated_index=i,
+        )
+        self.candidate = None
+        self.extreme = None
+        self.break_target = conf.pivot_b
+        self.seeking_extreme = True
+        self.last_opposite_swing = None
+        self.bootstrap.clear()
+
+        self._append_structural(conf.anchor_a)
+        self._append_structural(conf.pivot_b)
+        self._append_structural(conf.protected_c)
+
+        direction = LineDirection.BULLISH if bull else LineDirection.BEARISH
+        self._create_line(
+            direction,
+            a=conf.anchor_a,
+            b=conf.pivot_b,
+            c=conf.protected_c,
+            i=i,
+            reason="initial_candidate_confirmed",
+        )
+        self.events.append(
+            {
+                "bar_index": i,
+                "event": f"DOW_{conf.trend.value}",
+                "protected": self.protected.to_dict(),
+            }
+        )
+
+    def _step_up(self, i: int, detected: list[BodySwing]) -> None:
+        assert self.protected is not None
+        t = self.tick
+        for s in detected:
+            if (
+                s.kind is PivotKind.HIGH
+                and s.bar_index > self.protected.swing.bar_index
+                and (
+                    self.last_opposite_swing is None
+                    or above(s.body_price, self.last_opposite_swing.body_price, t)
+                )
+            ):
+                self.last_opposite_swing = s
+
+            if s.kind is PivotKind.HIGH:
+                if self.seeking_extreme:
+                    if (
+                        self.break_target is not None
+                        and s.bar_index > self.protected.swing.bar_index
+                        and above(s.body_price, self.break_target.body_price, t)
+                    ):
+                        self.extreme = s
+                        self.seeking_extreme = False
+                        self._append_structural(s)
+                        self.events.append(
+                            {"bar_index": i, "event": "DOW_HH_FORMED", "swing": s.to_dict()}
+                        )
+                elif self.candidate is None and (
+                    self.extreme is None or above(s.body_price, self.extreme.body_price, t)
+                ):
+                    self.extreme = s
+                    self._append_structural(s, replace_same_kind=True)
+                    self.events.append(
+                        {"bar_index": i, "event": "DOW_HH_EXTENDED", "swing": s.to_dict()}
+                    )
+                # Else: intermediate Swing High while Candidate HL is active -> ignore.
+            else:
+                if (
+                    not self.seeking_extreme
+                    and self.extreme is not None
+                    and s.bar_index > self.extreme.bar_index
+                ):
+                    if self.candidate is None:
+                        self.candidate = CandidateLevel(
+                            swing=s,
+                            role="CANDIDATE_HL",
+                            against_swing_id=self.extreme.swing_id,
+                            formed_at=self.close_times[i],
+                            formed_index=i,
+                        )
+                        self.events.append(
+                            {
+                                "bar_index": i,
+                                "event": "CANDIDATE_HL_SET",
+                                "candidate": self.candidate.to_dict(),
+                            }
+                        )
+                        self._on_candidate_trendline(
+                            LineDirection.BULLISH, i, reason="candidate_formed_line"
+                        )
+                    elif above(self.candidate.swing.body_price, s.body_price, t):
+                        self.candidate = CandidateLevel(
+                            swing=s,
+                            role="CANDIDATE_HL",
+                            against_swing_id=self.extreme.swing_id,
+                            formed_at=self.close_times[i],
+                            formed_index=i,
+                        )
+                        self.events.append(
+                            {
+                                "bar_index": i,
+                                "event": "CANDIDATE_HL_UPDATED",
+                                "candidate": self.candidate.to_dict(),
+                            }
+                        )
+                        self._on_candidate_trendline(
+                            LineDirection.BULLISH, i, reason="candidate_updated_line"
+                        )
+                    # Else: higher or equal Swing Low (e.g. C*) -> ignore, keep Candidate.
+
+        # Breakout confirmation: Close > active HH promotes Candidate HL -> Protected HL.
+        # Keep the existing C-E trendline untouched.
+        if (
+            self.candidate is not None
+            and self.extreme is not None
+            and above(float(self.closes[i]), self.extreme.body_price, t)
         ):
+            promoted = self.candidate.swing
+            broken_hh = self.extreme
+            self.protected = ProtectedLevel(
+                swing=promoted,
+                role="PROTECTED_HL",
+                led_to_swing_id=broken_hh.swing_id,
+                designated_at=self.close_times[i],
+                designated_index=i,
+            )
+            self.candidate = None
+            self.break_target = broken_hh
+            self.extreme = None
+            self.seeking_extreme = True
+            self.last_opposite_swing = None
+            self._append_structural(promoted)
+            self.events.append(
+                {
+                    "bar_index": i,
+                    "event": "PROTECTED_HL_CONFIRMED",
+                    "protected": self.protected.to_dict(),
+                }
+            )
+
+    def _step_down(self, i: int, detected: list[BodySwing]) -> None:
+        assert self.protected is not None
+        t = self.tick
+        for s in detected:
+            if (
+                s.kind is PivotKind.LOW
+                and s.bar_index > self.protected.swing.bar_index
+                and (
+                    self.last_opposite_swing is None
+                    or above(self.last_opposite_swing.body_price, s.body_price, t)
+                )
+            ):
+                self.last_opposite_swing = s
+
+            if s.kind is PivotKind.LOW:
+                if self.seeking_extreme:
+                    if (
+                        self.break_target is not None
+                        and s.bar_index > self.protected.swing.bar_index
+                        and above(self.break_target.body_price, s.body_price, t)
+                    ):
+                        self.extreme = s
+                        self.seeking_extreme = False
+                        self._append_structural(s)
+                        self.events.append(
+                            {"bar_index": i, "event": "DOW_LL_FORMED", "swing": s.to_dict()}
+                        )
+                elif self.candidate is None and (
+                    self.extreme is None or above(self.extreme.body_price, s.body_price, t)
+                ):
+                    self.extreme = s
+                    self._append_structural(s, replace_same_kind=True)
+                    self.events.append(
+                        {"bar_index": i, "event": "DOW_LL_EXTENDED", "swing": s.to_dict()}
+                    )
+                # Else: intermediate Swing Low while Candidate LH is active -> ignore.
+            else:
+                if (
+                    not self.seeking_extreme
+                    and self.extreme is not None
+                    and s.bar_index > self.extreme.bar_index
+                ):
+                    if self.candidate is None:
+                        self.candidate = CandidateLevel(
+                            swing=s,
+                            role="CANDIDATE_LH",
+                            against_swing_id=self.extreme.swing_id,
+                            formed_at=self.close_times[i],
+                            formed_index=i,
+                        )
+                        self.events.append(
+                            {
+                                "bar_index": i,
+                                "event": "CANDIDATE_LH_SET",
+                                "candidate": self.candidate.to_dict(),
+                            }
+                        )
+                        self._on_candidate_trendline(
+                            LineDirection.BEARISH, i, reason="candidate_formed_line"
+                        )
+                    elif above(s.body_price, self.candidate.swing.body_price, t):
+                        self.candidate = CandidateLevel(
+                            swing=s,
+                            role="CANDIDATE_LH",
+                            against_swing_id=self.extreme.swing_id,
+                            formed_at=self.close_times[i],
+                            formed_index=i,
+                        )
+                        self.events.append(
+                            {
+                                "bar_index": i,
+                                "event": "CANDIDATE_LH_UPDATED",
+                                "candidate": self.candidate.to_dict(),
+                            }
+                        )
+                        self._on_candidate_trendline(
+                            LineDirection.BEARISH, i, reason="candidate_updated_line"
+                        )
+                    # Else: lower or equal Swing High -> ignore, keep Candidate.
+
+        # Breakout confirmation: Close < active LL promotes Candidate LH -> Protected LH.
+        # Keep the existing C-E trendline untouched.
+        if (
+            self.candidate is not None
+            and self.extreme is not None
+            and above(self.extreme.body_price, float(self.closes[i]), t)
+        ):
+            promoted = self.candidate.swing
+            broken_ll = self.extreme
+            self.protected = ProtectedLevel(
+                swing=promoted,
+                role="PROTECTED_LH",
+                led_to_swing_id=broken_ll.swing_id,
+                designated_at=self.close_times[i],
+                designated_index=i,
+            )
+            self.candidate = None
+            self.break_target = broken_ll
+            self.extreme = None
+            self.seeking_extreme = True
+            self.last_opposite_swing = None
+            self._append_structural(promoted)
+            self.events.append(
+                {
+                    "bar_index": i,
+                    "event": "PROTECTED_LH_CONFIRMED",
+                    "protected": self.protected.to_dict(),
+                }
+            )
+
+    def _on_candidate_trendline(self, direction: LineDirection, i: int, *, reason: str) -> None:
+        """Immediately draw/update Protected -> Candidate line (or deactivate if reverse slope)."""
+        assert (
+            self.protected is not None and self.extreme is not None and self.candidate is not None
+        )
+        a = self.protected.swing
+        b = self.extreme
+        c = self.candidate.swing
+        bull = direction is LineDirection.BULLISH
+        valid_slope = (
+            above(c.body_price, a.body_price, self.tick)
+            if bull
+            else above(a.body_price, c.body_price, self.tick)
+        )
+        if not valid_slope:
+            # Owner A2: Candidate at or beyond Protected without breaking Dow 0.1 % ->
+            # keep Candidate, supersede prior line, do NOT draw a flat/reverse-sloped line.
+            for rec in self.lines.values():
+                if rec.line.direction is direction and not rec.status.terminal:
+                    self._change(
+                        rec, LineStatus.SUPERSEDED, i, "candidate_beyond_protected_no_line"
+                    )
+            return
+        self._create_line(direction, a=a, b=b, c=c, i=i, reason=reason)
+
+    def _create_line(
+        self,
+        direction: LineDirection,
+        *,
+        a: BodySwing,
+        b: BodySwing,
+        c: BodySwing,
+        i: int,
+        reason: str,
+    ) -> None:
+        if (a.swing_id, c.swing_id) in self.used_pairs:
+            return
+        if c.bar_index <= a.bar_index:
             return
         self.used_pairs.add((a.swing_id, c.swing_id))
         created = self.close_times[i]
@@ -383,11 +643,40 @@ class TlMachine:
             d_time=self.open_times[i],
             created_at=created,
         )
-        born = StatusChange(LineStatus.ACTIVE, created, i, "abcd_break_of_b")
+        born = StatusChange(LineStatus.ACTIVE, created, i, reason)
         self.lines[line.line_id] = _Line(line, [born])
-        self.events.append({"bar_index": i, "event": "LINE_CREATED", "line_id": line.line_id})
+        self.events.append(
+            {"bar_index": i, "event": "LINE_CREATED", "line_id": line.line_id, "reason": reason}
+        )
 
-    # -- 5. approaches --------------------------------------------------------------------------
+    # -- structural sequence (confirmed Dow swings only, for Risk opposing levels) --------
+    def _label(self, s: BodySwing, previous: BodySwing | None) -> tuple[StructureLabel, str | None]:
+        if previous is None:
+            return StructureLabel.FIRST, None
+        diff = normalized_difference(s.body_price, previous.body_price, self.tick)
+        if diff > 0:
+            return _HIGHER[s.kind], previous.swing_id
+        if diff < 0:
+            return _LOWER[s.kind], previous.swing_id
+        return _EQUAL[s.kind], previous.swing_id
+
+    def _append_structural(self, s: BodySwing, *, replace_same_kind: bool = False) -> None:
+        seq = list(self.sequence)
+        if any(x.swing.swing_id == s.swing_id for x in seq):
+            return
+        if replace_same_kind and seq and seq[-1].kind is s.kind:
+            seq.pop()
+        previous = next((x.swing for x in reversed(seq) if x.kind is s.kind), None)
+        label, ref = self._label(s, previous)
+        number = seq[-1].sequence + 1 if seq else 0
+        seq.append(SequenceSwing(s, label, ref, number))
+        self.sequence = tuple(seq)
+
+    def _set_trend(self, trend: DowTrend, i: int) -> None:
+        self.trend = trend
+        self.trend_since = self.close_times[i]
+
+    # -- 5. approaches (TL2-019 unchanged) ------------------------------------------------
     def _arm(self, i: int) -> None:
         t, s = self.tick, self.settings
         for rec in self.lines.values():
@@ -431,7 +720,7 @@ class TlMachine:
             if ap.consumed_at is not None:
                 rec.last_touch_at = ap.consumed_at
 
-    # -- helpers --------------------------------------------------------------------------------
+    # -- helpers --------------------------------------------------------------------------
     def _change(self, rec: _Line, status: LineStatus, i: int, reason: str) -> None:
         if rec.status.terminal or rec.status is status:
             return

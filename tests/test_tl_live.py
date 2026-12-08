@@ -133,15 +133,22 @@ def test_consumed_approach_survives_a_restart_and_needs_a_reset_bar(tmp_path):
     series = make_series(READY, as_of=TOUCH_AT)
     signals, runtime = tmp_path / "signals", tmp_path / "runtime"
     runner_for(series, signals, runtime).run_cycle()
-    later = READY + [110.0, 112.0]  # bar 44 opens before the touch, bar 45 after it
+    # Bar 44 bounces -> bar 43 becomes Candidate E and supersedes A-C with C-E; the consumed
+    # approach of A-C must survive the restart and never re-arm on A-C.
+    later = READY + [110.0, 112.0]
     at = close_time(45) + pd.Timedelta(minutes=1)
     longer = make_series(later, as_of=at)
     runner = runner_for(longer, signals, runtime, at=at, q=quote(at, 200.0))
     runner.run_cycle()
     r = runner._engines.layers.entry_run  # noqa: SLF001 - inspection only
-    (first,) = [a for a in r.approaches_by_id.values() if a.number == 1]
+    ac = r.trendlines[0]
+    (first,) = [a for a in r.approaches_by_id.values() if a.line_id == ac.line_id]
     assert first.consumed_at == TOUCH_AT
-    assert [a.armed_index for a in r.approaches_by_id.values() if a.number == 2] == [45]
+    assert ac.status is LineStatus.SUPERSEDED
+    # And the newly created C-E line arms cleanly on bar 44 (outside C-E + h)
+    ce = r.trendlines[1]
+    assert ce.status is LineStatus.ACTIVE
+    assert [a.armed_index for a in r.approaches_by_id.values() if a.line_id == ce.line_id] == [44]
 
 
 def test_tampered_trendline_store_blocks_the_run(tmp_path):

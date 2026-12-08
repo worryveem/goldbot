@@ -24,7 +24,14 @@ from gold_forecast.runtime.trendline_store import (
 from gold_forecast.signals.models import SignalLedger
 from gold_forecast.strategy.entry.touch import TouchObservation
 from gold_forecast.strategy.risk.settings import RiskSettings
-from gold_forecast.strategy.tl.engine import TlDetection, TlEntryState, TlRunResult, analyze_tl
+from gold_forecast.strategy.tl.engine import (
+    TlDetection,
+    TlEntryState,
+    TlMtfRunResult,
+    TlRunResult,
+    analyze_tl,
+    analyze_tl_mtf,
+)
 from gold_forecast.strategy.tl.risk import TlRiskEngine
 from gold_forecast.strategy.tl.settings import TlStrategySettings
 
@@ -33,12 +40,12 @@ from gold_forecast.strategy.tl.settings import TlStrategySettings
 class TlLayers:
     """Analysis of one cycle (the ``AnalysisLayers`` interface of ``PaperRunner``)."""
 
-    entry_run: TlRunResult
+    entry_run: TlRunResult | TlMtfRunResult
     h1_series: CandleSeries
     spec: SymbolSpecification
 
     @property
-    def dow_run(self) -> TlRunResult:
+    def dow_run(self) -> TlRunResult | TlMtfRunResult:
         return self.entry_run
 
     def make_risk_engine(self, settings: RiskSettings) -> TlRiskEngine:
@@ -72,32 +79,48 @@ class TlLiveAnalyzer:
         manifest: AnalysisManifest,
         settings: TlStrategySettings,
         store: TrendlineStore | None = None,
+        direction_manifest: AnalysisManifest | None = None,
     ) -> None:
         self.spec = spec
         self.manifest = manifest
+        self.direction_manifest = direction_manifest
         self.settings = settings
         self.store = store
         self.ledger_source: Callable[[], SignalLedger] | None = None
 
     def __call__(self, series: CandleSeries, direction: CandleSeries) -> TlLayers:
-        if direction is not series:
-            raise ValueError("the trendline strategy runs on one series (DEC-M15-001)")
         ledger = self.ledger_source() if self.ledger_source is not None else None
-        run = analyze_tl(
-            series,
-            self.spec,
-            settings=self.settings,
-            analysis_start_utc=self.manifest.analysis_start_utc,
-            atr_parity_status=self.manifest.atr_parity_status.value,
-            consumed=consumed_from(ledger),
-        )
+        if self.direction_manifest is None:
+            if direction is not series:
+                raise ValueError("the trendline strategy runs on one series (DEC-M15-001)")
+            run: TlRunResult | TlMtfRunResult = analyze_tl(
+                series,
+                self.spec,
+                settings=self.settings,
+                analysis_start_utc=self.manifest.analysis_start_utc,
+                atr_parity_status=self.manifest.atr_parity_status.value,
+                consumed=consumed_from(ledger),
+            )
+            structure_run = run
+        else:
+            run = analyze_tl_mtf(
+                series,
+                direction,
+                self.spec,
+                settings=self.settings,
+                execution_start_utc=self.manifest.analysis_start_utc,
+                direction_start_utc=self.direction_manifest.analysis_start_utc,
+                atr_parity_status=self.manifest.atr_parity_status.value,
+                consumed=consumed_from(ledger),
+            )
+            structure_run = run.execution
         if self.store is not None and not run.is_blocked:
             try:
-                problems = repaint_problems(run, self.store.load())
+                problems = repaint_problems(structure_run, self.store.load())
             except TrendlineStoreError:
                 problems = ("trendline_store_unreadable",)
             if problems:
                 run = replace(run, problems=run.problems + problems)
             else:
-                self.store.save(run)
+                self.store.save(structure_run)
         return TlLayers(run, series, self.spec)

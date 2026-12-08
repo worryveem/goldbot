@@ -53,7 +53,13 @@ from gold_forecast.strategy.risk.levels import (
     plan_targets,
     resolve_stop_reference,
 )
-from gold_forecast.strategy.risk.models import RejectReason, RiskPlan, RiskStatus, plan_id
+from gold_forecast.strategy.risk.models import (
+    RejectReason,
+    RiskPlan,
+    RiskStatus,
+    StopReference,
+    plan_id,
+)
 from gold_forecast.strategy.risk.pre_entry import reached_before_entry
 from gold_forecast.strategy.risk.pricing import (
     CostModel,
@@ -359,13 +365,18 @@ class _Assessment:
         elif structure.trend_state is not want:
             self.reject(RejectReason.DOW_NOT_ALIGNED, f"dow={structure.trend_state.value}")
 
+    def _resolve_stop(self, ref: Any, structure: Any) -> StopReference | None:
+        return resolve_stop_reference(
+            self.t.side, self.t.entry_low, self.t.entry_high, structure, self.tick
+        )
+
     def _prices(self, ref: EntryCandidate, idx: int) -> None:
         """Stop, targets, costs, R:R and the pre-entry check."""
         e, t, s, tick, f = self.e, self.t, self.s, self.tick, self.f
         side, atr, spread = t.side, ref.atr14, t.spread_used
         entry = worst_entry(side, t.entry_low, t.entry_high)  # RISK-003
         structure = e._dow.structure_at(t.state_as_of)
-        stop = resolve_stop_reference(side, t.entry_low, t.entry_high, structure, tick)
+        stop = self._resolve_stop(ref, structure)
         if stop is None:
             self.reject(RejectReason.NO_STOP_REFERENCE)
             return

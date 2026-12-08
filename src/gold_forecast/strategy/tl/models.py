@@ -124,10 +124,11 @@ class SequenceSwing:
 
 @dataclass(frozen=True)
 class ProtectedLevel:
-    """Protected HL (Dow UP) / LH (Dow DOWN) of TL2-006.
+    """Protected HL (Dow UP) / Protected LH (Dow DOWN).
 
-    ``swing`` = the swing low directly preceding the latest HH (UP) / swing high directly
-    preceding the latest LL (DOWN); ``designated_at`` = confirmation of that HH / LL.
+    Official structural protection level: used for Dow invalidation (0.1 % close break).
+    Updated ONLY when a Candidate HL / LH is confirmed by a closed bar breaking the old
+    HH / LL.
     """
 
     swing: BodySwing
@@ -147,6 +148,35 @@ class ProtectedLevel:
             "swing": self.swing.to_dict(),
             "led_to_swing_id": self.led_to_swing_id,
             "designated_at": _iso(self.designated_at),
+        }
+
+
+@dataclass(frozen=True)
+class CandidateLevel:
+    """Candidate HL (Dow UP) / Candidate LH (Dow DOWN) awaiting breakout confirmation.
+
+    Never used for Dow invalidation; never automatically treated as a Protected Swing.
+    At most one Candidate exists per HH / LL cycle.
+    """
+
+    swing: BodySwing
+    role: str  # CANDIDATE_HL / CANDIDATE_LH
+    against_swing_id: str
+    formed_at: pd.Timestamp
+    formed_index: int
+
+    @property
+    def candidate_id(self) -> str:
+        return f"cand_{short_hash(self.role, self.swing.swing_id, self.against_swing_id)}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "candidate_id": self.candidate_id,
+            "role": self.role,
+            "swing": self.swing.to_dict(),
+            "against_swing_id": self.against_swing_id,
+            "formed_at": _iso(self.formed_at),
+            "formed_index": self.formed_index,
         }
 
 
@@ -186,6 +216,11 @@ class Trendline:
     d_time: pd.Timestamp
     created_at: pd.Timestamp
     history: tuple[StatusChange, ...] = field(default=())
+
+    @property
+    def endpoint(self) -> BodySwing:
+        """The second anchor ``c`` of the trendline (SL wick reference)."""
+        return self.c
 
     @property
     def slope(self) -> float:
@@ -306,3 +341,6 @@ class BarState:
     sequence: tuple[SequenceSwing, ...]
     live_lines: tuple[tuple[str, LineStatus], ...]
     approaches: tuple[Approach, ...]
+    candidate: CandidateLevel | None = None
+    extreme: BodySwing | None = None
+    seeking_extreme: bool = False

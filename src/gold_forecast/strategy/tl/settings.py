@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from gold_forecast.config import load_strategy_config
-from gold_forecast.market_data.models import EXECUTION_TIMEFRAMES, Timeframe
+from gold_forecast.market_data.models import Timeframe
 
-RULE_VERSION = "TL2-1.0"
-ALGORITHM_ID = "tl2_body3_abcd_v1"
+RULE_VERSION = "TL2-2.0"
+ALGORITHM_ID = "tl2_protected_candidate_v2"
 SECTION = "trendline_strategy"
 
 LOCKED_SWING = "body_3_bar"  # TL2-001...003
@@ -63,8 +63,8 @@ class TlStrategySettings:
     algorithm_id: str = ALGORITHM_ID
 
     def __post_init__(self) -> None:
-        if not isinstance(self.timeframe, Timeframe) or self.timeframe not in EXECUTION_TIMEFRAMES:
-            raise TlConfigError(f"timeframe must be an execution timeframe, got {self.timeframe!r}")
+        if not isinstance(self.timeframe, Timeframe):
+            raise TlConfigError(f"timeframe must be a Timeframe, got {self.timeframe!r}")
         pct = self.dow_break_pct
         if isinstance(pct, bool) or not isinstance(pct, int | float):
             raise TlConfigError("dow_break_pct must be a number")

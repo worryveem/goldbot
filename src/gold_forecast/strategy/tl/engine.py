@@ -358,6 +358,11 @@ class TlRunResult:
                 "protected": None
                 if bar is None or bar.protected is None
                 else bar.protected.to_dict(),
+                "candidate": None
+                if bar is None or bar.candidate is None
+                else bar.candidate.to_dict(),
+                "extreme": None if bar is None or bar.extreme is None else bar.extreme.to_dict(),
+                "seeking_extreme": False if bar is None else bar.seeking_extreme,
             },
             "armed_approaches": live,
             "lines_total": len(self.trendlines),
@@ -556,3 +561,210 @@ def _bar_touch(
         window_end=close_k,
         price_basis=basis,
     )
+
+
+@dataclass(frozen=True)
+class TlMtfEntryState(TlEntryState):
+    """Execution-timeframe state paired with a higher-timeframe Dow filter (ENTRY-006)."""
+
+    direction_trend: DowTrend = DowTrend.NEUTRAL
+
+    @property
+    def h4_trend(self) -> TrendState:
+        """Direction-timeframe Dow read by Signal / Risk (e.g. H4 for H1)."""
+        return self.direction_trend.trend_state
+
+
+@dataclass(frozen=True)
+class TlMtfRunResult:
+    """Two-timeframe run: execution structure (e.g. H1) filtered by direction Dow (e.g. H4)."""
+
+    execution: TlRunResult
+    direction: TlRunResult
+    problems: tuple[str, ...] = ()
+
+    @property
+    def symbol(self) -> str:
+        return self.execution.symbol
+
+    @property
+    def timeframe(self) -> Timeframe:
+        return self.execution.timeframe
+
+    @property
+    def tick_size(self) -> float:
+        return self.execution.tick_size
+
+    @property
+    def price_basis(self) -> str:
+        return self.execution.price_basis
+
+    @property
+    def analysis_start_utc(self) -> pd.Timestamp | None:
+        return self.execution.analysis_start_utc
+
+    @property
+    def observed_until(self) -> pd.Timestamp:
+        return self.execution.observed_until
+
+    @property
+    def atr_parity_status(self) -> str:
+        return self.execution.atr_parity_status
+
+    @property
+    def open_times(self) -> pd.DatetimeIndex:
+        return self.execution.open_times
+
+    @property
+    def states(self) -> tuple[BarState, ...]:
+        return self.execution.states
+
+    @property
+    def trendlines(self) -> tuple[Trendline, ...]:
+        return self.execution.trendlines
+
+    @property
+    def approaches_by_id(self) -> Mapping[str, Approach]:
+        return self.execution.approaches_by_id
+
+    @property
+    def events(self) -> tuple[dict, ...]:
+        return self.execution.events
+
+    @property
+    def is_blocked(self) -> bool:
+        return bool(self.problems or self.execution.is_blocked or self.direction.is_blocked)
+
+    @property
+    def config_hash(self) -> str:
+        return short_hash("tl_mtf", self.execution.config_hash, self.direction.config_hash)
+
+    @property
+    def bars_processed(self) -> int:
+        return self.execution.bars_processed
+
+    @property
+    def bar(self) -> pd.Timedelta:
+        return self.execution.bar
+
+    def close_time(self, i: int) -> pd.Timestamp:
+        return self.execution.close_time(i)
+
+    def last_index_at(self, t: pd.Timestamp) -> int:
+        return self.execution.last_index_at(t)
+
+    def line(self, line_id: str) -> Trendline:
+        return self.execution.line(line_id)
+
+    def approach(self, approach_id: str) -> Approach | None:
+        return self.execution.approach(approach_id)
+
+    def direction_trend_at(self, t: pd.Timestamp) -> DowTrend:
+        """Direction-timeframe Dow from bars closed at or before ``t`` (no look-ahead)."""
+        if self.direction.is_blocked:
+            return DowTrend.NEUTRAL
+        idx = self.direction.last_index_at(t)
+        if idx < 0:
+            return DowTrend.NEUTRAL
+        return self.direction.states[idx].trend
+
+    def state_at(self, t: pd.Timestamp, *, history: bool = False) -> TlMtfEntryState:
+        base = self.execution.state_at(t, history=history)
+        status = EntryStatus.BLOCKED if self.is_blocked else base.status
+        dir_trend = DowTrend.NEUTRAL if self.is_blocked else self.direction_trend_at(base.as_of)
+        return TlMtfEntryState(
+            as_of=base.as_of,
+            index=base.index,
+            bar=None if self.is_blocked else base.bar,
+            status=status,
+            direction_trend=dir_trend,
+        )
+
+    @property
+    def state(self) -> TlMtfEntryState:
+        return self.state_at(self.observed_until)
+
+    def structure_at(self, t: pd.Timestamp) -> RiskStructureView:
+        return self.execution.structure_at(t)
+
+    @property
+    def structure(self) -> RiskStructureView:
+        return self.execution.structure
+
+    def tradable(self, state: TlMtfEntryState) -> list[tuple[Approach, Trendline]]:
+        """Armed approaches of ACTIVE lines aligned with both execution and direction Dow."""
+        if self.is_blocked or state.bar is None:
+            return []
+        return [
+            (ap, line)
+            for ap, line in self.execution.tradable(state)
+            if line.direction.trend is state.direction_trend
+        ]
+
+    def detect_quote_touches(
+        self,
+        state: TlMtfEntryState,
+        observation: TouchObservation,
+        decided: frozenset[str] = frozenset(),
+    ) -> TlDetection:
+        if (
+            self.is_blocked
+            or not observation.usable
+            or observation.kind is not ObservationKind.QUOTE
+            or state.bar is None
+            or observation.observed_at < state.as_of
+        ):
+            return TlDetection(())
+        x = state.index + 1 + (observation.observed_at - state.as_of) / self.bar
+        events = []
+        for ap, line in self.tradable(state):
+            if ap.approach_id in decided:
+                continue
+            value = line.value_at(x)
+            event = self.execution._touch(ap, line, value, observation, state, x)
+            if event is not None:
+                events.append(event)
+        return TlDetection(tuple(events))
+
+    def to_view(self, max_lines: int = 30) -> dict[str, Any]:
+        view = self.execution.to_view(max_lines=max_lines)
+        dir_bar = self.direction.states[-1] if self.direction.states else None
+        view["direction_filter"] = {
+            "timeframe": self.direction.timeframe.value,
+            "trend": None if dir_bar is None else dir_bar.trend.value,
+            "as_of": None if dir_bar is None else dir_bar.as_of.isoformat(),
+        }
+        if self.problems:
+            view["problems"] = list(dict.fromkeys([*view["problems"], *self.problems]))
+        return view
+
+
+def analyze_tl_mtf(
+    execution_series: CandleSeries,
+    direction_series: CandleSeries,
+    spec: SymbolSpecification,
+    *,
+    settings: TlStrategySettings,
+    execution_start_utc: pd.Timestamp,
+    direction_start_utc: pd.Timestamp,
+    atr_parity_status: str = "UNVERIFIED",
+    consumed: Mapping[str, pd.Timestamp] | None = None,
+) -> TlMtfRunResult:
+    """Run the unified Dow + Trendline engine on execution (H1) and direction (H4) series."""
+    exe_run = analyze_tl(
+        execution_series,
+        spec,
+        settings=settings.for_timeframe(execution_series.timeframe),
+        analysis_start_utc=execution_start_utc,
+        atr_parity_status=atr_parity_status,
+        consumed=consumed,
+    )
+    dir_run = analyze_tl(
+        direction_series,
+        spec,
+        settings=settings.for_timeframe(direction_series.timeframe),
+        analysis_start_utc=direction_start_utc,
+        atr_parity_status=atr_parity_status,
+    )
+    problems = tuple(dict.fromkeys([*exe_run.problems, *dir_run.problems]))
+    return TlMtfRunResult(execution=exe_run, direction=dir_run, problems=problems)

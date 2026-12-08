@@ -23,11 +23,13 @@ import numpy as np
 import pandas as pd
 
 from gold_forecast.market_data.models import CandleSeries, SymbolSpecification
+from gold_forecast.strategy.dow.models import StructureLabel
 from gold_forecast.strategy.entry.touch import TouchEvent
 from gold_forecast.strategy.risk.engine import _Assessment
-from gold_forecast.strategy.risk.models import RejectReason, RiskPlan
+from gold_forecast.strategy.risk.levels import _beyond_zone
+from gold_forecast.strategy.risk.models import RejectReason, RiskPlan, StopReference, StopSource
 from gold_forecast.strategy.risk.settings import RiskSettings
-from gold_forecast.strategy.tl.engine import TlRunResult
+from gold_forecast.strategy.tl.engine import TlMtfRunResult, TlRunResult
 from gold_forecast.strategy.tl.models import DowTrend
 from gold_forecast.strategy.trendline.filters import Side
 
@@ -47,7 +49,7 @@ class TlRiskEngine:
     def __init__(
         self,
         *,
-        run: TlRunResult,
+        run: TlRunResult | TlMtfRunResult,
         series: CandleSeries,
         spec: SymbolSpecification,
         settings: RiskSettings,
@@ -139,11 +141,34 @@ class _TlAssessment(_Assessment):
             reference_candidate_id=ap.approach_id,
             setup_created_at=ap.armed_at,
             atr14=ap.atr14,
-            protected_id=None,
+            protected_id=None if state.protected is None else state.protected.protected_id,
         )
         usable = self._validity(ap, alerted)  # type: ignore[arg-type]
         if state.trend is not _WANT[t.side]:
             self.reject(RejectReason.DOW_NOT_ALIGNED, f"dow={state.trend.value}")
+        if isinstance(run, TlMtfRunResult):
+            dir_trend = run.direction_trend_at(t.state_as_of)
+            if dir_trend is not _WANT[t.side]:
+                self.reject(RejectReason.DOW_NOT_ALIGNED, f"direction_dow={dir_trend.value}")
         if not usable:
             return
         self._prices(ap, idx)  # type: ignore[arg-type]
+
+    def _resolve_stop(self, ref, structure) -> StopReference | None:  # noqa: ANN001
+        """SL uses the wick (Low/High) of the active Trendline endpoint (section 10)."""
+        line = self.e._run.line(ref.line_id)
+        ep = line.endpoint
+        side = self.t.side
+        if not _beyond_zone(side, ep.wick_price, self.t.entry_low, self.t.entry_high, self.tick):
+            return None
+        return StopReference(
+            source=StopSource.STRUCTURAL,
+            swing_id=ep.swing_id,
+            kind=ep.kind,
+            label=StructureLabel.HL if side is Side.BUY else StructureLabel.LH,
+            price=ep.wick_price,
+            pivot_time=ep.pivot_time,
+            pivot_bar_index=ep.bar_index,
+            confirmed_at=ep.confirmed_at,
+            protected_id=None,
+        )

@@ -491,6 +491,18 @@ def build_runner(
             runtime_dir=per_timeframe_dir(base, "runtime_dir", exe),
             notifier_factory=notifier_factory,
         )
+    if exe is Timeframe.H1:
+        return build_tl_runner(
+            service,
+            settings,
+            manifests[exe],
+            spec,
+            signals_dir=signals_dir,
+            runtime_dir=per_timeframe_dir(base, "runtime_dir", exe),
+            notifier_factory=notifier_factory,
+            timeframe=Timeframe.H1,
+            direction_manifest=manifests[direction],
+        )
     swing = load_swing_settings()
     config = LivePipelineConfig(
         spec=spec,
@@ -529,26 +541,32 @@ def build_runner(
 def build_tl_runner(
     service: MarketDataService,
     settings: MarketDataSettings,
-    manifest,  # noqa: ANN001 - AnalysisManifest of M15
+    manifest,  # noqa: ANN001 - AnalysisManifest of execution timeframe
     spec,  # noqa: ANN001 - SymbolSpecification
     *,
     signals_dir: Path,
     runtime_dir: Path,
     notifier_factory,  # noqa: ANN001
+    timeframe: Timeframe = Timeframe.M15,
+    direction_manifest=None,  # noqa: ANN001 - optional H4 manifest for H1 MTF filter
 ) -> PaperRunner:
-    """M15 run of the Trendline Strategy V2 (DEC-STRAT-002): closed bars for Swing / Dow /
-    Trendline, realtime quote for the entry, unchanged Risk / Signal / Telegram."""
-    exe = Timeframe.M15
+    """M15 or H1/H4 run of the unified Protected/Candidate Dow + Trendline engine."""
+    exe = timeframe
     analyzer = TlLiveAnalyzer(
         spec=spec,
         manifest=manifest,
+        direction_manifest=direction_manifest,
         settings=load_tl_settings().for_timeframe(exe),
         store=TrendlineStore(runtime_dir),
     )
     fetch_series, fetch_quote = market_data_fetchers(
         service,
         h1_start=manifest.analysis_start_utc,
-        h4_start=manifest.analysis_start_utc,
+        h4_start=(
+            direction_manifest.analysis_start_utc
+            if direction_manifest is not None
+            else manifest.analysis_start_utc
+        ),
         timeframe=exe,
     )
     runner = PaperRunner(

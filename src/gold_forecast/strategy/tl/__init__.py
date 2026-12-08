@@ -6,13 +6,17 @@ touch of an ACTIVE line in the Dow direction; SL / TP / Risk are the unchanged R
 (``TlRiskEngine`` reuses its code). See ``docs/trendline_strategy.md``.
 """
 
+from gold_forecast.strategy.tl.bootstrap import BootstrapConfirmation, StructureBootstrap
 from gold_forecast.strategy.tl.engine import (
     RiskStructureView,
     TlDetection,
     TlEntryState,
+    TlMtfEntryState,
+    TlMtfRunResult,
     TlReplay,
     TlRunResult,
     analyze_tl,
+    analyze_tl_mtf,
     replay_tl_bar_touches,
 )
 from gold_forecast.strategy.tl.machine import TlMachine, touch_half_width
@@ -20,6 +24,7 @@ from gold_forecast.strategy.tl.models import (
     Approach,
     BarState,
     BodySwing,
+    CandidateLevel,
     DowTrend,
     LineDirection,
     LineStatus,
@@ -35,6 +40,8 @@ __all__ = [
     "Approach",
     "BarState",
     "BodySwing",
+    "BootstrapConfirmation",
+    "CandidateLevel",
     "DowTrend",
     "LineDirection",
     "LineStatus",
@@ -42,16 +49,20 @@ __all__ = [
     "RiskStructureView",
     "SequenceSwing",
     "StatusChange",
+    "StructureBootstrap",
     "TlConfigError",
     "TlDetection",
     "TlEntryState",
     "TlMachine",
+    "TlMtfEntryState",
+    "TlMtfRunResult",
     "TlReplay",
     "TlRiskEngine",
     "TlRunResult",
     "TlStrategySettings",
     "Trendline",
     "analyze_tl",
+    "analyze_tl_mtf",
     "load_tl_settings",
     "replay_tl_bar_touches",
     "touch_half_width",
