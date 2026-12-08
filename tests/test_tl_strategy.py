@@ -175,16 +175,16 @@ def test_bullish_abcd_line_is_born_at_the_close_beyond_b_with_a_fixed_equation()
 
 
 def test_new_same_direction_line_supersedes_and_rebuilds_from_c_to_the_new_hl():
-    # Candidate E (bar 35, body low 98.5 > C 97.9) is confirmed at bar 36 -> C-E replaces A-C
-    # IMMEDIATELY at bar 36 without waiting for Close > D; at bar 39 (Close 111.1 > D 110.1),
-    # E becomes Protected HL and C-E stays ACTIVE unchanged.
+    # Candidate E (bar 35, body low 98.5 > C 97.9) is confirmed at bar 36 -> C-E is NOT drawn yet!
+    # At bar 39 (Close 111.1 > D 110.1), E is confirmed as Protected HL -> C-E is drawn ACTIVE
+    # and supersedes A-C.
     items = BASE + [Bar(99.0, 98.5), 100, 103, 108, 111]
     r = run(items)
     lines = sorted(r.trendlines, key=lambda ln: ln.created_at)
     old, new = lines
     assert old.status is LineStatus.SUPERSEDED and old.history[-2].status is LineStatus.WEAKENED
     assert (new.a.bar_index, new.b.bar_index, new.c.bar_index) == (26, 30, 35)
-    assert new.status is LineStatus.ACTIVE and new.d_bar_index == 36
+    assert new.status is LineStatus.ACTIVE and new.d_bar_index == 39
     assert r.states[36].protected.swing.bar_index == 26
     assert r.states[36].candidate.swing.bar_index == 35
     assert r.states[39].protected.swing.bar_index == 35 and r.states[39].candidate is None
@@ -226,23 +226,18 @@ def test_entry_needs_the_dow_in_the_line_direction():
 
 
 def test_one_signal_per_approach_and_a_reset_bar_opened_after_the_touch():
-    # Test on an active C-E line where a bounce after a touch does NOT replace C-E (E* > E):
-    # bar 35 = E (99), bar 36 confirms E and draws C-E (armed at 37), touch at bar 38, then
-    # bar 40 opens after the touch with body outside the band -> arms approach #2 on C-E.
-    setup = BASE + [99, 103, 106, 102]  # bar 35=E(98.9), 36=conf(C-E), 37=arm#1, 38=pullback
-    first = run(setup)
-    ce = [ln for ln in first.trendlines if ln.status is LineStatus.ACTIVE][0]
-    (ap,) = [a for a in first.approaches_by_id.values() if a.line_id == ce.line_id]
-    touched = close_time(38) + pd.Timedelta(minutes=5)
-    items = setup + [107, 108]  # bar 39 opens before the touch, bar 40 opens after it
+    touched = close_time(34) + pd.Timedelta(minutes=5)
+    first = run(BASE)
+    (ap,) = first.approaches_by_id.values()
+    items = BASE + [108, 109]  # bar 35 opens before the touch, bar 36 opens after it
     r = run(items, consumed={ap.approach_id: touched})
     assert r.approach(ap.approach_id).consumed_at == touched
-    assert r.states[38].approaches == (r.approach(ap.approach_id),)  # live until the touch
-    assert r.states[39].approaches == ()  # consumed, bar 39 opened before the touch
-    (second,) = r.states[40].approaches
-    assert second.line_id == ce.line_id and second.number == 2 and second.armed_index == 40
-    # price staying near the line (no body outside the band [99.13, 99.77]) never re-arms
-    near = run(setup + [Bar(99.6, 99.4), Bar(99.7, 99.5)], consumed={ap.approach_id: touched})
+    assert r.states[34].approaches == (r.approach(ap.approach_id),)  # live until the touch
+    assert r.states[35].approaches == ()  # consumed, bar 35 opened before the touch
+    (second,) = r.states[36].approaches
+    assert second.number == 2 and second.armed_index == 36
+    # price staying near the line (no body outside the band) never re-arms
+    near = run(BASE + [Bar(103.0, 102.5), Bar(103.2, 102.8)], consumed={ap.approach_id: touched})
     assert near.states[-1].approaches == ()
 
 

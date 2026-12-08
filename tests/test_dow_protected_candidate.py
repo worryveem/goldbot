@@ -126,7 +126,7 @@ UP_FULL = (
     WARMUP
     + [98, 95, 100, 106, 102, 98, 103, 105, 101, 104, 108, 112]  # 16..27
     + [107, 103, 108, 110, 106, 109, 114, 117, 120]  # 28..36
-    + [115, 111, 116]  # 37..39
+    + [115, 111, 116, 122]  # 37..40 (bar 40 closes 122.1 > F 120.1 -> G confirmed, E-G drawn!)
 )
 
 
@@ -164,65 +164,70 @@ def test_02_08_09_10_def_candidate_trendline_lifecycle_and_e_g_replacement():
     assert r.states[28].extreme is not None and r.states[28].extreme.bar_index == 27
     assert r.states[28].protected.swing.bar_index == 21
 
-    # Bar 30: E (bar 29, 102.9) confirmed -> Candidate HL = E, C-E drawn IMMEDIATELY (#8)
+    # Bar 30: E (bar 29, 102.9) confirmed as Candidate HL -> C-E is NOT drawn yet! Keep A-C!
     s30 = r.states[30]
-    assert s30.protected.swing.bar_index == 21  # C is still Protected HL!
+    assert s30.protected.swing.bar_index == 21  # C is still Protected HL
     assert s30.candidate is not None and s30.candidate.swing.bar_index == 29
-    lines_at_30 = sorted(
-        [ln for ln in r.trendlines if ln.d_bar_index <= 30], key=lambda ln: ln.d_bar_index
-    )
-    assert len(lines_at_30) == 2
-    ac, ce = lines_at_30
-    assert ac.status_at(30) is LineStatus.SUPERSEDED
-    assert ce.status_at(30) is LineStatus.ACTIVE
-    assert (ce.a.bar_index, ce.b.bar_index, ce.c.bar_index) == (21, 27, 29)
-    assert ce.d_bar_index == 30  # drawn immediately upon E appearing, NOT waiting for break of D
+    assert [ln.d_bar_index for ln in r.trendlines if ln.d_bar_index <= 30] == [26]
+    ac = r.trendlines[0]
+    assert ac.status_at(30) in (LineStatus.ACTIVE, LineStatus.WEAKENED)
 
-    # Bar 33: E* (bar 32, 105.9 > E 102.9) confirmed -> IGNORED! Candidate stays E, C-E kept (#2)
+    # Bar 33: E* (bar 32, 105.9 > E 102.9) confirmed -> IGNORED! Candidate stays E, still no C-E
     s33 = r.states[33]
     assert s33.protected.swing.bar_index == 21
     assert s33.candidate is not None and s33.candidate.swing.bar_index == 29
-    assert ce.status_at(33) is LineStatus.ACTIVE
+    assert [ln.d_bar_index for ln in r.trendlines if ln.d_bar_index <= 33] == [26]
 
-    # Bar 34: Close 114.1 > D 112.1 -> E promoted to Protected HL, C-E KEPT unchanged (#9)
+    # Bar 34: Close 114.1 > D 112.1 -> E confirmed as Protected HL, NOW draw C-E and SUPERSEDE A-C
     s34 = r.states[34]
     assert s34.protected.swing.bar_index == 29
     assert s34.candidate is None
     assert s34.seeking_extreme is True
+    ce = r.trendlines[1]
+    assert ac.status_at(34) is LineStatus.SUPERSEDED
     assert ce.status_at(34) is LineStatus.ACTIVE
-    assert [ln.line_id for ln in r.trendlines if ln.d_bar_index <= 34] == [ac.line_id, ce.line_id]
+    assert (ce.a.bar_index, ce.b.bar_index, ce.c.bar_index) == (21, 27, 29)
+    assert ce.d_bar_index == 34
 
     # Bar 37: F (bar 36, 120.1) confirmed as new HH > D
     assert r.states[37].seeking_extreme is False
     assert r.states[37].extreme.bar_index == 36
 
-    # Bar 39: G (bar 38, 110.9) confirmed -> Candidate HL = G, E-G replaces C-E immediately (#10)
+    # Bar 39: G (bar 38, 110.9) confirmed as Candidate HL -> E-G NOT drawn yet; keep C-E
     s39 = r.states[39]
     assert s39.protected.swing.bar_index == 29
     assert s39.candidate is not None and s39.candidate.swing.bar_index == 38
+    assert [ln.d_bar_index for ln in r.trendlines if ln.d_bar_index <= 39] == [26, 34]
+
+    # Bar 40: Close 122.1 > F 120.1 -> G confirmed as Protected HL -> E-G replaces C-E!
+    s40 = r.states[40]
+    assert s40.protected.swing.bar_index == 38
+    assert s40.candidate is None
     assert len(r.trendlines) == 3
     eg = r.trendlines[2]
-    assert ce.status_at(39) is LineStatus.SUPERSEDED
-    assert eg.status_at(39) is LineStatus.ACTIVE
+    assert ce.status_at(40) is LineStatus.SUPERSEDED
+    assert eg.status_at(40) is LineStatus.ACTIVE
     assert (eg.a.bar_index, eg.b.bar_index, eg.c.bar_index) == (29, 36, 38)
+    assert eg.d_bar_index == 40
 
 
-def test_02_deeper_candidate_updates_candidate_and_trendline_endpoint():
+def test_02_deeper_candidate_updates_candidate_and_draws_line_only_on_break():
     # After E=29 (102.9, conf 30), price bounces to 107 (bar 30), then drops to E2=31 (100 > C),
     # confirmed on bar 32 (104), then breaks D (112.1) on bar 34 (114).
     items = UP_FULL[:30] + [107, 100, 104, 109, 114]
     r = run(items)
     assert r.states[30].candidate.swing.bar_index == 29
-    # Bar 32 confirms E2 (bar 31, 99.9 < 102.9 and > C 97.9) -> updates Candidate and line C-E2
+    # Bar 32 confirms E2 (bar 31, 99.9 < 102.9 and > C 97.9) -> updates Candidate, still NO C-E2
     assert r.states[32].candidate.swing.bar_index == 31
-    ce_old = r.trendlines[1]
-    ce_new = r.trendlines[2]
-    assert ce_old.status_at(32) is LineStatus.SUPERSEDED
-    assert ce_new.status_at(32) is LineStatus.ACTIVE
-    assert (ce_new.a.bar_index, ce_new.c.bar_index) == (21, 31)
-    # Bar 34 breaks D -> E2 (bar 31) becomes Protected HL, C-E2 kept ACTIVE
+    assert len([ln for ln in r.trendlines if ln.d_bar_index <= 32]) == 1
+    # Bar 34 breaks D -> E2 (bar 31) becomes Protected HL, NOW C-E2 is drawn ACTIVE!
     assert r.states[34].protected.swing.bar_index == 31
+    assert len(r.trendlines) == 2
+    ce_new = r.trendlines[1]
+    assert r.trendlines[0].status_at(34) is LineStatus.SUPERSEDED
     assert ce_new.status_at(34) is LineStatus.ACTIVE
+    assert (ce_new.a.bar_index, ce_new.c.bar_index) == (21, 31)
+    assert ce_new.d_bar_index == 34
 
 
 def test_a1_no_candidate_accepted_before_new_swing_high_exceeds_old_hh():
@@ -257,14 +262,15 @@ def test_03_candidate_broken_without_breaking_protected_keeps_dow_up_and_a2_no_r
     assert r.states[33].trend is DowTrend.UP
     assert r.states[33].protected.swing.bar_index == 21
     # Bar 34 confirms Swing Low at bar 33 (body_low = 97.85 <= Protected HL C 97.9):
-    # Owner A2: kept as Candidate HL, Dow stays UP, NO flat/downward ACTIVE line!
+    # kept as Candidate HL, Dow stays UP.
     assert r.states[34].trend is DowTrend.UP
     assert r.states[34].candidate is not None and r.states[34].candidate.swing.bar_index == 33
-    assert _active_lines(r, LineDirection.BULLISH) == []
-    # If price now breaks D (112.1), bar 33 still promotes to Protected HL!
+    # When price now breaks D (112.1), bar 33 promotes to Protected HL, but per owner A2
+    # NO flat/downward C-E line is drawn (and prior A-C is superseded)!
     r2 = run(items + [108.0, 114.0])
     assert r2.states[-1].trend is DowTrend.UP
     assert r2.states[-1].protected.swing.bar_index == 33
+    assert _active_lines(r2, LineDirection.BULLISH) == []
 
 
 def test_04_05_protected_hl_wick_pierce_and_0_1_percent_close_break():
@@ -310,22 +316,26 @@ def test_11_down_full_symmetry_all_rules():
     assert ac.direction is LineDirection.BEARISH
     assert (ac.a.bar_index, ac.b.bar_index, ac.c.bar_index) == (17, 19, 21)
     assert ac.d_bar_index == 26
-    # #8: E (bar 29) confirmed at bar 30 -> Candidate LH = E, C-E replaces A-C immediately
+    # #8: E (bar 29) confirmed at bar 30 -> Candidate LH = E; C-E NOT drawn yet
     assert r.states[30].protected.swing.bar_index == 21
     assert r.states[30].candidate.swing.bar_index == 29
-    ce = r.trendlines[1]
-    assert ac.status_at(30) is LineStatus.SUPERSEDED
-    assert ce.status_at(30) is LineStatus.ACTIVE
-    assert (ce.a.bar_index, ce.b.bar_index, ce.c.bar_index) == (21, 27, 29)
-    # #2: E* (bar 32) ignored; #9: Close < D at bar 34 -> E becomes Protected LH, C-E kept
+    assert [ln.d_bar_index for ln in r.trendlines if ln.d_bar_index <= 33] == [26]
+    # #2: E* (bar 32) ignored; #9: Close < D at bar 34 -> E becomes Protected LH, NOW C-E drawn!
     assert r.states[33].candidate.swing.bar_index == 29
     assert r.states[34].protected.swing.bar_index == 29
+    ce = r.trendlines[1]
+    assert ac.status_at(34) is LineStatus.SUPERSEDED
     assert ce.status_at(34) is LineStatus.ACTIVE
-    # #10: G (bar 38) confirmed at bar 39 -> E-G replaces C-E immediately
+    assert (ce.a.bar_index, ce.b.bar_index, ce.c.bar_index) == (21, 27, 29)
+    assert ce.d_bar_index == 34
+    # #10: G (bar 38) confirmed at bar 39 (Candidate), Close < F at bar 40 -> E-G replaces C-E!
+    assert r.states[39].candidate.swing.bar_index == 38
+    assert r.states[40].protected.swing.bar_index == 38
     eg = r.trendlines[2]
-    assert ce.status_at(39) is LineStatus.SUPERSEDED
-    assert eg.status_at(39) is LineStatus.ACTIVE
+    assert ce.status_at(40) is LineStatus.SUPERSEDED
+    assert eg.status_at(40) is LineStatus.ACTIVE
     assert (eg.a.bar_index, eg.b.bar_index, eg.c.bar_index) == (29, 36, 38)
+    assert eg.d_bar_index == 40
 
     # #4 & #5 mirrored: Protected LH = 200 - 97.9 = 102.1; threshold = 102.1 * 1.001 = 102.2021
     wick_up = down_full[:31] + [Bar(99.0, 100.0, high=110.0)]
@@ -382,15 +392,13 @@ def test_12_sl_uses_trendline_endpoint_wick_for_ac_and_ce_and_stays_frozen():
     expected_buf_ac = max(RISK.buffer_atr_mult * plan_ac.atr14, ev_ac.spread_used, 2 * 0.1)
     assert plan_ac.sl_buffer == pytest.approx(expected_buf_ac)
 
-    # Part B: Trendline is C-E (endpoint E = Candidate HL at bar 29, custom wick low = 101.3)
-    # Notice Protected HL is STILL C (bar 21), NOT E! SL MUST use E's wick (101.3)!
-    items_ce = list(UP_FULL[:31])
+    # Part B: Trendline is C-E (drawn after Close > D at bar 34 confirms E as Protected HL!)
+    items_ce = list(UP_FULL[:36])
     items_ce[29] = Bar(102.9, 103.1, low=101.3)  # E body_low = 102.9, wick = 101.3
-    items_ce = items_ce + [110]  # bar 31 pushes body cleanly above C-E + h to arm C-E
     r_ce = run(items_ce)
-    st_ce = r_ce.state_at(close_time(31))
-    assert st_ce.bar.protected.swing.bar_index == 21  # Protected HL is still C
-    assert st_ce.bar.candidate.swing.bar_index == 29  # Candidate HL is E
+    st_ce = r_ce.state_at(close_time(35))
+    assert st_ce.bar.protected.swing.bar_index == 29  # E is now Protected HL
+    assert st_ce.bar.candidate is None
     ((ap_ce, line_ce),) = r_ce.tradable(st_ce)
     assert (line_ce.a.bar_index, line_ce.c.bar_index) == (21, 29)
     at_ce = st_ce.as_of + pd.Timedelta(minutes=5)
@@ -402,24 +410,24 @@ def test_12_sl_uses_trendline_endpoint_wick_for_ac_and_ce_and_stays_frozen():
     ).assess(ev_ce)
     assert plan_ce.stop is not None
     assert plan_ce.stop.pivot_bar_index == 29
-    assert plan_ce.stop.price == pytest.approx(101.3)  # exact wick of Candidate endpoint E!
+    assert plan_ce.stop.price == pytest.approx(101.3)  # exact wick of Protected HL E!
     frozen_sl = plan_ce.sl_price
 
-    # Part C: Later, deeper Candidate E2 updates line to C-E2; emitted plan_ce SL never mutates
-    items_later = items_ce + [100.5, 104.0]
+    # Part C: Later, G is confirmed as Protected HL (E-G replaces C-E); emitted plan_ce SL frozen
+    items_later = list(UP_FULL)
+    items_later[29] = Bar(102.9, 103.1, low=101.3)
     r_later = run(items_later)
-    assert r_later.states[-1].candidate.swing.bar_index == 32
+    assert r_later.states[-1].protected.swing.bar_index == 38
     assert plan_ce.sl_price == frozen_sl  # frozen at signal emission!
     assert plan_ce.stop.pivot_bar_index == 29
 
 
 def test_12_sell_sl_uses_bearish_trendline_endpoint_high_wick():
-    items = mirror([Bar(m - 0.1, m + 0.1) for m in UP_FULL[:31]])
-    # E = bar 29 is Candidate LH; give it a custom high wick 98.7 (body_high = 200 - 102.9 = 97.1)
+    items = mirror([Bar(m - 0.1, m + 0.1) for m in UP_FULL[:36]])
+    # E = bar 29 is confirmed Protected LH at bar 34; custom high wick 98.7
     items[29] = Bar(96.9, 97.1, high=98.7, low=96.4)
-    items = items + [Bar(89.9, 90.1)]  # arm bearish C-E
     r = run(items)
-    st = r.state_at(close_time(31))
+    st = r.state_at(close_time(35))
     ((ap, line),) = r.tradable(st)
     assert line.direction is LineDirection.BEARISH and line.endpoint.bar_index == 29
     at = st.as_of + pd.Timedelta(minutes=5)
@@ -462,7 +470,9 @@ def test_13_no_look_ahead_no_repaint_at_every_truncation(scenario):
 
 
 def test_14_h1_h4_mtf_propagates_structure_and_enforces_h4_filter_without_look_ahead():
-    h1_items = list(UP_FULL[:31]) + [110]  # H1 UP with armed C-E at bar 31
+    h1_items = list(
+        UP_FULL[:36]
+    )  # H1 UP with confirmed Protected HL E (29) and armed C-E at bar 35
     h1_series = _make_tf_series(h1_items, Timeframe.H1)
     # Case A: H4 is NEUTRAL (flat) -> H1 must NOT be tradable and Risk must reject DOW_NOT_ALIGNED
     h4_neutral = _make_tf_series([100.0] * 20, Timeframe.H4)
@@ -546,9 +556,9 @@ def test_14_m30_tlv1_uses_new_protected_candidate_engine():
         analysis_start_utc=m30_series.frame.index[0],
     )
     assert not res.is_blocked
-    # M30 structure has exact Protected=E(29), Candidate=G(38), active line E-G!
+    # M30 structure has exact Protected=G(38), active line E-G (29->38)!
     last = res.structure.states[-1]
     assert last.trend is DowTrend.UP
-    assert last.protected is not None and last.protected.swing.bar_index == 29
-    assert last.candidate is not None and last.candidate.swing.bar_index == 38
+    assert last.protected is not None and last.protected.swing.bar_index == 38
+    assert last.candidate is None
     assert res.structure.trendlines[-1].endpoint.bar_index == 38

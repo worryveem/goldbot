@@ -35,15 +35,17 @@ Redesigned Dow Theory and Trendline lifecycle on closed candles (no look-ahead, 
      ``StructureBootstrap`` (seeding the opposite wave origin ``B`` if a post-protected
      extreme formed, so wave ``B -> C`` sets up the reversal without skipping NEUTRAL).
 
-5. **Trendline lifecycle (owner A2, A5)**:
-   - Initial bootstrap cycle ``A-B-C``: NO line while ``C`` is a bootstrap Candidate; draw
-     ``A-C`` when Close breaks ``B`` (confirming ``C`` as Protected).
-   - Subsequent cycles ``C-D-E``: draw ``C-E`` IMMEDIATELY when Candidate ``E`` forms
-     (superseding ``A-C``) without waiting for Close > ``D``.
-   - If a deeper Candidate ``E2`` forms before breaking ``D``: update endpoint to ``E2``
-     (superseding ``C-E``). If ``E2 <= Protected`` (UP) / ``>= Protected`` (DOWN) without
-     breaking Dow, keep ``E2`` as Candidate but draw NO flat/reverse-sloped line (A2).
-   - When Close breaks ``D`` confirming ``E`` as Protected: keep ``C-E`` unchanged.
+5. **Trendline lifecycle (owner confirmed rules, A2, A5)**:
+   - Trendline is drawn ONLY when a Candidate is confirmed as ``Protected HL`` / ``Protected LH``
+     by a closed candle breaking the previous HH / LL (NEVER while still a Candidate).
+   - Initial cycle ``A-B-C``: NO line while ``C`` is a Candidate; draw ``A-C`` when Close breaks
+     ``B`` (confirming ``C`` as Protected).
+   - Next cycle ``C-D-E``: keep ``A-C`` while ``E`` is a Candidate; when Close breaks ``D``
+     (confirming ``E`` as Protected HL), draw ``C-E`` and ``SUPERSEDE`` ``A-C``.
+   - Next cycle ``E-F-G``: keep ``C-E`` while ``G`` is a Candidate; when Close breaks ``F``
+     (confirming ``G`` as Protected HL), draw ``E-G`` and ``SUPERSEDE`` ``C-E``.
+   - If a confirmed Protected Swing is at or beyond the prior Protected Swing without breaking
+     Dow 0.1 % (A2): supersede prior line and do NOT draw a flat/reverse-sloped line.
    - Existing ACTIVE lines (created on an earlier bar) become ``WEAKENED`` if a closed bar
      has its entire body beyond the line (wicks ignored; stops Entry, Dow unchanged).
    - Approach arming follows TL2-019 unchanged.
@@ -426,9 +428,6 @@ class TlMachine:
                                 "candidate": self.candidate.to_dict(),
                             }
                         )
-                        self._on_candidate_trendline(
-                            LineDirection.BULLISH, i, reason="candidate_formed_line"
-                        )
                     elif above(self.candidate.swing.body_price, s.body_price, t):
                         self.candidate = CandidateLevel(
                             swing=s,
@@ -444,18 +443,16 @@ class TlMachine:
                                 "candidate": self.candidate.to_dict(),
                             }
                         )
-                        self._on_candidate_trendline(
-                            LineDirection.BULLISH, i, reason="candidate_updated_line"
-                        )
                     # Else: higher or equal Swing Low (e.g. C*) -> ignore, keep Candidate.
 
-        # Breakout confirmation: Close > active HH promotes Candidate HL -> Protected HL.
-        # Keep the existing C-E trendline untouched.
+        # Breakout confirmation: Close > active HH promotes Candidate HL -> Protected HL,
+        # and NOW draws the new Trendline (old_protected -> new_protected), superseding the old.
         if (
             self.candidate is not None
             and self.extreme is not None
             and above(float(self.closes[i]), self.extreme.body_price, t)
         ):
+            old_protected = self.protected.swing
             promoted = self.candidate.swing
             broken_hh = self.extreme
             self.protected = ProtectedLevel(
@@ -471,6 +468,14 @@ class TlMachine:
             self.seeking_extreme = True
             self.last_opposite_swing = None
             self._append_structural(promoted)
+            self._on_protected_trendline(
+                LineDirection.BULLISH,
+                a=old_protected,
+                b=broken_hh,
+                c=promoted,
+                i=i,
+                reason="protected_hl_confirmed",
+            )
             self.events.append(
                 {
                     "bar_index": i,
@@ -536,9 +541,6 @@ class TlMachine:
                                 "candidate": self.candidate.to_dict(),
                             }
                         )
-                        self._on_candidate_trendline(
-                            LineDirection.BEARISH, i, reason="candidate_formed_line"
-                        )
                     elif above(s.body_price, self.candidate.swing.body_price, t):
                         self.candidate = CandidateLevel(
                             swing=s,
@@ -554,18 +556,16 @@ class TlMachine:
                                 "candidate": self.candidate.to_dict(),
                             }
                         )
-                        self._on_candidate_trendline(
-                            LineDirection.BEARISH, i, reason="candidate_updated_line"
-                        )
                     # Else: lower or equal Swing High -> ignore, keep Candidate.
 
-        # Breakout confirmation: Close < active LL promotes Candidate LH -> Protected LH.
-        # Keep the existing C-E trendline untouched.
+        # Breakout confirmation: Close < active LL promotes Candidate LH -> Protected LH,
+        # and NOW draws the new Trendline (old_protected -> new_protected), superseding the old.
         if (
             self.candidate is not None
             and self.extreme is not None
             and above(self.extreme.body_price, float(self.closes[i]), t)
         ):
+            old_protected = self.protected.swing
             promoted = self.candidate.swing
             broken_ll = self.extreme
             self.protected = ProtectedLevel(
@@ -581,6 +581,14 @@ class TlMachine:
             self.seeking_extreme = True
             self.last_opposite_swing = None
             self._append_structural(promoted)
+            self._on_protected_trendline(
+                LineDirection.BEARISH,
+                a=old_protected,
+                b=broken_ll,
+                c=promoted,
+                i=i,
+                reason="protected_lh_confirmed",
+            )
             self.events.append(
                 {
                     "bar_index": i,
@@ -589,14 +597,17 @@ class TlMachine:
                 }
             )
 
-    def _on_candidate_trendline(self, direction: LineDirection, i: int, *, reason: str) -> None:
-        """Immediately draw/update Protected -> Candidate line (or deactivate if reverse slope)."""
-        assert (
-            self.protected is not None and self.extreme is not None and self.candidate is not None
-        )
-        a = self.protected.swing
-        b = self.extreme
-        c = self.candidate.swing
+    def _on_protected_trendline(
+        self,
+        direction: LineDirection,
+        *,
+        a: BodySwing,
+        b: BodySwing,
+        c: BodySwing,
+        i: int,
+        reason: str,
+    ) -> None:
+        """Draw old_protected -> new_protected upon confirmation (no reverse/flat line, A2)."""
         bull = direction is LineDirection.BULLISH
         valid_slope = (
             above(c.body_price, a.body_price, self.tick)
@@ -604,13 +615,9 @@ class TlMachine:
             else above(a.body_price, c.body_price, self.tick)
         )
         if not valid_slope:
-            # Owner A2: Candidate at or beyond Protected without breaking Dow 0.1 % ->
-            # keep Candidate, supersede prior line, do NOT draw a flat/reverse-sloped line.
             for rec in self.lines.values():
                 if rec.line.direction is direction and not rec.status.terminal:
-                    self._change(
-                        rec, LineStatus.SUPERSEDED, i, "candidate_beyond_protected_no_line"
-                    )
+                    self._change(rec, LineStatus.SUPERSEDED, i, "protected_beyond_prior_no_line")
             return
         self._create_line(direction, a=a, b=b, c=c, i=i, reason=reason)
 
