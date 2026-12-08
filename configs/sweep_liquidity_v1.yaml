@@ -1,0 +1,45 @@
+# Frozen production config snapshot: Sweep_Liquidity_v1 (DEC-STRAT-009, 2026-12-08).
+# Signal-only H4 liquidity sweep bot for Top-10 Binance USD-M Perpetuals; never places broker orders
+# (ARCH-001..008). Source of truth for runtime settings is ``configs/strategy.yaml`` -> ``sweep_liquidity_v1``.
+bot_id: Sweep_Liquidity_v1
+decision_id: DEC-STRAT-009
+version: "1.0"
+description: "H4 10-day Liquidity Sweep + Cluster Reclaim, asymmetric SELL < EMA200, SL <= 5%, fixed net 4R TP"
+
+strategy:
+  timeframe: H4
+  lookback_bars: 60
+  warmup_bars: 205
+  cluster_window_bars: 3
+  atr_period: 14
+  ema_period: 200
+  short_below_ema_only: true
+  min_volume_ratio: 0.0
+
+risk:
+  sl_buffer_atr_mult: 0.15
+  sl_buffer_tick_mult: 2.0
+  min_sl_atr: 0.5
+  max_sl_pct: 0.05
+  target_net_rr: 4.0
+  max_open_per_symbol: 1
+  slippage_ticks_per_side: 1
+  fees:
+    entry_rate: 0.0005
+    exit_rate: 0.0005
+
+runtime:
+  max_signal_age_seconds: 900
+  poll_interval_seconds: 60
+  history_limit_bars: 300
+  symbols:
+    - BTCUSDT
+    - ETHUSDT
+    - SOLUSDT
+    - XRPUSDT
+    - BNBUSDT
+    - ADAUSDT
+    - AVAXUSDT
+    - DOGEUSDT
+    - LINKUSDT
+    - LTCUSDT

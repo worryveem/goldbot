@@ -164,3 +164,33 @@ trendline_v1:                                # Trendline V1 (DEC-STRAT-007 froze
   target_net_rr: 4.0                         # TLV1-006 (LOCKED): TP at net 4R (risk.fees / slippage)
   max_open_signals: null                     # TLV1-007 (LOCKED, owner): no limit, every first touch is independent
   symbols: [BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, BNBUSDT]  # TLV1-010 (owner, 2026-12-07: the five lab coins): symbols of the single M30 process
+
+sweep_liquidity_v1:                          # Sweep_Liquidity_v1 (DEC-STRAT-009, 2026-12-08) - H4 Top-10 Coin Set-and-Forget Net 4R
+  timeframe: H4                              # SLV1-001 (LOCKED): Binance 4h closed klines (UTC 00/04/08/12/16/20)
+  lookback_bars: 60                          # SLV1-002 (LOCKED): 10-day rolling prior high/low liquidity window
+  warmup_bars: 205                           # SLV1-002 (LOCKED): min closed H4 bars before signal generation (EMA200 + ATR14)
+  cluster_window_bars: 3                     # SLV1-003 (LOCKED): max H4 bars from sweep pierce to reclaim confirmation close
+  atr_period: 14                             # SLV1-005 (LOCKED): SWING-016 SMA(14) True Range
+  ema_period: 200                            # SLV1-004 (LOCKED): SELL allowed only when close < EMA200; BUY unrestricted
+  short_below_ema_only: true                 # SLV1-004 (LOCKED): asymmetric macro structure filter
+  min_volume_ratio: 0.0                      # SLV1-003 (LOCKED): N60_v0_RR4.0 (no volume filter)
+  sl_buffer_atr_mult: 0.15                   # SLV1-005 (LOCKED): raw SL = extreme_wick -/+ max(0.15*ATR14, 2*tick)
+  sl_buffer_tick_mult: 2.0                   # SLV1-005 (LOCKED)
+  min_sl_atr: 0.5                            # SLV1-005 (LOCKED): lower SL distance clamp
+  max_sl_pct: 0.05                           # SLV1-005 (LOCKED): upper SL distance clamp (5.0 % of entry)
+  target_net_rr: 4.0                         # SLV1-006 (LOCKED): fixed Set-and-Forget net 4R target after fees & slippage
+  max_open_per_symbol: 1                     # SLV1-007 (LOCKED): no overlapping signal on the same symbol
+  max_signal_age_seconds: 900                # SLV1-009 (LOCKED): live alert window after H4 bar close (no retroactive alerts)
+  poll_interval_seconds: 60                  # Operational poll interval between H4 close checks
+  history_limit_bars: 300                    # Closed H4 klines fetched per symbol (weight 2 per symbol)
+  symbols:                                   # SLV1-010 (LOCKED): 10 high-liquidity Top Coins
+    - BTCUSDT
+    - ETHUSDT
+    - SOLUSDT
+    - XRPUSDT
+    - BNBUSDT
+    - ADAUSDT
+    - AVAXUSDT
+    - DOGEUSDT
+    - LINKUSDT
+    - LTCUSDT

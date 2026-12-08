@@ -451,6 +451,33 @@ Mẫu một mục mới:
 - Trendline V1 gồm TL2 trên nến 30m, lọc Dow H1 cùng chiều, ATR14 ≥ trung vị 30 ngày, SL 2,5 ATR, TP net 4R. Nguồn sự thật là `TRENDLINE_V1` trong `scripts/18_m15_lab.py`; tag cục bộ `trendline-v1`.
 - Chỉ là biến thể nghiên cứu. Bot không đổi (DEC-STRAT-006); việc triển khai vẫn là Q-118. Chi tiết: [decisions/DEC-STRAT-007.md](decisions/DEC-STRAT-007.md).
 
+## D-021 – Ứng viên Protected HL trong cấu trúc UP
+- Ngày: 2026-12-07 · Loại: S · Trạng thái: **LOCKED** (chủ dự án xác nhận mục 1; yêu cầu áp dụng đối xứng mục 2, 2026-12-07)
+- Rule ID ảnh hưởng: DOW-11…15, DOW-21; RISK-001 (SL được chốt riêng tại D-022)
+- Nội dung đã duyệt: Sau một Structural HH đã xác nhận, Structural LOW đầu tiên tiếp theo được giữ làm ứng viên HL; các LOW sau không thay ứng viên. Khi Close strict trên HH cũ và HH mới được xác nhận, ứng viên đó mới trở thành Protected HL. Đối xứng, sau Structural LL là Structural HIGH đầu tiên làm ứng viên LH; chỉ nâng thành Protected LH khi Close strict dưới LL cũ và LL mới được xác nhận. Áp dụng cùng nguyên tắc trong các pha đảo chiều. Structural HIGH/LOW trung gian giữa ứng viên và lần phá HH/LL không nhận nhãn Dow HH/HL/LH/LL, nhưng swing engine vẫn giữ pivot thô. Nếu Close strict phá Protected HL/LH đang có trước khi mốc mới được xác nhận, vào TRANSITION theo DOW-14/15; ứng viên chưa xác nhận không dời mốc bảo vệ.
+- Lý do: Chủ dự án mô tả bot đang lấy các đáy trung gian giữa E và F làm HL và đặt SL tại đó; mong muốn là bảo vệ dưới E, trong khi C chỉ được xác nhận khi giá đóng cửa vượt B.
+- Ảnh hưởng: Cập nhật STRATEGY_RULES; cần kiểm tra Dow Engine và các tầng Trendline/Entry/Risk phụ thuộc nhãn pivot, test hồi quy cố định, backtest/replay trước khi coi triển khai là xác minh.
+- Thay đổi so với trước: DOW-12/13 cũ (pivot ngay trước HH/LL mới nhất) được thay bởi DOW-23; áp dụng cả UP, DOWN và đảo chiều.
+- Phê duyệt: Chủ dự án xác nhận rõ ràng trong trao đổi ngày 2026-12-07.
+
+## D-023 – Trendline nối các Protected HL/LH Dow liên tiếp
+- Ngày: 2026-12-07 · Loại: S · Trạng thái: **LOCKED** (chủ dự án xác nhận nguyên tắc A-C rồi C-E, đường mới thay đường cũ)
+- Rule ID ảnh hưởng: TREND-001, TREND-004, TREND-008, TREND-012; DOW-23
+- Nội dung đã duyệt: Bullish line nối Protected HL Dow cũ L1 với Protected HL mới L2, HH xác nhận H1 nằm giữa; bearish đối xứng với Protected LH liên tiếp và LL ở giữa. Pivot Structural không có nhãn Dow bị bỏ qua khi chọn anchor và không làm hết hạn cửa sổ Close phá. Khi đường mới đủ điều kiện/ACTIVE, supersede và lưu trữ đường cũ theo TREND-004.
+- Lý do: Giữ cách vẽ theo hình chủ dự án nêu: A-C, rồi khi E là Protected HL mới vẽ C-E; đường trước được thay. Đảm bảo các pivot giữa sóng không làm đổi anchor.
+- Ảnh hưởng: Cập nhật đặc tả Trendline; hiện thực hiện tại chọn ba pivot Structural liên tiếp nên cần sửa để dùng các pivot Dow đủ điều kiện. Cần test hồi quy và replay/backtest trước khi coi triển khai là xác minh.
+- Thay đổi so với trước: Giữ cách vẽ qua hai đáy/đỉnh Dow cùng hướng và điều kiện đóng cửa phá mốc xen giữa; thay tiêu chí liên tiếp pivot Structural bằng liên tiếp Protected HL/LH Dow. Thay các lựa chọn D-015/Q-102 (a) và (b) về nguồn neo và hết hạn; các lựa chọn (c)–(f) tiếp tục hiệu lực.
+- Phê duyệt: Chủ dự án xác nhận rõ ràng trong trao đổi ngày 2026-12-07.
+
+## D-022 – SL theo Protected HL/LH thay vì pivot Structural gần nhất
+- Ngày: 2026-12-07 · Loại: S · Trạng thái: **LOCKED** (chủ dự án xác nhận: SL bắt buộc dưới râu HL; các pivot giữa sóng không phải HL/LH, 2026-12-07)
+- Rule ID ảnh hưởng: RISK-001, RISK-002, RISK-019; DOW-23
+- Nội dung đã duyệt: BUY SL bắt buộc nằm dưới râu (pivot low) của Protected HL đang hiệu lực, với buffer hiện có; không dùng pivot giữa sóng. SELL đối xứng trên râu (pivot high) của Protected LH. Không có Protected HL/LH đã xác nhận thì setup không đủ điều kiện theo DOW-16.
+- Lý do: RISK-001 hiện chọn Structural HL/LH gần Entry nhất nên có thể vẫn đặt SL tại pivot trung gian, trái với mong muốn đặt SL dưới râu HL E / trên râu LH đối xứng.
+- Ảnh hưởng: Thay lựa chọn pivot SL; cần kiểm tra Risk Engine, test hồi quy và backtest trước khi coi triển khai là xác minh.
+- Thay đổi so với trước: RISK-001 được SUPERSEDED; RISK-019 thay thế.
+- Phê duyệt: Chủ dự án xác nhận rõ ràng trong trao đổi ngày 2026-12-07.
+
 ## DEC-STRAT-006 – M15 quay lại nguyên bản TL2 đầu tiên (R:R 1:2)
 
 - Ngày 2026-12-06. Chủ dự án: "quay lại bản trendline RR 1:2 ... bản mà 32% winrate ấy": **LOCKED (chủ dự án)**.
@@ -487,3 +514,9 @@ Mẫu một mục mới:
   - sửa: `backtest/engine.py` (`run_touches`), `runtime/paper.py` (hook `make_risk_engine` / `detect_touches`), `scripts/12_paper_run.py` (M15 → `build_tl_runner`), `scripts/15_backtest.py`;
   - config: `configs/strategy.yaml` mục `trendline_strategy`.
 - Hướng dẫn: [trendline_strategy.md](trendline_strategy.md).
+
+## DEC-STRAT-009 – Chiến lược Sweep_Liquidity_v1 (H4, Top-10 Coin, Set-and-Forget Net 4R)
+
+- Ngày 2026-12-08. Chủ dự án phê duyệt trực tiếp: *"N60_v0_RR4.0 chốt luôn đổi tên thành Sweep_Liquidity_v1 . triển khai bot luôn nhé"*. Trạng thái: **LOCKED (chủ dự án)**. Chi tiết: [decisions/DEC-STRAT-009.md](decisions/DEC-STRAT-009.md); rule `SLV1-001…SLV1-010` ([STRATEGY_RULES §8.7](STRATEGY_RULES.md)).
+- Nội dung: nến `H4` Binance USDⓈ-M (chỉ nến đóng), quét đỉnh/đáy 10 ngày (`60` nến H4) + cụm Reclaim tối đa 3 nến, `SELL` chỉ khi `close < EMA200`, SL sau râu quét kẹp `[0,5 ATR14, 5% entry]`, TP cố định `net 4,0R` (`CostModel` + `RISK-016`), tối đa 1 lệnh mở/mã, signal-only Telegram mẫu icon gọn, mặc định 10 Top Coin (`BTC, ETH, SOL, XRP, BNB, ADA, AVAX, DOGE, LINK, LTC`).
+- Ảnh hưởng code: `strategy/sweep_v1/`, `runtime/sweep_v1_live.py`, `scripts/bot_sweep_liquidity_v1.py`, `configs/sweep_liquidity_v1.yaml`, `configs/strategy.yaml` (`sweep_liquidity_v1`), `tests/test_sweep_liquidity_v1.py`. Không đổi H1/H4 V1.1, M15 TL2, M30 TLV1.

@@ -5,6 +5,103 @@ PASS/FAIL, và **những gì chưa được kiểm chứng**. Mục mới thêm 
 
 ---
 
+## 2026-12-08 – Triển khai Bot Production `Sweep_Liquidity_v1` (DEC-STRAT-009, `SLV1-001…SLV1-010`)
+
+Môi trường: Windows 11, `.venv`. Không chạy bot live gửi tin thật (`telegram.enabled: false` giữ mặc định), không thay đổi bất kỳ rule `LOCKED` nào của `H1/H4 V1.1`, `M15 TL2` hay `M30 TLV1`.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Unit test `Sweep_Liquidity_v1` + `ENG-13` + cấu trúc dự án + nhân quả | `pytest tests/test_sweep_liquidity_v1.py tests/test_notify_safety.py tests/test_project_structure.py tests/test_sweep_v4_causality.py tests/test_liquidity_sweep_lab.py tests/test_liquidity_sweep_h4_h1.py` | 0 | **PASS**: 236 passed |
+| Lint & Format | `ruff check` & `ruff format --check` trên `strategy/sweep_v1`, `runtime/sweep_v1_live.py`, `scripts/bot_sweep_liquidity_v1.py`, `tests/test_sweep_liquidity_v1.py` | 0 | **PASS** (0 lỗi) |
+| Kiểm tra offline bot & mẫu tin Telegram | `python scripts/bot_sweep_liquidity_v1.py --check-only` | 0 | **PASS** (`SLV1-1.0`, hash `c25e001819527b1d`, 10 mã Top Coin, mẫu icon `#BTCUSDT \| H4`) |
+| Backtest parity bằng engine production (5 năm `2022-01 → 2026-12`, 10 Top Coin, làm tròn tick `RISK-016`, phí taker `0,05%/chiều` + `1 tick`) | `python scripts/bot_sweep_liquidity_v1.py --backtest` | 0 | **985 lệnh**, WR `24,3%`, PF **`1,28`**, Net **`+210,4R`**, Lãi TB `+0,214R (t=+3,12)` / `+0,97% (t=+3,35)`, DD `49,0R`, `3,84` lệnh/tuần, **`10/10` mã dương** |
+
+Chưa kiểm chứng: chạy live thực tế `--once` / `--send` với Binance + Telegram thật; 2 test cũ của `tests/test_m15_strategy.py` đang lệch với thay đổi mẫu tin icon `formatter.py` có sẵn từ phiên trước (chưa động vào). Không kết luận lợi nhuận tương lai (`GEN-05`).
+
+---
+
+## 2026-12-08 (Vòng 4) – Hệ thống Liquidity Sweep V4 (Quét 10 ngày `H4` + Cụm Reclaim + SL trần `5%` + `Vol MA20` + Time/Step Exit) & Kiểm chứng mù `Blind-10`
+
+Môi trường: Windows 11, `.venv`. Dữ liệu tĩnh `1h` từ `data.binance.vision` (`09/2021–11/2026`, 0 gọi REST API Binance), phí taker `0,05%/chiều` + `1 tick`, không sửa code/rule `LOCKED`. Chi tiết: [LIQUIDITY_SWEEP_RESEARCH.md](LIQUIDITY_SWEEP_RESEARCH.md) §8.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Unit test chống look-ahead V4 | `pytest tests/test_sweep_v4_causality.py` | 0 | **PASS**: 1 passed |
+| Lint & Format | `ruff check scripts/32_sweep_v4_blind_verify.py tests/test_sweep_v4_causality.py` / `ruff format --check` | 0 | **PASS** |
+| Kiểm chứng 5 năm `Dev-10` (mở khóa `2026 H2`) + `Blind-10` + Replay `M1` | `python scripts/32_sweep_v4_blind_verify.py` | 0 | Báo cáo: `artifacts/reports/backtest/liquidity_sweep_v4_blind10_2022_2026.json` |
+
+Kết quả 5 năm (`2022–2026`):
+- **`Dev-10` (Top-10 thanh khoản lớn, gồm holdout `2026 H2`):**
+  - `SWEEP_H4_N60_TIME30`: `1 142` lệnh, WR `37,5%`, R:R `1:2,21`, PF **`1,32`**, Net **`+216,4R`**, Lãi TB **`+0,78%` (`t = +3,65`)** / **`+0,189R` (`t = +3,36`)**, DD `41,1R`, **`9/10` mã dương**, Holdout `2026 H2`: **`+28,8R`**.
+  - `SWEEP_H4_N60_V12_STEP48`: `990` lệnh, WR `42,9%`, R:R `1:1,67`, PF **`1,25`**, Net **`+138,5R`**, Lãi TB **`+0,51%` (`t = +2,39`)**, DD `41,5R`, **`8/10` mã dương**, **dương cả `6/6` giai đoạn** (Holdout `2026 H2`: `+1,8R`).
+- **Replay `M1` (`Core-5`, 2025–2026):** Trùng khớp **100%** với mô phỏng `H4` ở cả 2 hệ thống (`TIME30: +26,2R`, `STEP48: +35,1R`).
+- **`Blind-10` (10 Altcoin cũ/vốn hóa thấp chưa từng chạy: `DYDX, EGLD, FLOW, GALA, ICP, KAVA, RUNE, SNX, SUSHI, THETA`):**
+  - `SWEEP_H4_N60_TIME30`: `1 343` lệnh, PF `1,01`, Net `+5,0R` (`t = +0,08`), DD `119,6R`, `4/10` mã dương — trong đó **chiều `SHORT` (lọc `< EMA200`) lãi `+24,8R` (WR `35,0%`)**, còn **chiều `LONG` (không lọc xu hướng) lỗ `-19,8R`** trên các đồng giảm mạnh về đáy mới trong 2024–2026.
+  - `SWEEP_H4_N60_V12_STEP48`: `1 024` lệnh, PF `0,98`, Net `-10,0R` (`t = -0,21`), DD `76,2R`, `5/10` mã dương.
+
+Chưa kiểm chứng: lọc chiều `LONG` theo sức khỏe xu hướng / vốn hóa cho nhóm Altcoin vốn hóa nhỏ. Không kết luận lợi nhuận thương mại (`GEN-05`, `BT-008`).
+
+---
+
+## 2026-12-08 (Vòng 3) – Kiểm chứng 4 năm (`2023–2026`) trên 10 mã chưa từng chạy (`Unseen-10`) cho 2 ứng viên đề xuất
+
+Môi trường: Windows 11, `.venv`. Dữ liệu tĩnh `1h` từ `data.binance.vision` (`09/2022–11/2026`, 0 gọi REST API Binance), phí taker `0.05%/chiều` + `1 tick`, giữ nguyên 100% tham số, không sửa code/rule `LOCKED`. 10 mã mới: `ADA, AVAX, DOGE, LINK, LTC, ATOM, FIL, NEAR, XLM, GRT`.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Backtest 4 năm 10 mã mới | `python scripts/28_liquidity_sweep_4y_unseen10.py` | 0 | Báo cáo: `artifacts/reports/backtest/liquidity_sweep_4y_unseen10_2023_2026.json` |
+| Lint & Format | `ruff check scripts/28_liquidity_sweep_4y_unseen10.py`, `ruff format --check` | 0 | **PASS** |
+
+- **`H4H1_B1_MKT_4R_leg25_vol` (LOẠI):** `749` lệnh, WR `18.6%`, R:R `1:4.00`, PF `0.91`, Net `-54.0R`, Lãi TB `-0.20%` (`t = -0.53`) / `-0.072R` (`t = -1.01`), TB `3.67` lệnh/tuần, Max DD `87.0R`, `3/10` mã dương (âm cả 5/5 giai đoạn `2023..2026 H2`).
+- **`H4_B3_CLS_4R_leg25` (Dương nhẹ, chưa đạt ngưỡng thống kê mạnh):** `988` lệnh, WR `21.5%`, R:R `1:4.00`, PF `1.09`, Net `+72.0R`, Lãi TB `+0.38%` (`t = +0.90`) / `+0.073R` (`t = +1.12`), TB `4.84` lệnh/tuần, Max DD `77.0R`, `6/10` mã dương (dương 4/5 giai đoạn: `2023 +19R`, `2024 +4R`, `2025 +33R`, `2026 H1 -29R`, `2026 H2 +45R`).
+
+Chưa kiểm chứng: replay M1 trên 10 mã mới; `t-stat` của cả hai ứng viên trên mẫu 4 năm chưa đạt ngưỡng ý nghĩa thống kê `t >= 2.0` (`GEN-05`, `BT-008`).
+
+---
+
+## 2026-12-08 (Vòng 2) – Kiểm định chuyên sâu Liquidity Sweep 2 khung `H4` & `H4 -> H1` trên 18 mã (36 mã-năm) + Replay `M1`
+
+Môi trường: Windows 11, `.venv`. Offline 100% trên kho `data.binance.vision` (0 gọi API Binance, không chạy bot, không đổi code/rule `LOCKED`). Chi tiết: [LIQUIDITY_SWEEP_RESEARCH.md](LIQUIDITY_SWEEP_RESEARCH.md) §6.
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Unit test nhân quả & M1 replay | `pytest tests/test_liquidity_sweep_lab.py tests/test_liquidity_sweep_h4_h1.py` | 0 | **PASS**: 5 passed |
+| Lint & Format | `ruff check scripts/27_liquidity_sweep_h4_h1_deep.py tests/test_liquidity_sweep_h4_h1.py` / `ruff format --check` | 0 | **PASS** |
+| Backtest 18 mã (`Core-5` + `Holdout-7` + `Unseen-6`) + Replay `M1` (`Core-5`) | `python scripts/27_liquidity_sweep_h4_h1_deep.py` | 0 | Báo cáo: `artifacts/reports/backtest/liquidity_sweep_h4_h1_deep_18syms.json` |
+
+Kết quả chính (phí taker `0.05%/chiều` + `1 tick`, `01/2025 → 12/2026`, `Unseen-6` = `ALGO, COMP, CRV, SAND, UNI, VET`):
+- **Replay `M1` trên `Core-5` khớp 100%** với mô phỏng nến `H4`/`H1` ở mọi biến thể thắng (không có lợi nhuận ảo intrabar).
+- **Biến thể bền nhất (dương trên CẢ 3 tập độc lập `Core-5`, `Holdout-7`, `Unseen-6`):** `H4H1_B1_MKT_4R_leg25_vol` (`Core-5`: 165 lệnh, PF `1.08`, `+10R`, DD `26R`; `Holdout-7`: 221 lệnh, PF `1.14`, `+24R`, DD `27R`; `Unseen-6`: 182 lệnh, PF `1.06`, `+8R`, DD `38R` → **Tổng 18 mã: 568 lệnh, `+42.0R`, `11/18` mã dương**).
+- **Biến thể mạnh nhất trên nhóm coin thanh khoản cao (`Core-5` + `Holdout-7`):** `H4_B3_CLS_4R_leg25` (`Core-5`: PF `1.24`, `+44R`, `4/5`+; `Holdout-7`: PF `1.10`, `+29R`, `5/7`+; `Unseen-6`: `-11R` → **Tổng 18 mã: 903 lệnh, `+62.0R`, `12/18` mã dương**) và `H4_B2_OB_4R_leg25` (`Core-5` M1 replay: PF `1.27`, `+37R`, Max DD `18R`, dương cả 2025 `+14R` & 2026 `+23R`; `Holdout-7`: `+19R`, DD `26R`; `Unseen-6`: `-28R`).
+- **Loại bỏ:** Treo Limit thẳng tại POI không đợi xác nhận (`H4_B4_POI_4R_base`: `-174R` trên 18 mã); TP động `Fibo -0.27` (kém hơn cố định `net 4R`); lọc Dow H4 cứng (`dow_align=True`: giảm mạnh tần suất và âm trên `Holdout-7` / `Unseen-6`).
+
+Chưa kiểm chứng: dữ liệu trước 2025, chạy paper-run live qua WebSocket trên nhiều mã. Không kết luận lợi nhuận thương mại (`GEN-05`, `BT-008`).
+
+---
+
+## 2026-12-08 – Nghiên cứu hướng mới: Liquidity Sweep (So sánh song song Hướng A vs Hướng B trên M15, H1, H4)
+
+Môi trường: Windows 11, `.venv`. Nghiên cứu offline trên kho lưu trữ cục bộ `data.binance.vision` (0 gọi API Binance, không chạy bot, không gửi Telegram, không đổi bất kỳ rule `LOCKED` hay code production nào). Chi tiết phương pháp và hồ sơ 13 ảnh gốc: [LIQUIDITY_SWEEP_RESEARCH.md](LIQUIDITY_SWEEP_RESEARCH.md).
+
+| Kiểm tra | Lệnh | Exit | Kết quả |
+|---|---|---|---|
+| Unit test nhân quả (không look-ahead) & R:R net | `pytest tests/test_liquidity_sweep_lab.py` | 0 | **PASS**: 3 passed |
+| Lint & Format | `ruff check scripts/26_liquidity_sweep_lab.py tests/test_liquidity_sweep_lab.py` / `ruff format --check` | 0 | **PASS** |
+| Backtest 5 mã chính (`Core-5`, 2025–2026) | `python scripts/26_liquidity_sweep_lab.py` | 0 | Báo cáo: `artifacts/reports/backtest/liquidity_sweep_m15_h1_h4_2025_2026.json` |
+| Kiểm chứng ngoài mẫu 7 mã mới (`Holdout-7`, 2025–2026, giữ nguyên tham số) | `python scripts/26_liquidity_sweep_lab.py --symbols AAVEUSDT,CHZUSDT,DOTUSDT,ETCUSDT,INJUSDT,MANAUSDT,TRXUSDT --out artifacts/reports/backtest/liquidity_sweep_holdout7_2025_2026.json` | 0 | Báo cáo: `artifacts/reports/backtest/liquidity_sweep_holdout7_2025_2026.json` |
+
+Tóm tắt thực nghiệm 24 mã-năm (`Core-5`: BTC, ETH, SOL, XRP, BNB + `Holdout-7`: AAVE, CHZ, DOT, ETC, INJ, MANA, TRX; phí taker `0.05%/chiều` + `1 tick` trượt giá):
+- **Xác nhận giả thuyết Cụm nến vs 1 nến (Ảnh 11):** Biến thể 1 nến rút chân (`A1`) âm trên mọi khung ở cả 2 tập (`H4 RR4`: `-21R` trên `Core-5`, `-34R` trên `Holdout-7`). Đổi sang Cụm nến Reclaim (`A2`) cải thiện đồng loạt, trên `H4 RR4` đạt tổng `+41R` (`7/12` mã dương).
+- **Khung `M15` (đơn khung `M15`, `H1->M15`, `H4->M15`) và `H1` đơn khung:** Âm sau phí trên tập 12 mã ở mọi biến thể.
+- **Khung `H4` và đa khung `H4 -> H1` (Hướng B: Quét Inducement vào vùng OB/Fibo `0.50–0.85` + xác nhận, `RR 1:3 – 1:4`) dương trên CẢ `Core-5` lẫn `Holdout-7`:**
+  - `B1_mkt_H4->H1_RR4` (POI H4 + CHoCH H1 vào Market): `Core-5` `+7.0R` (PF `1.02`, 453 lệnh) + `Holdout-7` `+59.0R` (PF `1.12`, 646 lệnh, dương cả 2025 `+51R` và 2026 `+8R`) → **Tổng 12 mã: `1 099` lệnh, `+66.0R`**.
+  - `B3_cls_H4_RR4` (POI H4 + Cụm Reclaim H4 vào Market): `Core-5` `+38.0R` (PF `1.20`, `4/5` mã+) + `Holdout-7` `+13.0R` (PF `1.05`, `4/7` mã+) → **Tổng 12 mã: `604` lệnh, `+51.0R`, `8/12` mã dương**.
+  - `B2_ob_H4_RR4` (POI H4 + Limit OB bóp SL trên H4): `Core-5` `+27.0R` (PF `1.19`, Max DD `17R`, `4/5` mã+, dương cả 2025 và 2026) + `Holdout-7` `+20.0R` (PF `1.09`, Max DD `29R`, `4/7` mã+) → **Tổng 12 mã: `458` lệnh, `+47.0R`, `8/12` mã dương**.
+
+Chưa kiểm chứng: replay khớp lệnh mức M1 cho biến thể Limit `B2_ob_H4`, phí maker cho lệnh Limit, mục tiêu TP động theo vùng thanh khoản đối diện / `Fibo -0.27` thay vì R:R cố định, và các giai đoạn thị trường trước năm 2025. Không kết luận lợi nhuận thương mại (`GEN-05`, `BT-008`).
+
+---
+
 ## 2026-12-07 – Khóa cấm IP dùng chung, chạy thử 10 mã M30, bật Telegram – Prompt 41
 
 Môi trường: Windows 11, `.venv`, mạng 4G. REST Binance không bị cấm (`/fapi/v1/time` HTTP 200, weight cả IP 2).
