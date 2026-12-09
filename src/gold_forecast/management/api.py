@@ -55,6 +55,13 @@ _log = logging.getLogger(__name__)
 
 CSRF_HEADER = "X-Goldbot-Request"
 
+BOT_VERSIONS: dict[str, str] = {
+    "SWEEP_V1": "Sweep_Liquidity_v1 (SLV1-1.0)",
+    "H1": "Dow V1.1 (H1/H4)",
+    "M15": "M15 TL2 (DEC-M15-001)",
+    "M30": "Trendline V1 (TLV1-1.0)",
+}
+
 Validator = Callable[[str], SymbolCheck]
 Provisioner = Callable[[str, pd.Timestamp, pd.Timestamp], Mapping[str, Any]]
 ManifestInfo = Callable[[str], Mapping[str, Any]]
@@ -110,12 +117,14 @@ class ManagementApi:
         clock: Callable[[], pd.Timestamp] | None = None,
         controller: BotController | None = None,
         catalog: Callable[[], SymbolCatalog] | None = None,
+        sweep_v1_reader: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.settings = settings
         self.registry = registry
         self.status_reader = status_reader
         self.controller = controller
         self.catalog = catalog
+        self.sweep_v1_reader = sweep_v1_reader
         self._catalog_cache: tuple[pd.Timestamp, dict[str, Any]] | None = None
         self._catalog_lock = threading.Lock()
         self.validator = validator
@@ -257,12 +266,24 @@ class ManagementApi:
     # -- views --------------------------------------------------------------------------------
 
     def bots(self) -> list[dict[str, Any]]:
-        """Status + control block of every bot (H1, M15); only H1 without a controller."""
+        """Status + control block of every bot (H1, M15, M30); only H1 without a controller."""
         if self.controller is None:
-            return [{**self.status_reader.read(), "bot": "H1", "control": None}]
+            return [
+                {
+                    **self.status_reader.read(),
+                    "bot": "H1",
+                    "version": BOT_VERSIONS["H1"],
+                    "control": None,
+                }
+            ]
         statuses = self.controller.statuses()
         return [
-            {**status, "bot": name, "control": self.controller.view(name, status, statuses)}
+            {
+                **status,
+                "bot": name,
+                "version": BOT_VERSIONS.get(name, name),
+                "control": self.controller.view(name, status, statuses),
+            }
             for name, status in statuses.items()
         ]
 
@@ -330,9 +351,32 @@ class ManagementApi:
                 }
             )
         extra = [s for s in runtime if registry.get(s) is None]
+        active_versions: list[dict[str, Any]] = []
+        for item in every:
+            if item.get("process_alive"):
+                active_versions.append(
+                    {
+                        "bot": item.get("display_name") or item["bot"],
+                        "version": item.get("version") or item["bot"],
+                        "timeframe": item.get("timeframe") or item["bot"],
+                        "telegram": bool(item.get("sending_enabled")),
+                    }
+                )
+        version_label = (
+            " · ".join(
+                f"{a['version']} ({'Tele BẬT' if a['telegram'] else 'Dry-run'})"
+                for a in active_versions
+            )
+            if active_versions
+            else "Chưa có bot nào chạy"
+        )
         return {
             "bot": bot,
             "bots": bots,
+            "running_version": {
+                "active": active_versions,
+                "label": version_label,
+            },
             "registry": {
                 "revision": registry.revision,
                 "updated_at": registry.updated_at,

@@ -170,6 +170,8 @@ class BinanceStreamHub:
         symbols: Iterable[str],
         timeframe: Timeframe,
         *,
+        include_book_ticker: bool = True,
+        allow_empty: bool = False,
         public_url: str = PUBLIC_STREAM_URL,
         market_url: str = MARKET_STREAM_URL,
         ws_connect: WsConnect = default_ws_connect,
@@ -180,8 +182,10 @@ class BinanceStreamHub:
         monotonic: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
     ) -> None:
-        self.symbols = tuple(dict.fromkeys(str(s).upper() for s in symbols))
-        if not self.symbols:
+        self.symbols = tuple(
+            dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip())
+        )
+        if not self.symbols and not allow_empty:
             raise ValueError("at least one symbol is needed")
         if len(self.symbols) > MAX_STREAMS_PER_CONNECTION:
             raise ValueError(f"at most {MAX_STREAMS_PER_CONNECTION} symbols per connection")
@@ -196,6 +200,7 @@ class BinanceStreamHub:
             raise ValueError("reconnect_delays must be positive")
         self.timeframe = Timeframe.parse(timeframe)
         self.interval = INTERVALS[self.timeframe]
+        self.include_book_ticker = bool(include_book_ticker)
         self.public_url = public_url
         self.market_url = market_url
         self._ws_connect = ws_connect
@@ -210,13 +215,18 @@ class BinanceStreamHub:
         self._forming: dict[str, list[Any]] = {}
         self._closed: dict[str, dict[int, list[Any]]] = {s: {} for s in self.symbols}
         lower = [s.lower() for s in self.symbols]
-        self._public = _ConnectionStats("public", len(lower))
+        self._public = _ConnectionStats("public", len(lower) if self.include_book_ticker else 0)
         self._market = _ConnectionStats("market", len(lower))
-        self._public_streams = [f"{s}@bookTicker" for s in lower]
+        self._public_streams = (
+            [f"{s}@bookTicker" for s in lower] if self.include_book_ticker else []
+        )
         self._market_streams = [f"{s}@kline_{self.interval}" for s in lower]
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._task: asyncio.Task[Any] | None = None
+        self._public_queue: asyncio.Queue[tuple[str, list[str]]] | None = None
+        self._market_queue: asyncio.Queue[tuple[str, list[str]]] | None = None
+        self._closed_event = threading.Event()
         self._stopping = threading.Event()
         self._sub_id = 0
         self.clock_checked_mono: float | None = None  # shared REST clock check of the sources
@@ -244,13 +254,74 @@ class BinanceStreamHub:
         self._thread = None
 
     def wait_live(self, timeout: float) -> bool:
-        """True once both connections have sent their subscriptions (or False at timeout)."""
+        """True once active stream connections have subscribed (or False at timeout)."""
         deadline = self._monotonic() + timeout
         while self._monotonic() < deadline:
-            if self._public.live and self._market.live:
+            if self.is_live():
                 return True
             time.sleep(0.1)
-        return self._public.live and self._market.live
+        return self.is_live()
+
+    def update_symbols(self, symbols: Iterable[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Dynamically add / remove symbols on live streams without dropping the connection.
+
+        Returns ``(added, removed)``. Sends paced ``SUBSCRIBE`` / ``UNSUBSCRIBE`` batches to the
+        active WebSocket connection(s) and keeps the desired stream list updated for reconnects.
+        """
+        new_syms = tuple(dict.fromkeys(str(s).strip().upper() for s in symbols if str(s).strip()))
+        if len(new_syms) > MAX_STREAMS_PER_CONNECTION:
+            raise ValueError(f"at most {MAX_STREAMS_PER_CONNECTION} symbols per connection")
+        with self._lock:
+            old_set = set(self.symbols)
+            new_set = set(new_syms)
+            added = tuple(s for s in new_syms if s not in old_set)
+            removed = tuple(s for s in self.symbols if s not in new_set)
+            if not added and not removed:
+                return (), ()
+            self.symbols = new_syms
+            for s in added:
+                self._closed.setdefault(s, {})
+            for s in removed:
+                self._closed.pop(s, None)
+                self._forming.pop(s, None)
+                self._quotes.pop(s, None)
+            lower = [s.lower() for s in self.symbols]
+            self._market_streams = [f"{s}@kline_{self.interval}" for s in lower]
+            self._market.streams = len(self._market_streams)
+            if self.include_book_ticker:
+                self._public_streams = [f"{s}@bookTicker" for s in lower]
+                self._public.streams = len(self._public_streams)
+            loop = self._loop
+            mkt_q = self._market_queue
+            pub_q = self._public_queue
+
+        if loop is not None and not loop.is_closed():
+            if mkt_q is not None:
+                if added:
+                    params = [f"{s.lower()}@kline_{self.interval}" for s in added]
+                    with contextlib.suppress(RuntimeError):
+                        loop.call_soon_threadsafe(mkt_q.put_nowait, ("SUBSCRIBE", params))
+                if removed:
+                    params = [f"{s.lower()}@kline_{self.interval}" for s in removed]
+                    with contextlib.suppress(RuntimeError):
+                        loop.call_soon_threadsafe(mkt_q.put_nowait, ("UNSUBSCRIBE", params))
+            if self.include_book_ticker and pub_q is not None:
+                if added:
+                    params = [f"{s.lower()}@bookTicker" for s in added]
+                    with contextlib.suppress(RuntimeError):
+                        loop.call_soon_threadsafe(pub_q.put_nowait, ("SUBSCRIBE", params))
+                if removed:
+                    params = [f"{s.lower()}@bookTicker" for s in removed]
+                    with contextlib.suppress(RuntimeError):
+                        loop.call_soon_threadsafe(pub_q.put_nowait, ("UNSUBSCRIBE", params))
+        return added, removed
+
+    def wait_closed_event(self, timeout: float) -> bool:
+        """Wait up to ``timeout`` seconds for any closed kline event (clears flag on wake)."""
+        fired = self._closed_event.wait(timeout)
+        if fired:
+            self._closed_event.clear()
+        return fired
 
     def _thread_main(self) -> None:
         loop = asyncio.new_event_loop()
@@ -268,43 +339,116 @@ class BinanceStreamHub:
             loop.close()
 
     async def _run(self) -> None:
-        await asyncio.gather(
-            self._connection(self._public, self.public_url, self._public_streams),
-            self._connection(self._market, self.market_url, self._market_streams),
-        )
+        self._market_queue = asyncio.Queue()
+        if self.include_book_ticker:
+            self._public_queue = asyncio.Queue()
+            await asyncio.gather(
+                self._connection(self._public, self.public_url, is_public=True),
+                self._connection(self._market, self.market_url, is_public=False),
+            )
+        else:
+            await self._connection(self._market, self.market_url, is_public=False)
 
-    async def _connection(self, st: _ConnectionStats, url: str, streams: list[str]) -> None:
+    def _desired_streams(self, *, is_public: bool) -> list[str]:
+        with self._lock:
+            return list(self._public_streams if is_public else self._market_streams)
+
+    async def _send_batches(self, ws: Any, method: str, streams: list[str]) -> None:  # noqa: ANN401
+        for batch in _batches(streams, self._batch):
+            self._sub_id += 1
+            message = {"method": method, "params": batch, "id": self._sub_id}
+            await ws.send(json.dumps(message))
+            await asyncio.sleep(self._sub_interval)
+
+    async def _command_sender(
+        self,
+        ws: Any,  # noqa: ANN401
+        queue: asyncio.Queue[tuple[str, list[str]]],
+        st: _ConnectionStats,
+        *,
+        is_public: bool,
+    ) -> None:
+        while not self._stopping.is_set():
+            method, params = await queue.get()
+            if not params:
+                continue
+            await self._send_batches(ws, method, params)
+            logger.info("Binance %s stream %s: %d stream(s)", st.name, method, len(params))
+            if method == "UNSUBSCRIBE" and not self._desired_streams(is_public=is_public):
+                return
+
+    async def _connection(self, st: _ConnectionStats, url: str, *, is_public: bool) -> None:
+        queue = self._public_queue if is_public else self._market_queue
+        assert queue is not None
         attempt = 0
         while not self._stopping.is_set():
+            streams = self._desired_streams(is_public=is_public)
+            if not streams:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(queue.get(), timeout=1.0)
+                continue
             opened = self._monotonic()
+            sender_task: asyncio.Task[Any] | None = None
             try:
                 st.connects += 1
                 async with self._ws_connect(url) as ws:
-                    for batch in _batches(streams, self._batch):
-                        self._sub_id += 1
-                        message = {"method": "SUBSCRIBE", "params": batch, "id": self._sub_id}
-                        await ws.send(json.dumps(message))
-                        await asyncio.sleep(self._sub_interval)
+                    # Drop queued deltas before sending the full current stream snapshot
+                    while not queue.empty():
+                        with contextlib.suppress(asyncio.QueueEmpty):
+                            queue.get_nowait()
+                    streams = self._desired_streams(is_public=is_public)
+                    if not streams:
+                        continue
+                    await self._send_batches(ws, "SUBSCRIBE", streams)
                     with self._lock:
                         st.live = True
                         st.live_since_wall = self._wall()
                     logger.info("Binance %s stream live: %d stream(s)", st.name, len(streams))
+                    sender_task = asyncio.create_task(
+                        self._command_sender(ws, queue, st, is_public=is_public)
+                    )
                     while not self._stopping.is_set():
-                        raw = await asyncio.wait_for(ws.recv(), timeout=self._silence)
-                        self._handle(st, raw)
+                        if sender_task.done():
+                            exc = sender_task.exception()
+                            if exc is not None:
+                                raise exc
+                            break  # all symbols unsubscribed -> idle wait cleanly
+                        recv_task = asyncio.create_task(ws.recv())
+                        done, _pending = await asyncio.wait(
+                            {recv_task, sender_task},
+                            timeout=self._silence,
+                            return_when=asyncio.FIRST_COMPLETED,
+                        )
+                        if not done:
+                            recv_task.cancel()
+                            with contextlib.suppress(asyncio.CancelledError):
+                                await recv_task
+                            raise TimeoutError("stream silence timeout")
+                        if recv_task in done:
+                            raw = recv_task.result()
+                            self._handle(st, raw)
+                        else:
+                            recv_task.cancel()
+                            with contextlib.suppress(asyncio.CancelledError):
+                                await recv_task
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - any failure reconnects (bounded back-off)
                 st.last_error = f"{type(exc).__name__}: {exc}"[:300]
             finally:
+                if sender_task is not None and not sender_task.done():
+                    sender_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await sender_task
                 with self._lock:
                     was_live = st.live
                     st.live = False
                     st.live_since_wall = None
                 if was_live:
                     st.disconnects += 1
-            if self._stopping.is_set():
-                break
+            if self._stopping.is_set() or not self._desired_streams(is_public=is_public):
+                attempt = 0
+                continue
             if self._monotonic() - opened > 120.0:
                 attempt = 0  # the connection worked: start the back-off again
             delay = self._delays[min(attempt, len(self._delays) - 1)]
@@ -355,6 +499,7 @@ class BinanceStreamHub:
                         forming = self._forming.get(symbol)
                         if forming is not None and forming[0] <= row[0]:
                             del self._forming[symbol]
+                        self._closed_event.set()
                     else:
                         self._forming[symbol] = row
         except BinanceDataError as exc:
@@ -396,9 +541,11 @@ class BinanceStreamHub:
             return self._market.live_since_wall if self._market.live else None
 
     def is_live(self) -> bool:
-        """Both connections subscribed."""
+        """All configured stream connections are subscribed."""
         with self._lock:
-            return self._public.live and self._market.live
+            if self.include_book_ticker:
+                return self._public.live and self._market.live
+            return self._market.live
 
     def stats(self) -> dict[str, Any]:
         """Counters of both connections (messages, reconnects, last error)."""

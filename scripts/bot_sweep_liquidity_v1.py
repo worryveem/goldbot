@@ -29,10 +29,18 @@ from gold_forecast.market_data.binance import (
     BINANCE_USDM_SERVER,
     BinanceFuturesMarketDataSource,
 )
+from gold_forecast.market_data.binance_stream import (
+    MARKET_STREAM_URL,
+    PUBLIC_STREAM_URL,
+    BinanceStreamHub,
+)
 from gold_forecast.market_data.models import PriceSource, SymbolSpecification, Timeframe
 from gold_forecast.market_data.settings import MarketDataSettings
 from gold_forecast.notify.settings import TelegramCredentials, load_telegram_settings
+from gold_forecast.runtime.control import clear_stop_request, stop_requested
+from gold_forecast.runtime.management_settings import load_management_settings
 from gold_forecast.runtime.paper import RunnerLock
+from gold_forecast.runtime.registry import RegistryStore, SymbolEntry
 from gold_forecast.runtime.sweep_v1_live import (
     SweepV1BotRunner,
     SweepV1Notifier,
@@ -87,7 +95,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--symbols",
         default=None,
-        help="Comma-separated symbol override (default: sweep_liquidity_v1.symbols)",
+        help="Comma-separated symbol override (disables symbols.json hot-reload)",
+    )
+    parser.add_argument(
+        "--rest-poll",
+        action="store_true",
+        help="Use pure REST polling instead of WebSocket kline_4h stream",
     )
     parser.add_argument(
         "--send",
@@ -260,12 +273,26 @@ def _run_backtest(base: dict, symbols: tuple[str, ...], start_str: str, end_str:
     return 0
 
 
+def _ensure_registry_seeded(
+    registry_store: RegistryStore, default_symbols: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Seed ``symbols.json`` with the locked default Top-10 symbols on first launch if absent."""
+    if not registry_store.exists:
+        now = pd.Timestamp.now(tz="UTC")
+        entries = tuple(SymbolEntry(symbol=s) for s in default_symbols)
+        registry_store.mutate(lambda _cur: entries, expected_revision=None, now=now)
+    return registry_store.read().active_symbols
+
+
 def _run_live(base: dict, args: argparse.Namespace, symbols: tuple[str, ...]) -> int:
     log = get_logger("sweep_liquidity_v1")
     sw_cfg = load_sweep_v1_settings()
     risk_cfg = load_risk_settings()
     lev_cfg = load_leverage_settings()
-    md_cfg = MarketDataSettings.from_config(base, load_market_data_config())
+    market_cfg = load_market_data_config()
+    md_cfg = MarketDataSettings.from_config(base, market_cfg)
+    stream_cfg = (market_cfg.get("binance") or {}).get("stream") or {}
+    mgmt_cfg = load_management_settings()
     tg_cfg = load_telegram_settings()
 
     notifier: SweepV1Notifier | None = None
@@ -278,21 +305,45 @@ def _run_live(base: dict, args: argparse.Namespace, symbols: tuple[str, ...]) ->
         notifier = SweepV1Notifier(settings=tg_cfg, credentials=creds)
 
     signals_dir = get_path(base, "signals_dir") / "sweep_v1"
-    runtime_dir = get_path(base, "runtime_dir") / "sweep_v1"
+    runtime_root = get_path(base, "runtime_dir")
+    runtime_dir = runtime_root / "sweep_v1"
+    cache_dir = runtime_dir / "cache"
     store = SweepV1Store(signals_dir)
     interval = (
         float(args.interval) if args.interval is not None else float(sw_cfg.poll_interval_seconds)
     )
+
+    registry_store: RegistryStore | None = None
+    initial_symbols = symbols
+    if not args.symbols:
+        registry_store = RegistryStore(
+            runtime_root,
+            default_symbol=md_cfg.symbol,
+            max_symbols=mgmt_cfg.max_symbols,
+            note_max_length=mgmt_cfg.note_max_length,
+        )
+        initial_symbols = _ensure_registry_seeded(registry_store, sw_cfg.symbols)
 
     source = BinanceFuturesMarketDataSource(
         base_url=md_cfg.binance_base_url,
         timeout_seconds=md_cfg.binance_timeout_seconds,
         contract_type=md_cfg.binance_contract_type,
         max_clock_skew_seconds=md_cfg.max_clock_skew_seconds,
-        weight_budget_per_minute=900,
-        exchange_info_ttl_seconds=3600.0,
+        weight_budget_per_minute=int(stream_cfg.get("rest_weight_budget_per_minute", 900)),
+        exchange_info_ttl_seconds=float(stream_cfg.get("exchange_info_ttl_seconds", 3600.0)),
         ip_guard=md_cfg.binance_ip_guard_path,
     )
+
+    hub: BinanceStreamHub | None = None
+    if not args.rest_poll:
+        hub = BinanceStreamHub(
+            initial_symbols,
+            Timeframe.H4,
+            include_book_ticker=False,
+            allow_empty=True,
+            market_url=str(stream_cfg.get("market_url", MARKET_STREAM_URL)),
+            public_url=str(stream_cfg.get("public_url", PUBLIC_STREAM_URL)),
+        )
 
     stop_flag = False
 
@@ -306,9 +357,27 @@ def _run_live(base: dict, args: argparse.Namespace, symbols: tuple[str, ...]) ->
         signal.signal(signal.SIGTERM, _handle_stop)
 
     with RunnerLock(signals_dir / "bot.lock"):
+        clear_stop_request(runtime_dir)
+        log.info(
+            "Starting Sweep_Liquidity_v1 (%s, hash=%s) | symbols=%d | feed=%s | "
+            "hot_reload=%s | interval=%.0fs | telegram=%s",
+            sw_cfg.rule_version,
+            sw_cfg.params_hash,
+            len(initial_symbols),
+            "websocket(kline_4h)" if hub is not None else "rest",
+            "ON" if registry_store is not None else "OFF",
+            interval,
+            "ENABLED" if notifier is not None else "DRY_RUN",
+        )
         source.connect()
+        if hub is not None:
+            hub.start()
+            if initial_symbols and not hub.wait_live(timeout=15.0):
+                log.warning("WebSocket kline_4h stream still connecting; REST backfill ready")
+        runner: SweepV1BotRunner | None = None
         try:
-            source.verify_clock(symbols[0], pd.Timestamp.now(tz="UTC"))
+            clock_sym = initial_symbols[0] if initial_symbols else sw_cfg.symbols[0]
+            source.verify_clock(clock_sym, pd.Timestamp.now(tz="UTC"))
             runner = SweepV1BotRunner(
                 source=source,
                 settings=sw_cfg,
@@ -317,21 +386,51 @@ def _run_live(base: dict, args: argparse.Namespace, symbols: tuple[str, ...]) ->
                 store=store,
                 notifier=notifier,
                 heartbeat_path=runtime_dir / "bot_status.json",
+                hub=hub,
+                registry_store=registry_store,
+                cache_dir=cache_dir if hub is not None else None,
             )
             cycles = 0
-            while not stop_flag:
+            while not stop_flag and not stop_requested(runtime_dir):
                 cycles += 1
-                reports = runner.run_cycle(symbols=symbols)
-                summary = ", ".join(f"{r.symbol}:{r.status}" for r in reports)
-                log.info("Cycle %d complete: %s", cycles, summary)
+                reports = runner.run_cycle(symbols=symbols if registry_store is None else None)
+                if len(reports) <= 20:
+                    summary = ", ".join(f"{r.symbol}:{r.status}" for r in reports)
+                else:
+                    counts: dict[str, int] = {}
+                    for r in reports:
+                        counts[r.status] = counts.get(r.status, 0) + 1
+                    summary = ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+                log.info(
+                    "Cycle %d complete (%d symbols, rest_fetches=%d): %s",
+                    cycles,
+                    len(reports),
+                    runner.rest_fetches,
+                    summary,
+                )
                 if args.once or (args.max_cycles is not None and cycles >= args.max_cycles):
                     break
                 slept = 0.0
-                while not stop_flag and slept < interval:
+                while not stop_flag and not stop_requested(runtime_dir) and slept < interval:
                     step = min(1.0, interval - slept)
-                    time.sleep(step)
+                    if hub is not None:
+                        if hub.wait_closed_event(step):
+                            log.info("Closed H4 bar received via WebSocket; running cycle now")
+                            break
+                    else:
+                        time.sleep(step)
                     slept += step
+                    if runner.registry_changed_on_disk():
+                        log.info("Registry symbols.json changed; applying immediately")
+                        break
+            if stop_requested(runtime_dir):
+                log.info("Stop requested by dashboard; exiting cleanly")
+                clear_stop_request(runtime_dir)
         finally:
+            if runner is not None:
+                runner.mark_stopped()
+            if hub is not None:
+                hub.stop()
             source.disconnect()
     return 0
 

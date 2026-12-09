@@ -29,6 +29,7 @@ from typing import Any
 
 import pandas as pd
 
+from gold_forecast.runtime.control import CONTROL_PROTOCOL
 from gold_forecast.runtime.files import probe_lock, read_json_file
 from gold_forecast.runtime.heartbeat import STATUS_FILE, STATUS_SCHEMA
 from gold_forecast.runtime.management_settings import ManagementSettings
@@ -448,3 +449,197 @@ class BotStatusReader:
                 out["state"] = ERROR
                 out["messages"].append(f"last run ended with an error: {lg.last_error}")
         out["messages"].append("no paper-run process holds the bot lock")
+
+
+def read_sweep_v1_status(
+    *,
+    signals_dir: Path,
+    runtime_dir: Path,
+    stale_seconds: int = 300,
+    clock: Callable[[], pd.Timestamp] | None = None,
+) -> dict[str, Any]:
+    """Read live heartbeat and ledger state of ``Sweep_Liquidity_v1`` (DEC-STRAT-009)."""
+    now = (clock or _now)()
+    hb_path = Path(runtime_dir) / "sweep_v1" / STATUS_FILE
+    ledger_path = Path(signals_dir) / "sweep_v1" / "ledger.json"
+
+    hb: dict[str, Any] | None = None
+    messages: list[str] = []
+    try:
+        raw = read_json_file(hb_path)
+        if isinstance(raw, dict):
+            hb = raw
+    except (OSError, ValueError) as exc:
+        messages.append(f"sweep_v1 heartbeat unreadable ({type(exc).__name__})")
+
+    active_signals = 0
+    decided_signals = 0
+    try:
+        ledger = read_json_file(ledger_path)
+        if isinstance(ledger, dict):
+            if isinstance(ledger.get("active"), dict):
+                active_signals = len(ledger["active"])
+            if isinstance(ledger.get("decided"), dict):
+                decided_signals = len(ledger["decided"])
+    except (OSError, ValueError):
+        pass
+
+    rule_version = str((hb or {}).get("rule_version") or "SLV1-1.0")
+    params_hash = (hb or {}).get("params_hash")
+    timeframe = str((hb or {}).get("timeframe") or "H4")
+    updated_at = _ts((hb or {}).get("updated_at"))
+    started_at = _ts((hb or {}).get("started_at"))
+    stopped = bool((hb or {}).get("stopped"))
+    age_s = (now - updated_at).total_seconds() if updated_at is not None else None
+    fresh = age_s is not None and age_s <= stale_seconds
+
+    raw_symbols = (hb or {}).get("symbols")
+    sym_list = raw_symbols if isinstance(raw_symbols, list) else []
+    symbols_map: dict[str, dict[str, Any]] = {}
+    last_bar_close: str | None = None
+    err_count = 0
+    active_count = 0
+    updated_iso = _iso(updated_at)
+    for item in sym_list:
+        if not isinstance(item, dict) or not item.get("symbol"):
+            continue
+        sym = str(item["symbol"])
+        st = str(item.get("status") or "OK")
+        if st == "PAUSED":
+            sym_state = "PAUSED"
+        elif st == "ERROR":
+            sym_state = "ERROR"
+            err_count += 1
+            active_count += 1
+        else:
+            sym_state = RUNNING
+            active_count += 1
+        bar_close = item.get("last_bar_close")
+        if isinstance(bar_close, str) and (last_bar_close is None or bar_close > last_bar_close):
+            last_bar_close = bar_close
+        symbols_map[sym] = {
+            "symbol": sym,
+            "state": sym_state,
+            "status": st,
+            "last_cycle_status": st,
+            "last_cycle_at": updated_iso,
+            "last_market_data_at": updated_iso if sym_state == RUNNING else None,
+            "last_bar_close": bar_close,
+            "signal_id": item.get("signal_id"),
+            "detail": item.get("detail"),
+            "error": item.get("detail") if sym_state == "ERROR" else None,
+        }
+
+    process_alive = bool(hb is not None and not stopped and fresh)
+    if process_alive:
+        if active_count > 0 and err_count == active_count:
+            state = ERROR
+            messages.append("every Sweep_Liquidity_v1 symbol returned ERROR in the last cycle")
+        else:
+            state = RUNNING
+    elif hb is not None and not stopped and age_s is not None:
+        state = ERROR
+        messages.append(f"heartbeat stale ({int(age_s)}s old); container may be stopped")
+    else:
+        state = STOPPED
+
+    uptime_seconds = (
+        max(0, int((now - started_at).total_seconds()))
+        if process_alive and started_at is not None
+        else None
+    )
+    registry_error = (hb or {}).get("registry_error")
+    if registry_error:
+        messages.append(f"registry error: {registry_error}")
+
+    return {
+        "bot": "SWEEP_V1",
+        "display_name": "Sweep_Liquidity_v1",
+        "version": f"Sweep_Liquidity_v1 ({rule_version})",
+        "rule_version": rule_version,
+        "params_hash": params_hash,
+        "timeframe": timeframe,
+        "checked_at": _iso(now),
+        "lock": "free",
+        "state": state,
+        "process_alive": process_alive,
+        "heartbeat_elsewhere": False,
+        "control_protocol": CONTROL_PROTOCOL if process_alive else None,
+        "pid": (hb or {}).get("pid"),
+        "started_at": _iso(started_at),
+        "uptime_seconds": uptime_seconds,
+        "last_heartbeat": updated_iso,
+        "heartbeat_age_seconds": None if age_s is None else round(age_s, 1),
+        "last_market_data_at": updated_iso if process_alive and state == RUNNING else None,
+        "cycle": (hb or {}).get("cycle"),
+        "sending_enabled": (hb or {}).get("telegram_enabled"),
+        "hot_reload_active": bool((hb or {}).get("hot_reload_active", False)),
+        "registry_revision": (hb or {}).get("registry_revision"),
+        "registry_error": registry_error,
+        "feed_mode": (hb or {}).get("feed_mode") or "rest",
+        "ws_stats": (hb or {}).get("ws_stats"),
+        "last_h4_close": last_bar_close,
+        "active_signals": active_signals,
+        "decided_signals": decided_signals,
+        "symbols": symbols_map,
+        "messages": messages,
+        "stop_reason": None,
+    }
+
+
+class SweepV1StatusReader:
+    """BotStatusReader-compatible reader for ``Sweep_Liquidity_v1`` (DEC-STRAT-009)."""
+
+    def __init__(
+        self,
+        *,
+        signals_dir: Path,
+        runtime_dir: Path,
+        stale_seconds: int = 300,
+        clock: Callable[[], pd.Timestamp] | None = None,
+        lock_probe: Callable[[Path], str] = probe_lock,
+        pid_check: Callable[[object], bool | None] = pid_alive,
+    ) -> None:
+        self.signals_dir = Path(signals_dir)
+        self.runtime_dir = Path(runtime_dir)
+        self.lock_path = self.signals_dir / "bot.lock"
+        self.stale_seconds = stale_seconds
+        self._clock = clock or _now
+        self._probe = lock_probe
+        self._pid_check = pid_check
+
+    def read(self) -> dict[str, Any]:
+        status = read_sweep_v1_status(
+            signals_dir=self.signals_dir.parent,
+            runtime_dir=self.runtime_dir.parent,
+            stale_seconds=self.stale_seconds,
+            clock=self._clock,
+        )
+        hb_pid = status.get("pid")
+        hb_alive = (
+            self._pid_check(hb_pid)
+            if hb_pid and hb_pid != os.getpid() and status.get("state") != STOPPED
+            else False
+        )
+        lock = self._probe(self.lock_path)
+        status["lock"] = lock
+        if lock == "held":
+            status["process_alive"] = True
+            status["control_protocol"] = CONTROL_PROTOCOL
+            if status["state"] == STOPPED:
+                status["state"] = RUNNING
+        elif status["process_alive"] and hb_alive is True:
+            status["process_alive"] = True
+            status["control_protocol"] = CONTROL_PROTOCOL
+        elif status["process_alive"]:
+            # Heartbeat is fresh on shared volume, but lock is free and PID is not ours
+            status["process_alive"] = False
+            status["heartbeat_elsewhere"] = True
+            status["control_protocol"] = None
+            status["messages"].append(
+                "heartbeat còn mới nhưng không thấy tiến trình ở container này"
+            )
+        else:
+            status["process_alive"] = False
+            status["control_protocol"] = None
+        return status

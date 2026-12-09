@@ -89,10 +89,10 @@ class ManagementSettings:
         if (
             not isinstance(self.visible_bots, tuple)
             or not self.visible_bots
-            or not set(self.visible_bots) <= {"H1", "M15", "M30"}
+            or not set(self.visible_bots) <= {"H1", "M15", "M30", "SWEEP_V1"}
         ):
             raise ManagementConfigError(
-                "management.ui.bots must be a non-empty list of H1 / M15 / M30"
+                "management.ui.bots must be a non-empty list of H1 / M15 / M30 / SWEEP_V1"
             )
         if not self.legacy_log_glob or Path(self.legacy_log_glob).is_absolute():
             raise ManagementConfigError("management.bot.legacy_log_glob must be a relative glob")

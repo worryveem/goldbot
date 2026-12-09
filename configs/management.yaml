@@ -6,13 +6,13 @@ management:
   server:
     # Loopback only: the dashboard has no login, so a non-loopback host is refused.
     host: 127.0.0.1
-    port: 8765
+    port: 3001
     max_body_bytes: 16384
 
   registry:
-    # Symbols watched by the bot (data/runtime/symbols.json, paths.runtime_dir). Every symbol is
-    # analysed sequentially in one cycle, so keep the list short.
-    max_symbols: 10
+    # Symbols watched by the bot (data/runtime/symbols.json, paths.runtime_dir).
+    # Sweep_Liquidity_v1 uses WebSocket kline_4h + disk cache so all ~500 USDT perpetuals fit safely.
+    max_symbols: 600
     note_max_length: 200
 
   bot:
@@ -43,8 +43,7 @@ management:
 
   ui:
     refresh_seconds: 5
-    # Bots shown on the dashboard (owner 2026-12-05: only M15 for now; the H1 / H4 bot keeps
-    # its code, is hidden and cannot be started from the dashboard until it is listed here).
-    bots: [M15]
+    # Bots shown on the dashboard (Sweep_Liquidity_v1 active; M30/M15/H1 stay hidden until listed).
+    bots: [SWEEP_V1]
     # Binance symbol list (exchangeInfo) kept in memory this long by the "Thêm mã" picker.
     catalog_cache_seconds: 1800

@@ -1,6 +1,6 @@
 # bot_trade: signal bot + management dashboard (DEC-OPS-003). Guide: docs/docker.md
 #
-#   docker compose up -d --build      # build + start, dashboard on http://localhost:8765
+#   docker compose up -d --build      # build + start, dashboard on http://localhost:3001
 #   docker compose logs -f bot_trade  # dashboard output (bot logs: ./logs/paper_run_<tf>_*.log)
 #   docker compose down               # stops the bot cleanly, then the container
 #
@@ -23,11 +23,10 @@ services:
       GOLD_FORECAST_ROOT: /app
       GOLDBOT_CONTAINER: "1"
       GOLDBOT_DASHBOARD_HOST: 0.0.0.0   # inside the container only; published on host loopback
-      # Bot started with the container: empty (default, use the Start button), M15, M15:send,
-      # H1 or H1:send. Can be set in .env: GOLDBOT_AUTOSTART=M15:send
-      GOLDBOT_AUTOSTART: ${GOLDBOT_AUTOSTART:-}
+      # Bot started with the container: SWEEP_V1:send (default), H1 / M15 / M30, optionally :send.
+      GOLDBOT_AUTOSTART: ${GOLDBOT_AUTOSTART:-SWEEP_V1:send}
     ports:
-      - "127.0.0.1:8765:8765"      # loopback only: the dashboard has no login
+      - "127.0.0.1:3001:3001"      # loopback only: the dashboard has no login
     volumes:
       - ./data:/app/data           # manifests, signal ledger, heartbeat, registry
       - ./logs:/app/logs           # bot logs

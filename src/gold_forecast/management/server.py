@@ -23,8 +23,17 @@ import pandas as pd
 
 from gold_forecast.config import PROJECT_ROOT, get_path
 from gold_forecast.management.api import ManagementApi, ProvisioningUnavailableError
-from gold_forecast.management.control import BotController, BotTarget, bot_targets
-from gold_forecast.management.status import BotStatusReader, LegacyLogTracker
+from gold_forecast.management.control import (
+    BotController,
+    BotTarget,
+    bot_targets,
+    sweep_v1_target,
+)
+from gold_forecast.management.status import (
+    BotStatusReader,
+    LegacyLogTracker,
+    SweepV1StatusReader,
+)
 from gold_forecast.management.validation import list_symbols, validate_symbol
 from gold_forecast.market_data.binance import BinanceConnectionError, BinanceFuturesMarketDataSource
 from gold_forecast.market_data.models import Timeframe
@@ -87,24 +96,37 @@ def build_management_api(
         finally:
             service.disconnect()
 
+    signals_dir = get_path(base, "signals_dir")
     runtime_dir = get_path(base, "runtime_dir")
-    targets = bot_targets(get_path(base, "signals_dir"), runtime_dir)
-    readers = {
-        name: BotStatusReader(
-            signals_dir=target.signals_dir,
-            runtime_dir=target.runtime_dir,
-            settings=settings,
-            # pre-heartbeat log fallback exists for H1 only (M15 / M30 logs are excluded)
-            log_tracker=LegacyLogTracker(
-                settings.legacy_log_glob, root=PROJECT_ROOT, exclude=("m15", "m30")
+    targets = {
+        "SWEEP_V1": sweep_v1_target(signals_dir, runtime_dir),
+        **bot_targets(signals_dir, runtime_dir),
+    }
+    readers: dict[str, Any] = {
+        "SWEEP_V1": SweepV1StatusReader(
+            signals_dir=targets["SWEEP_V1"].signals_dir,
+            runtime_dir=targets["SWEEP_V1"].runtime_dir,
+        ),
+        **{
+            name: BotStatusReader(
+                signals_dir=target.signals_dir,
+                runtime_dir=target.runtime_dir,
+                settings=settings,
+                # pre-heartbeat log fallback exists for H1 only (M15 / M30 logs are excluded)
+                log_tracker=LegacyLogTracker(
+                    settings.legacy_log_glob, root=PROJECT_ROOT, exclude=("m15", "m30")
+                )
+                if name == "H1"
+                else None,
             )
-            if name == "H1"
-            else None,
-        )
-        for name, target in targets.items()
+            for name, target in targets.items()
+            if name != "SWEEP_V1"
+        },
     }
 
     def manifests_missing(target: BotTarget) -> list[str]:
+        if target.name == "SWEEP_V1":
+            return []
         if target.timeframe is Timeframe.M30:  # one manifest per V1 symbol (DEC-STRAT-008)
             return [
                 f"M30 {symbol}"

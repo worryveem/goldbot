@@ -275,3 +275,268 @@ def test_live_runner_delivers_fresh_dedups_and_blocks_stale(tmp_path: Path) -> N
     rep_stale = stale_runner.run_cycle(symbols=("BTCUSDT",))
     assert rep_stale[0].status == "SIGNAL_STALE"
     assert len(stale_transport.sent) == 0
+
+    # 4) Default BotApiTransport wiring works with TelegramSettings + TelegramCredentials
+    default_notifier = SweepV1Notifier(
+        settings=tg_enabled,
+        credentials=TelegramCredentials(token=fake_token, chat_ids=("999",)),
+    )
+    assert "BotApiTransport" in repr(default_notifier.transport)
+
+
+class _FakeWsSession:
+    """In-memory async WebSocket session for deterministic BinanceStreamHub tests."""
+
+    def __init__(self, incoming: list[str] | None = None) -> None:
+        self.sent: list[dict] = []
+        self._incoming: list[str] = list(incoming or [])
+
+    async def __aenter__(self) -> _FakeWsSession:
+        return self
+
+    async def __aexit__(self, *args) -> None:  # noqa: ANN002
+        return None
+
+    async def send(self, message: str) -> None:
+        import json
+
+        self.sent.append(json.loads(message))
+
+    async def recv(self) -> str:
+        import asyncio
+
+        if self._incoming:
+            return self._incoming.pop(0)
+        await asyncio.sleep(60.0)
+        return ""
+
+
+def test_stream_hub_kline_only_and_dynamic_subscribe_unsubscribe() -> None:
+    """Kline-only hub opens only /market stream and handles live SUBSCRIBE/UNSUBSCRIBE."""
+    import json
+    import time
+
+    from gold_forecast.market_data.binance_stream import BinanceStreamHub
+
+    bar_open_ms = int(pd.Timestamp("2026-12-09T00:00:00Z").value // 10**6)
+    bar_close_ms = bar_open_ms + 4 * 3600 * 1000 - 1
+    kline_msg = json.dumps(
+        {
+            "stream": "btcusdt@kline_4h",
+            "data": {
+                "e": "kline",
+                "s": "BTCUSDT",
+                "k": {
+                    "t": bar_open_ms,
+                    "T": bar_close_ms,
+                    "s": "BTCUSDT",
+                    "i": "4h",
+                    "o": "100.0",
+                    "c": "101.0",
+                    "h": "102.0",
+                    "l": "99.0",
+                    "v": "500.0",
+                    "n": 10,
+                    "x": True,
+                    "q": "50000.0",
+                    "V": "250.0",
+                    "Q": "25000.0",
+                },
+            },
+        }
+    )
+    opened_urls: list[str] = []
+    sessions: list[_FakeWsSession] = []
+
+    def fake_connect(url: str) -> _FakeWsSession:
+        opened_urls.append(url)
+        sess = _FakeWsSession([kline_msg])
+        sessions.append(sess)
+        return sess
+
+    hub = BinanceStreamHub(
+        ["BTCUSDT"],
+        Timeframe.H4,
+        include_book_ticker=False,
+        allow_empty=True,
+        ws_connect=fake_connect,
+        subscribe_interval_seconds=0.25,
+    )
+    hub.start()
+    try:
+        assert hub.wait_live(timeout=5.0)
+        assert len(opened_urls) == 1
+        assert "/market/stream" in opened_urls[0]
+        assert hub.wait_closed_event(timeout=3.0)
+        drained = hub.drain_closed("BTCUSDT")
+        assert len(drained) == 1
+        assert drained[0][0] == bar_open_ms
+
+        added, removed = hub.update_symbols(["BTCUSDT", "ETHUSDT", "SOLUSDT"])
+        assert added == ("ETHUSDT", "SOLUSDT")
+        assert removed == ()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and len(sessions[0].sent) < 2:
+            time.sleep(0.05)
+        assert sessions[0].sent[1]["method"] == "SUBSCRIBE"
+        assert sessions[0].sent[1]["params"] == ["ethusdt@kline_4h", "solusdt@kline_4h"]
+
+        added2, removed2 = hub.update_symbols(["BTCUSDT", "SOLUSDT"])
+        assert added2 == ()
+        assert removed2 == ("ETHUSDT",)
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and len(sessions[0].sent) < 3:
+            time.sleep(0.05)
+        assert sessions[0].sent[2]["method"] == "UNSUBSCRIBE"
+        assert sessions[0].sent[2]["params"] == ["ethusdt@kline_4h"]
+    finally:
+        hub.stop()
+
+
+class _FakeHub:
+    """Minimal synchronous hub stub for testing SweepV1BotRunner WS + disk cache + hot-reload."""
+
+    def __init__(self, symbols: tuple[str, ...]) -> None:
+        self.symbols = symbols
+        self.updates: list[tuple[str, ...]] = []
+        self.pending: dict[str, list[list]] = {}
+        self.live = True
+
+    def update_symbols(self, symbols) -> tuple[tuple[str, ...], tuple[str, ...]]:  # noqa: ANN001
+        new_syms = tuple(symbols)
+        old_set, new_set = set(self.symbols), set(new_syms)
+        added = tuple(s for s in new_syms if s not in old_set)
+        removed = tuple(s for s in self.symbols if s not in new_set)
+        self.symbols = new_syms
+        self.updates.append(new_syms)
+        return added, removed
+
+    def drain_closed(self, symbol: str) -> list[list]:
+        return self.pending.pop(symbol, [])
+
+    def kline_live_since(self) -> float | None:
+        return 1.0 if self.live else None
+
+    def stats(self) -> dict:
+        return {
+            "public": {"streams": 0, "live": False},
+            "market": {"streams": len(self.symbols), "live": self.live},
+            "quotes": 0,
+        }
+
+
+class _CountingMultiSource:
+    def __init__(self, frames: dict[str, pd.DataFrame]) -> None:
+        self.frames = frames
+        self.calls: dict[str, int] = {}
+
+    def symbol_specification(self, symbol: str, now) -> SymbolSpecification:  # noqa: ANN001, ARG002
+        return _spec(symbol, 0.01)
+
+    def fetch_latest(self, symbol: str, timeframe: Timeframe, count: int) -> pd.DataFrame:  # noqa: ARG002
+        self.calls[symbol] = self.calls.get(symbol, 0) + 1
+        return self.frames[symbol].iloc[-count:]
+
+    def latest_tick(self, symbol: str) -> RawTick | None:  # noqa: ARG002
+        return None
+
+
+def test_sweep_v1_ws_cache_zero_rest_steady_state_and_registry_hot_reload(tmp_path: Path) -> None:
+    """WS + disk cache uses 0 REST in steady state; symbols.json edits apply immediately."""
+    from gold_forecast.management.status import read_sweep_v1_status
+    from gold_forecast.runtime.registry import RegistryStore, SymbolEntry
+
+    f_btc = _synthetic_h4(260, seed=7)
+    # Canonical Binance columns (tick_volume / real_volume, no "volume") as in klines_to_frame
+    f_btc = f_btc.rename(columns={"volume": "real_volume"})
+    f_btc["tick_volume"] = 100
+    f_btc["spread"] = 0
+    f_eth = _synthetic_h4(260, seed=11).rename(columns={"volume": "real_volume"})
+    f_eth["tick_volume"] = 100
+    f_eth["spread"] = 0
+    now = f_btc.index[-1] + pd.Timedelta(hours=4, minutes=5)
+
+    reg_store = RegistryStore(tmp_path / "runtime", default_symbol="BTCUSDT", max_symbols=600)
+    reg_store.mutate(
+        lambda _: (SymbolEntry("BTCUSDT"),),
+        expected_revision=None,
+        now=now,
+    )
+    src = _CountingMultiSource({"BTCUSDT": f_btc, "ETHUSDT": f_eth})
+    hub = _FakeHub(("BTCUSDT",))
+    cache_dir = tmp_path / "runtime" / "sweep_v1" / "cache"
+    hb_path = tmp_path / "runtime" / "sweep_v1" / "bot_status.json"
+
+    runner = SweepV1BotRunner(
+        source=src,  # type: ignore[arg-type]
+        settings=load_sweep_v1_settings(),
+        risk_settings=load_risk_settings(),
+        leverage_settings=load_leverage_settings(),
+        store=SweepV1Store(tmp_path / "signals" / "sweep_v1"),
+        clock=lambda: now,
+        heartbeat_path=hb_path,
+        hub=hub,  # type: ignore[arg-type]
+        registry_store=reg_store,
+        cache_dir=cache_dir,
+    )
+
+    # Cycle 1: cold start warms up BTCUSDT once via REST and caches to Parquet
+    rep1 = runner.run_cycle()
+    assert [r.symbol for r in rep1] == ["BTCUSDT"]
+    assert rep1[0].status == "OK"
+    assert src.calls["BTCUSDT"] == 1
+    assert (cache_dir / "BTCUSDT_H4.parquet").is_file()
+
+    # Cycle 2: steady state between H4 closes -> 0 additional REST calls!
+    rep2 = runner.run_cycle()
+    assert rep2[0].status == "OK"
+    assert src.calls["BTCUSDT"] == 1
+
+    # Dashboard adds ETHUSDT -> hot-reload detects change, subscribes WS, warms up ETHUSDT once
+    reg_store.add(SymbolEntry("ETHUSDT"), expected_revision=1, now=now)
+    assert runner.registry_changed_on_disk() is True
+    rep3 = runner.run_cycle()
+    assert {r.symbol: r.status for r in rep3} == {"BTCUSDT": "OK", "ETHUSDT": "OK"}
+    assert hub.symbols == ("BTCUSDT", "ETHUSDT")
+    assert src.calls["BTCUSDT"] == 1
+    assert src.calls["ETHUSDT"] == 1
+
+    # Dashboard status reader reports both RUNNING with hot_reload_active=True & feed_mode=websocket
+    st = read_sweep_v1_status(
+        signals_dir=tmp_path / "signals",
+        runtime_dir=tmp_path / "runtime",
+        clock=lambda: now,
+    )
+    assert st["hot_reload_active"] is True
+    assert st["registry_revision"] == 2
+    assert st["feed_mode"] == "websocket"
+    assert st["symbols"]["BTCUSDT"]["state"] == "RUNNING"
+    assert st["symbols"]["ETHUSDT"]["state"] == "RUNNING"
+
+    # Pausing ETHUSDT unsubscribes it from WS and marks PAUSED
+    reg_store.update("ETHUSDT", {"paused": True}, expected_revision=2, now=now)
+    rep4 = runner.run_cycle()
+    assert {r.symbol: r.status for r in rep4} == {"BTCUSDT": "OK", "ETHUSDT": "PAUSED"}
+    assert hub.symbols == ("BTCUSDT",)
+    st2 = read_sweep_v1_status(
+        signals_dir=tmp_path / "signals",
+        runtime_dir=tmp_path / "runtime",
+        clock=lambda: now,
+    )
+    assert st2["symbols"]["ETHUSDT"]["state"] == "PAUSED"
+
+    # Restarting runner with existing disk cache uses 0 REST calls for already-cached BTCUSDT
+    runner_restarted = SweepV1BotRunner(
+        source=src,  # type: ignore[arg-type]
+        settings=load_sweep_v1_settings(),
+        risk_settings=load_risk_settings(),
+        leverage_settings=load_leverage_settings(),
+        store=SweepV1Store(tmp_path / "signals" / "sweep_v1"),
+        clock=lambda: now,
+        heartbeat_path=hb_path,
+        hub=_FakeHub(("BTCUSDT",)),  # type: ignore[arg-type]
+        registry_store=reg_store,
+        cache_dir=cache_dir,
+    )
+    runner_restarted.run_cycle()
+    assert src.calls["BTCUSDT"] == 1

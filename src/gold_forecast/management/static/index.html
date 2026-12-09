@@ -8,7 +8,10 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>Goldbot <span class="muted">· Quản lý bot tín hiệu</span></h1>
+    <div class="topbar-brand">
+      <h1>Goldbot <span class="muted">· Quản lý bot tín hiệu</span></h1>
+      <span id="running-version" class="badge version-pill">Đang tải phiên bản…</span>
+    </div>
     <div class="topbar-right">
       <span id="refreshed" class="muted">Đang tải…</span>
       <button id="refresh-btn" type="button" class="btn btn-ghost">Làm mới</button>
@@ -40,7 +43,7 @@
             <tr>
               <th>Mã</th>
               <th>Trạng thái</th>
-              <th>Manifest M15</th>
+              <th id="sym-col-3">Nến H4 đóng</th>
               <th>Chu kỳ gần nhất</th>
               <th>Dữ liệu TT</th>
               <th>Ghi chú</th>

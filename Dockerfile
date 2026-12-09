@@ -36,10 +36,10 @@ RUN useradd --create-home --uid 1000 bot \
     && chown -R bot:bot /app/data /app/logs
 USER bot
 
-EXPOSE 8765
+EXPOSE 3001
 
 # /api/status answers for the loopback Host header the server accepts
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8765/api/status', timeout=4); sys.exit(0)"
+    CMD python -c "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:3001/api/status', timeout=4); sys.exit(0)"
 
 CMD ["python", "scripts/14_management_dashboard.py"]

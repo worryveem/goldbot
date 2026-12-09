@@ -66,24 +66,39 @@ class BotControlError(Exception):
 
 @dataclass(frozen=True)
 class BotTarget:
-    """Directories and manifests of the bot of one execution timeframe."""
+    """Directories and manifests of the bot of one execution timeframe or strategy."""
 
     timeframe: Timeframe
     signals_dir: Path
     runtime_dir: Path
+    bot_name: str | None = None
 
     @property
     def name(self) -> str:
-        return self.timeframe.value
+        return self.bot_name or self.timeframe.value
 
     @property
     def needed(self) -> tuple[Timeframe, ...]:
-        """Manifests the run needs: (H1, H4) for H1, (M15,) for M15, (M30,) for M30."""
+        """Manifests the run needs: none for SWEEP_V1, else (H1, H4) / (M15,) / (M30,)."""
+        if self.name == "SWEEP_V1":
+            return ()
         return run_manifests(self.timeframe)
 
     @property
     def log_prefix(self) -> str:
+        if self.name == "SWEEP_V1":
+            return "sweep_liquidity_v1"
         return f"paper_run_{self.name.lower()}"
+
+
+def sweep_v1_target(signals_dir: Path, runtime_dir: Path) -> BotTarget:
+    """Target layout for Sweep_Liquidity_v1 (scripts/bot_sweep_liquidity_v1.py, DEC-STRAT-009)."""
+    return BotTarget(
+        timeframe=Timeframe.H4,
+        signals_dir=Path(signals_dir) / "sweep_v1",
+        runtime_dir=Path(runtime_dir) / "sweep_v1",
+        bot_name="SWEEP_V1",
+    )
 
 
 def bot_targets(signals_dir: Path, runtime_dir: Path) -> dict[str, BotTarget]:
@@ -205,6 +220,10 @@ class BotController:
         self._children: dict[str, ChildProcess] = {}
 
     def default_command(self, target: BotTarget, send: bool) -> list[str]:
+        if target.name == "SWEEP_V1":
+            script = self.project_root / "scripts" / "bot_sweep_liquidity_v1.py"
+            command = [sys.executable, str(script)]
+            return [*command, "--send"] if send else command
         script = self.project_root / "scripts" / "12_paper_run.py"
         command = [sys.executable, str(script), "--timeframe", target.name]
         return [*command, "--send"] if send else command
@@ -214,7 +233,7 @@ class BotController:
     def _target(self, name: str) -> BotTarget:
         key = str(name).upper()
         if key not in self.targets:
-            raise BotControlError(404, f"unknown bot {name!r} (H1, M15 or M30)")
+            raise BotControlError(404, f"unknown bot {name!r} (H1, M15, M30 or SWEEP_V1)")
         return self.targets[key]
 
     def _child(self, name: str) -> ChildProcess | None:
@@ -241,14 +260,10 @@ class BotController:
         child = self._children.get(target.name)
         if child is not None:
             return child.log_path
-        pattern = (
-            "paper_run_*.log" if target.timeframe is Timeframe.H1 else f"{target.log_prefix}*.log"
-        )
+        pattern = "paper_run_*.log" if target.name == "H1" else f"{target.log_prefix}*.log"
         files = [p for p in self.log_dir.glob(pattern) if p.is_file()]
-        if target.timeframe is Timeframe.H1:  # H1 logs carry no timeframe tag (older names)
-            others = [
-                t.name.lower() for t in self.targets.values() if t.timeframe is not Timeframe.H1
-            ]
+        if target.name == "H1":  # H1 logs carry no timeframe tag (older names)
+            others = [t.name.lower() for t in self.targets.values() if t.name != "H1"]
             files = [p for p in files if not any(o in p.name.lower() for o in others)]
         return max(files, key=lambda p: p.stat().st_mtime) if files else None
 

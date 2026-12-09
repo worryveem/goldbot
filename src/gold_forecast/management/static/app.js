@@ -105,6 +105,7 @@ function badge(text, extra = "") {
 
 const STATE_LABEL = { RUNNING: "Đang chạy", STOPPED: "Đã dừng", ERROR: "Lỗi" };
 const BOT_DESC = {
+  SWEEP_V1: "Sweep_Liquidity_v1: H4 · Quét thanh khoản 60 nến · Cluster 3 nến · SELL < EMA200 · TP cố định 4.0R (DEC-STRAT-009)",
   H1: "Khung H1, lọc xu hướng H4",
   M15: "Khung M15 độc lập (DEC-M15-001)",
   M30: "Trendline V1: M30, lọc Dow H1 (DEC-STRAT-008)",
@@ -116,6 +117,8 @@ function stat(label, value) {
 
 function botCard(bot) {
   const name = bot.bot;
+  const isSweep = name === "SWEEP_V1";
+  const displayName = bot.display_name || `Bot ${name}`;
   const ctl = bot.control || {};
   const rt = Object.values(bot.symbols || {})[0] || {};
   const alive = bot.process_alive;
@@ -123,24 +126,61 @@ function botCard(bot) {
   let label = STATE_LABEL[bot.state] || bot.state;
   if (stopping) label = "Đang dừng…";
   if (bot.heartbeat_elsewhere) label = "Chạy ở nơi khác";
+  const symEntries = Object.entries(bot.symbols || {});
+  const activeSymEntries = symEntries.filter(([, info]) => (info.status || "OK") !== "PAUSED");
+  const wsMarket = (bot.ws_stats && bot.ws_stats.market) || null;
+  const feedLabel = bot.feed_mode === "websocket"
+    ? (wsMarket && wsMarket.live
+      ? `WebSocket kline_4h (Live · ${wsMarket.streams} stream)`
+      : `WebSocket kline_4h (${wsMarket ? `đang kết nối · ${wsMarket.streams} stream` : "khởi động"})`)
+    : "REST polling";
   const head = el("div", { class: "card-head" },
-    el("div", { class: "bot-title" }, el("h3", {}, `Bot ${name}`),
+    el("div", { class: "bot-title" }, el("h3", {}, displayName),
+      bot.version ? el("span", { class: "badge ver-badge" }, bot.version) : null,
       el("span", { class: `badge big ${stopping ? "warn" : BADGE[bot.state] ?? ""}` }, label)),
-    el("span", { class: "muted" }, Object.keys(bot.symbols || {}).join(", ")));
+    el("span", { class: "muted" }, isSweep
+      ? `${bot.timeframe || "H4"} · ${activeSymEntries.length} mã đang chạy`
+      : Object.keys(bot.symbols || {}).join(", ")));
   const telegram = bot.sending_enabled === null || bot.sending_enabled === undefined ? "–"
     : bot.sending_enabled ? "BẬT (gửi tín hiệu)" : "TẮT (chỉ ghi lại)";
   const reasons = (rt.last_cycle_reasons || []).join(", ");
-  const stats = el("dl", { class: "stats" },
-    stat("Uptime", alive ? duration(bot.uptime_seconds) : "–"),
-    stat("Heartbeat gần nhất", when(bot.last_heartbeat)),
-    stat("Chu kỳ gần nhất", rt.last_cycle_status
-      ? `${rt.last_cycle_status}${reasons ? ` (${reasons})` : ""}` : "–"),
-    stat("Số chu kỳ / tín hiệu mới", rt.cycles !== undefined ? `${rt.cycles} / ${rt.new_decisions ?? 0}` : "–"),
-    stat("Nến đóng gần nhất", vnTime(rt.last_h1_close)),
-    stat("Dữ liệu thị trường OK", when(bot.last_market_data_at)),
-    stat("Telegram", telegram),
-    stat("PID", bot.pid),
-  );
+  const stats = isSweep
+    ? el("dl", { class: "stats" },
+      stat("Phiên bản", bot.version || "Sweep_Liquidity_v1 (SLV1-1.0)"),
+      stat("Nguồn dữ liệu", feedLabel),
+      stat("Uptime", alive ? duration(bot.uptime_seconds) : "–"),
+      stat("Heartbeat gần nhất", when(bot.last_heartbeat)),
+      stat("Chu kỳ / Tín hiệu", bot.cycle !== null && bot.cycle !== undefined
+        ? `${bot.cycle} / ${bot.active_signals ?? 0} mở · ${bot.decided_signals ?? 0} tổng` : "–"),
+      stat("Nến H4 đóng gần nhất", vnTime(bot.last_h4_close)),
+      stat("Dữ liệu thị trường OK", when(bot.last_market_data_at)),
+      stat("Telegram", telegram),
+      stat("PID", bot.pid),
+    )
+    : el("dl", { class: "stats" },
+      stat("Phiên bản", bot.version || name),
+      stat("Uptime", alive ? duration(bot.uptime_seconds) : "–"),
+      stat("Heartbeat gần nhất", when(bot.last_heartbeat)),
+      stat("Chu kỳ gần nhất", rt.last_cycle_status
+        ? `${rt.last_cycle_status}${reasons ? ` (${reasons})` : ""}` : "–"),
+      stat("Số chu kỳ / tín hiệu mới", rt.cycles !== undefined ? `${rt.cycles} / ${rt.new_decisions ?? 0}` : "–"),
+      stat("Nến đóng gần nhất", vnTime(rt.last_h1_close)),
+      stat("Dữ liệu thị trường OK", when(bot.last_market_data_at)),
+      stat("Telegram", telegram),
+      stat("PID", bot.pid),
+    );
+  const chipLimit = 24;
+  const visibleChips = activeSymEntries.slice(0, chipLimit).map(([sym, info]) => {
+    const st = info.status || "OK";
+    const cls = st === "ERROR" ? "err" : (st === "OK" || st === "SIGNAL_SENT") ? "ok" : "warn";
+    return el("span", { class: `badge small ${cls}`, title: info.detail || st }, `${sym}: ${st}`);
+  });
+  if (activeSymEntries.length > chipLimit) {
+    visibleChips.push(el("span", { class: "badge small" }, `+${activeSymEntries.length - chipLimit} mã khác`));
+  }
+  const chips = isSweep && visibleChips.length
+    ? el("div", { class: "sym-chips" }, ...visibleChips)
+    : null;
   const messages = el("ul", { class: "messages" }, ...(bot.messages || []).map((m) => el("li", {}, m)));
   if (!alive && bot.stop_reason) messages.prepend(el("li", {}, `Lần chạy trước kết thúc: ${bot.stop_reason}`));
 
@@ -161,7 +201,8 @@ function botCard(bot) {
       ? "Tắt: bot chạy xong chu kỳ hiện tại rồi dừng sạch (tối đa vài giây)."
       : "Bot này khởi động bằng phiên bản cũ nên không đọc lệnh tắt mềm: chỉ có thể buộc dừng (dừng ngay tiến trình)."));
   } else {
-    const checked = state.send[name] ?? false;
+    const checked = state.send[name] ?? true;
+    state.send[name] = checked;
     const box = el("input", { type: "checkbox", id: `send-${name}` });
     box.checked = checked;
     box.addEventListener("change", () => { state.send[name] = box.checked; });
@@ -186,24 +227,46 @@ function botCard(bot) {
 
   const cls = bot.state === "RUNNING" ? "running" : bot.state === "ERROR" ? "error" : "";
   return el("article", { class: `card bot-card ${cls}` }, head,
-    el("p", { class: "bot-sub" }, BOT_DESC[name] || ""), stats, messages, controls,
+    el("p", { class: "bot-sub" }, BOT_DESC[name] || ""), stats, chips, messages, controls,
     bot.control ? log : null);
+}
+
+function renderVersionPill(data) {
+  const pill = $("running-version");
+  if (!pill) return;
+  const rv = data.running_version || {};
+  const active = rv.active || [];
+  if (active.length) {
+    pill.textContent = `Phiên bản đang chạy: ${rv.label}`;
+    pill.className = "badge version-pill ok";
+  } else {
+    pill.textContent = "Phiên bản đang chạy: Chưa có bot nào chạy";
+    pill.className = "badge version-pill";
+  }
 }
 
 function renderBots(data) {
   $("bots").replaceChildren(...data.bots.map(botCard));
-  const running = data.bots.filter((b) => b.process_alive).map((b) => b.bot);
-  $("bots-info").textContent = `${running.length ? `Đang chạy: ${running.join(", ")}` : "Không có bot nào chạy"}`
+  const running = data.bots.filter((b) => b.process_alive).map((b) => b.version || b.bot);
+  $("bots-info").textContent = `${running.length ? `Đang chạy: ${running.join(" · ")}` : "Không có bot nào chạy"}`
     + ` · tối đa ${data.config.max_running_bots ?? 1} bot cùng lúc (một IP Binance)`;
 }
 
 function renderBanner(data) {
   const banner = $("banner");
-  const extra = data.symbols.filter((s) => !s.primary).map((s) => s.symbol);
-  const text = extra.length
-    ? `Bot hiện chỉ phân tích mã chính (${data.config.primary_symbol}). Các mã khác (${extra.join(", ")}) `
-      + "đã được lưu trong danh sách và sẽ chạy khi nâng cấp bot nhiều mã."
-    : "";
+  const bot = data.bot || {};
+  let text = "";
+  if (bot.hot_reload_active) {
+    if (bot.registry_error) {
+      text = `Bot không đọc được danh sách mã: ${bot.registry_error}`;
+    }
+  } else {
+    const unloaded = data.symbols.filter((s) => s.effective_state === "NOT_LOADED").map((s) => s.symbol);
+    if (unloaded.length) {
+      text = `Bot hiện chỉ phân tích mã đã cấu hình (${data.config.primary_symbol}). Các mã khác (${unloaded.join(", ")}) `
+        + "đã được lưu trong danh sách nhưng chưa được nạp vào bot hiện tại.";
+    }
+  }
   banner.textContent = text;
   banner.classList.toggle("hidden", !text);
 }
@@ -220,7 +283,7 @@ function manifestCell(manifests) {
   return badge(text, "small " + cls);
 }
 
-function symbolRow(sym) {
+function symbolRow(sym, isSweep) {
   const rt = sym.runtime || {};
   const actions = el("div", { class: "actions" },
     el("button", { class: "btn small", type: "button", onclick: () => togglePause(sym) },
@@ -232,6 +295,9 @@ function symbolRow(sym) {
   const v = sym.validation || {};
   const validation = v.error ? `exchangeInfo: ${v.error}`
     : v.tick_size ? `tick ${v.tick_size} · step ${v.step_size} · ${v.contract_type || ""}` : "chưa kiểm tra";
+  const infoCell = isSweep
+    ? (rt.last_bar_close ? vnTime(rt.last_bar_close) : (sym.paused ? "tạm dừng" : "đang tải…"))
+    : manifestCell(sym.manifests);
   return el("tr", {},
     el("td", { dataLabel: "Mã" },
       el("span", { class: "sym" }, sym.symbol),
@@ -241,7 +307,7 @@ function symbolRow(sym) {
       badge(sym.effective_state),
       sym.paused ? el("span", { class: "sub" }, "đã tạm dừng trong registry") : null,
       sym.hint ? el("span", { class: "sub" }, sym.hint) : null),
-    el("td", { dataLabel: "Manifest" }, manifestCell(sym.manifests)),
+    el("td", { dataLabel: isSweep ? "Nến H4 đóng" : "Manifest" }, infoCell),
     el("td", { dataLabel: "Chu kỳ" },
       rt.last_cycle_status ? badge(rt.last_cycle_status, "small") : "–",
       rt.last_cycle_at ? el("span", { class: "sub" }, age(rt.last_cycle_at)) : null,
@@ -257,14 +323,20 @@ function render(data) {
   state.revision = data.registry.revision;
   state.registered = new Set(data.symbols.map((s) => s.symbol));
   state.refreshMs = Math.max(1000, (data.config.refresh_seconds || 5) * 1000);
+  renderVersionPill(data);
   renderBots(data);
   renderBanner(data);
+  const isSweep = (data.bot && data.bot.bot === "SWEEP_V1")
+    || (data.bots && data.bots.length === 1 && data.bots[0].bot === "SWEEP_V1");
+  const col3 = $("sym-col-3");
+  if (col3) col3.textContent = isSweep ? "Nến H4 đóng" : "Manifest M15";
   const body = $("symbols-body");
-  const rows = data.symbols.map(symbolRow);
+  const rows = data.symbols.map((s) => symbolRow(s, isSweep));
   if (!rows.length) rows.push(el("tr", {}, el("td", { class: "empty", colspan: "7" }, "Chưa có mã nào.")));
   body.replaceChildren(...rows);
   $("registry-info").textContent =
-    `revision ${data.registry.revision}${data.registry.stored ? "" : " (mặc định từ config)"} · tối đa ${data.config.max_symbols} mã`;
+    `${data.symbols.length} / ${data.config.max_symbols} mã · revision ${data.registry.revision}`
+    + `${data.registry.stored ? "" : " (mặc định từ config)"}`;
   const extra = $("extra-running");
   extra.textContent = data.running_not_registered.length
     ? `Bot đang chạy mã không có trong danh sách: ${data.running_not_registered.join(", ")}` : "";
@@ -305,8 +377,10 @@ async function run(action, okMessage) {
 
 function startBot(name) {
   const send = Boolean(state.send[name]);
-  const msg = `Bật bot ${name}${send ? " và GỬI tín hiệu Telegram" : " (chỉ ghi lại, không gửi Telegram)"}?`
-    + "\nBot đọc dữ liệu công khai Binance mỗi 30 giây, không đặt lệnh.";
+  const feedDesc = name === "SWEEP_V1"
+    ? "Bot đọc dữ liệu công khai Binance qua WebSocket H4 (không đặt lệnh)."
+    : "Bot đọc dữ liệu công khai Binance mỗi 30 giây, không đặt lệnh.";
+  const msg = `Bật bot ${name}${send ? " và GỬI tín hiệu Telegram" : " (chỉ ghi lại, không gửi Telegram)"}?\n${feedDesc}`;
   if (!window.confirm(msg)) return null;
   return run(() => api("POST", `/api/bots/${name}/start`, { send }),
     (r) => `Bot ${name} đã bật (PID ${r.pid}), log: ${r.log_file}`);

@@ -13,7 +13,7 @@ port on the host loopback only), GOLDBOT_AUTOSTART=H1|M15[:send] starts that bot
 dashboard starts, and SIGTERM (docker stop) stops the bots started here cleanly.
 
 Usage:
-    python scripts/14_management_dashboard.py               # http://127.0.0.1:8765
+    python scripts/14_management_dashboard.py               # http://127.0.0.1:3001
     python scripts/14_management_dashboard.py --port 8770
     python scripts/14_management_dashboard.py --check-only  # print the status once, no server
 """
@@ -50,15 +50,16 @@ def in_container() -> bool:
 
 
 def parse_autostart(text: str | None) -> tuple[str, bool] | None:
-    """``"M15"`` / ``"M30:send"`` / ``"H1:send"`` -> (timeframe, send); empty -> None."""
+    """``"SWEEP_V1:send"`` / ``"M30:send"`` / ``"M15"`` / ``"H1:send"`` -> (bot, send)."""
     value = (text or "").strip()
     if not value:
         return None
     name, _, flag = value.partition(":")
     name = name.strip().upper()
-    if name not in {"H1", "M15", "M30"} or flag.strip().lower() not in {"", "send"}:
+    if name not in {"H1", "M15", "M30", "SWEEP_V1"} or flag.strip().lower() not in {"", "send"}:
         raise ValueError(
-            f"GOLDBOT_AUTOSTART must be H1, M15 or M30, optionally with :send, got {value!r}"
+            "GOLDBOT_AUTOSTART must be SWEEP_V1, H1, M15 or M30, optionally with :send, "
+            f"got {value!r}"
         )
     return name, flag.strip().lower() == "send"
 

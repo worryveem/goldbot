@@ -55,7 +55,11 @@ body {
   border-bottom: 1px solid var(--line);
 }
 .topbar h1 { font-size: 18px; margin: 0; }
+.topbar-brand { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .topbar-right { display: flex; gap: 10px; align-items: center; }
+.version-pill { font-size: 12px; padding: 4px 12px; }
+.ver-badge { font-size: 11px; padding: 2px 8px; background: var(--bg); border: 1px solid var(--line); color: var(--text); }
+.sym-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 
 main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
 
